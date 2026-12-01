@@ -164,11 +164,15 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   know. A number measured once is that run's result ("in my test run, the board took almost 5
   minutes"), never stated as how long something takes in general. An exact tally from your own
   digging ("57 runs so far") reads machine-written in a casual message: say the pattern ("every run
-  since last night") and leave the count out. Size a gain instead of praising it: "about 2x faster
-  end to end in a few of my own runs", not "a lot faster". Someone else's estimate (a plan's
-  projected volume) isn't theirs to quote as the expected load: unless a number comes from their own
-  data or a calculation they can stand behind, leave it out and say the direction ("more M sandboxes
-  than before").
+  since last night") and leave the count out. A finding that splits sessions into two groups says
+  the cause and its effect once, in order ("every session that went idle before its results were
+  ready came back on the small machine and got the slow path"), then the share, then the other
+  group in a short sentence; leading with the share and then two mirrored "every one of them …,
+  and every … whose …" clauses leaves the reader to work out which group is which. Size a gain
+  instead of praising it: "about 2x faster end to end in a few of my own runs", not "a lot faster".
+  Someone else's estimate (a plan's projected volume) isn't theirs to quote as the expected load:
+  unless a number comes from their own data or a calculation they can stand behind, leave it out and
+  say the direction ("more M sandboxes than before").
 - **Vary the openers across a batch of replies.** Several replies to one reviewer that all open
   with "Yeah, good catch." read robotic side by side. Mix them ("Good catch!", "That's a good
   point,", "Fair,", "You're right,"), and let one or two open straight with the fix ("Fixed in
@@ -224,15 +228,15 @@ The user's written voice, distilled. When one of these conflicts with a real exa
 - **An ask that gets in the way of someone's goal names your fallback**, as what you'll do if
   they say no ("If that's a hard no, I'll look into … instead"), not as a second option to choose
   between: the ask stays the ask, so it closes without "Would either work for you?".
+- **A reviewer's gap that their own work closes doesn't hold your PR.** Say why yours shouldn't wait
+  on it, by what it serves ("I'd rather not block this one on it, since we need it to keep ramping up
+  the rollout"), credit what their change already covers, and suggest the rest go in their change
+  ("could we add that as part of …?"), not "once yours lands" or a vague "we can look at it later".
 - **A fix that's yours isn't an ask.** When a finding's fix lands in your own work, post a heads-up:
   what you'll change, where, the merge order, and "so nothing's needed here". An ask that holds only
   in one merge order opens with that condition ("If my PR lands first, could we…?") and closes with
   who covers the other ("If this one lands first, I'll take care of it on my side").
 - **Give the team's reasons, not inferred ones.** Why a design choice was made comes from what the
-- **A reviewer's gap that their own work closes doesn't hold your PR.** Say why yours shouldn't wait
-  on it, by what it serves ("I'd rather not block this one on it, since we need it to keep ramping up
-  the rollout"), credit what their change already covers, and suggest the rest go in their change
-  ("could we add that as part of …?"), not "once yours lands" or a vague "we can look at it later".
   team decided; a reason read off the code is a guess, and a wrong one gets corrected in front of
   the people who made the call. An undecided design isn't "the proper fix": say what can still go
   wrong for users and point at where the options are laid out for discussion, without asking for
