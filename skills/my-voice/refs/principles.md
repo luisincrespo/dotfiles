@@ -228,6 +228,10 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   in one merge order opens with that condition ("If my PR lands first, could we…?") and closes with
   who covers the other ("If this one lands first, I'll take care of it on my side").
 - **Give the team's reasons, not inferred ones.** Why a design choice was made comes from what the
+- **A reviewer's gap that their own work closes doesn't hold your PR.** Say why yours shouldn't wait
+  on it, by what it serves ("I'd rather not block this one on it, since we need it to keep ramping up
+  the rollout"), credit what their change already covers, and suggest the rest go in their change
+  ("could we add that as part of …?"), not "once yours lands" or a vague "we can look at it later".
   team decided; a reason read off the code is a guess, and a wrong one gets corrected in front of
   the people who made the call. An undecided design isn't "the proper fix": say what can still go
   wrong for users and point at where the options are laid out for discussion, without asking for
