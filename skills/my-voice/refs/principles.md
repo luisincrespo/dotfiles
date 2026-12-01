@@ -55,8 +55,9 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   is just "@Sam @Jordan could you please help review this one when you have some time?" (with the
   reviewer already requested on the PR itself, a short cc line ends it: "cc @Sam please have a
   look when you get a chance!", no thread reply and no reason; when one of them already did a pass,
-  the last line speaks to that one instead, first person, with what you did: "@Sam I have already
-  addressed the comments from your first pass at the second one, so it's ready for another look").
+  a line to that one replaces it, as the last line or a thread reply right under the post, first
+  person, with what you did: "@Sam I have already addressed the comments from your first pass at
+  the second one, so it's ready for another look", and the others already requested get no cc).
   Anywhere else, the requested reviewer is pinged with a reason, never a bare `cc @<reviewer>`: a
   thread reply under it ("@Sam added you as reviewer here", then why them), or a last line of the
   message itself when the reason is short ("cc @Sam the comments you had already left there are now
