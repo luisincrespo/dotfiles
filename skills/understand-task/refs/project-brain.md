@@ -37,14 +37,22 @@ to the line it rests on. The page itself is private context for the user and the
 other people read (a review comment, a PR description, a message) cites or links it, since they
 don't know it exists. Cite the ticket, PR, file or doc its line points to instead.
 
+Read again later in the same task only when the page has changed: a search for it returns its
+last-edited time, and an unchanged page is the one you already read. At the cap each read is
+several thousand tokens, and a task can come back to the page four or five times.
+
 ## Writing it
 
 - **Replace, don't append.** A change to current state rewrites the line it changes. A decision
   that's superseded moves to the archive, with what replaced it.
-- **Stay under the cap.** An addition that would push the brain past it moves something older to
-  the archive first.
+- **Stay under the cap.** Count the brain's words before every edit, not after: an addition that
+  would push it past the cap moves something older or more granular to the archive in the same
+  edit, or stays out. One brain reached 13,600 words, over four times its cap, in eleven days of
+  hourly edits that each added a little.
 - **History goes to the archive**, never the brain: who reviewed what when, PR-by-PR status, run
-  logs.
-- **Log the edit** in Recent changes, and move the eleventh-oldest line to the archive.
+  logs. Current state is one line per workstream: what it is, who owns it, and the gate it waits
+  on next (a PR, a decision); a PR's own progress (opened, reviewed, revised) is history.
+- **Log the edit** in Recent changes, and move the eleventh-oldest line to the archive. A check that
+  found nothing to change is no edit: don't log it.
 - Product decisions, scope and priorities aren't the agent's to change: where the work contradicts
   one, ask the user instead.
