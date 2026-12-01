@@ -84,6 +84,9 @@ decision put to the user, get the same note: what the reply or the earlier call 
 (whose call, and when), in plain words, what the code does now, and what each answer would change,
 since the user hasn't read the thread either.
 
+A draft revised after their feedback is shown with its note again, not as bare wording: they decide
+on the new version with what it rests on in view.
+
 Show one round per message, two or three drafts at most, and wait for the user's call on it before
 showing the next: a whole review in one message is too much to decide on at once. The first opens
 with what the PR does and a one-line list of the rounds to come; the pass list and the notes for
