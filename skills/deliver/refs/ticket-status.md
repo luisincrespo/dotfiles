@@ -24,7 +24,7 @@ Any fail → no-op (never block the task on ticket sync).
 Used when the tracker has no native state category, and to separate ranks a category lumps together.
 
 - **to_do / backlog (0):** `To Do`, `Backlog`, `Open`, `Selected for Development`, `Ready`, `Reopened`.
-- **in_progress (1):** `In Progress`, `In Development`, `Doing`, `Start Progress`.
+- **in_progress (1):** `In Progress`, `In Development`, `Developing`, `Doing`, `Start Progress`.
 - **in_review (2):** `In Review`, `Code Review`, `In Code Review`, `Ready for Review`, `Review`, `PR Review`.
 - **done (3):** `Done`, `Closed`, `Resolved`, `Complete`, `Completed`, `Merged`, `Shipped`.
 
