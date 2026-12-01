@@ -84,6 +84,12 @@
   "//review_request_handle": "Group handle to open that draft with. Preferred over naming individuals — it reaches whoever is free, which is how a claim-by-reaction channel works. Unset falls back to whoever the user names, else an @<reviewer> placeholder.",
   "review_request_handle": "",
 
+  "//review_queue": "Where requests for the user's review arrive, read by pr-review --next: a list of sources, merged. Unset means [{\"kind\": \"github-review-requests\"}]. Kinds: 'github-review-requests' (open PRs requesting the user's review, directly or through a team); 'github-search' with a 'query' added to 'is:pr is:open' (e.g. 'assignee:@me', 'label:needs-review org:acme'); 'gitlab-reviewer' with an optional 'host' (open MRs listing the user as reviewer; gitlab.com when unset); 'gitlab-search' with 'host' and 'params', GitLab's merge request list parameters (e.g. 'labels=needs-review'); 'slack-channel' with 'channel' (name and id) and an optional 'days' (7 when unset): PR and MR links posted there that name the user or review_request_handle, or that nobody has claimed by a reaction or a reply.",
+  "review_queue": [
+    { "kind": "github-review-requests" },
+    { "kind": "slack-channel", "channel": { "name": "#reviews", "id": "C0000000000" }, "days": 7 }
+  ],
+
   "//code_review_effort": "Per-repo, keyed by 'github/<owner>/<repo>' with a '*' fallback, like second_opinion_review. The effort level self-review and pr-review pass to Claude Code's bundled /code-review for their correctness pass: low (only its most confident findings), medium, high, xhigh, or max (the widest, and the costliest: it starts many reviewer subagents). Unset → high. Never ultra: that is a paid cloud review, run only when the user asks for one.",
   "code_review_effort": {
     "github/acme-org/example-repo": "xhigh"
