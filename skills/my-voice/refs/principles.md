@@ -233,7 +233,9 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   wrong for users and point at where the options are laid out for discussion, without asking for
   anyone's input up front.
 - **Leave "optional" to the user.** Don't close a suggestion with "not blocking" or "fine as a
-  follow-up" by default. Add that framing only when they call the point optional.
+  follow-up" by default. Add that framing only when they call the point optional. On a PR review
+  comment, the weight label they approved at its start (`pr-review`'s style) says it instead, and no
+  tail repeats it.
 - **Don't rank your own findings.** Skip "the big one", "the critical thing",
   "most importantly". State each finding plainly and let the reader weigh it.
 - **Concrete over abstract.** When explaining how something works, name the actual things (the agents,
