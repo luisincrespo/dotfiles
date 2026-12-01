@@ -8,8 +8,19 @@ picks is the one this review is on.
 
 Local config `review_queue` lists where those asks arrive, one entry per source; unset means GitHub
 review requests alone. Read every source, merge what they return by URL, and keep which sources
-each one came from. Then leave out anything with no activity in 60 days, and say how many were left
-out: a request on a forgotten repo stays open for years (some are years old).
+each one came from. Then leave out, saying in a line how many each rule left out:
+
+- **No activity in 60 days**: a request on a forgotten repo stays open for years (some are
+  years old).
+- **A review the user has started**: a review or comments of theirs since they were last asked,
+  pending ones included (GitHub returns the user's own unsubmitted review with the others; GitLab
+  shows their reviewer state past `unreviewed`). GitHub drops a reviewer from the request once they
+  review, but a search, GitLab or a Slack link keeps listing what they've already reviewed.
+- **One another session is reviewing**: a review ledger (Config) whose `session` is still running
+  (`ListAgents`). That session is watching it already, re-requests included.
+
+What the user reviewed before and has been asked about again stays in, as a re-review, unless a
+session is on it.
 
 - `github-review-requests`: `gh api -X GET search/issues -f q='is:pr is:open review-requested:@me
   archived:false'` returns each PR's number, repo, title, author, body, draft state and last
@@ -53,7 +64,8 @@ and for a GitLab MR from the calls in `refs/gitlab.md`'s *Reading the MR*.
 - **Waiting since**: when the user was last asked, by a review request naming them or their team,
   or by the Slack message; not when the PR was opened, since an author often asks only once the
   bots are done.
-- **Underway**: a review ledger for it exists (Config), so an earlier review didn't finish.
+- **Underway**: a review ledger for it exists but its session has ended, so an earlier review
+  stopped before it finished.
 
 ## Show it
 

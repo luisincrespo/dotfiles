@@ -81,10 +81,10 @@ you had to dig to find out: Step 8 folds those back in at the end.
   MR. Per-repo keys in local config name a GitLab project `gitlab/<path>`, as a GitHub one is
   `github/<owner>/<repo>`.
 - **Review ledger**: `~/.claude/cache/pr-review/<repo-with-slashes-as-dashes>-<N>.json`, with a
-  `gitlab-` prefix for an MR, holding `{"project_ref":null,"deferred_items":[]}`. An item takes the
-  shape `deliver`'s task ledger uses — `{summary, why_deferred, risk, suggested_owner}` — plus
-  `evidence` (`file:line`, the test or command that shows it) and any `options` the user named, so
-  one settling procedure fits both.
+  `gitlab-` prefix for an MR, holding `{"session":null,"project_ref":null,"deferred_items":[]}`.
+  An item in `deferred_items` takes the shape `deliver`'s task ledger uses — `{summary,
+  why_deferred, risk, suggested_owner}` — plus `evidence` (`file:line`, the test or command that
+  shows it) and any `options` the user named, so one settling procedure fits both.
 
 ## Hard rules (these are why the user uses this skill, not the built-in `/review`)
 
@@ -105,7 +105,9 @@ you had to dig to find out: Step 8 folds those back in at the end.
 
 **Name the session first**, as `pr-review-<slug>`, the slug two to four words on what the PR
 does (`pr-review-billing-faster-totals`). Under Claude Code, set it with the `session-name`
-skill, which leaves a name the user gave alone; elsewhere, skip it.
+skill, which leaves a name the user gave alone; elsewhere, skip it. Then record the session's name
+as `session` in the review ledger, creating it if needed: that's how `--next` knows a session is
+on this PR.
 
 ### 1. Gather context (do this thoroughly — it's what makes the review good)
 - **Read the repo's own review conventions before anything else**: the `CLAUDE.md` and
@@ -427,7 +429,8 @@ hasn't gone out yet: a user who said "approve" reads every later message as comi
   Besides a ticket or the personal backlog, an item here can become a PR of the user's own. Filed
   items leave the ledger and un-filed ones stay; delete it only once `deferred_items` is empty.
 - **Then clean up**, here or whenever the user calls the review off: stop any Monitor or pending
-  wakeup, delete the Step 1 ref (`git update-ref -d refs/pr-review/<N>`) and the comment body
+  wakeup, set the ledger's `session` back to null (a finished review isn't one a session is on),
+  delete the Step 1 ref (`git update-ref -d refs/pr-review/<N>`) and the comment body
   files, and anything else this review created locally, checking before removing anything. **The
   ledger is the exception:** calling a review off
   doesn't settle its deferrals, so offer to settle them first, and leave the ledger for whatever
