@@ -1,17 +1,21 @@
 ---
 name: pr-review
 description: >-
-  Review someone else's GitHub PR the way the user reviews: deep context-gathering, findings grouped
-  into rounds, reviewed WITH the user before anything is posted, then posted as inline comments
-  via gh api in a concise human voice. Use for "review this PR" or a pasted github.com PR link,
-  or with --next ("what's in my review queue?") to list the PRs requesting the user's review,
-  each with what it does, and review the one they pick. This is for reviewing another person's
-  PR; for your own PR lifecycle use deliver.
+  Review someone else's PR (GitHub) or MR (GitLab) the way the user reviews: deep
+  context-gathering, findings grouped into rounds, reviewed WITH the user before anything is
+  posted, then posted as inline comments in a concise human voice. Use for "review this PR" or a
+  pasted PR or MR link, or with --next ("what's in my review queue?") to list what's waiting on
+  the user's review, wherever it was asked, each with what it does, and review the one they pick.
+  This is for reviewing another person's PR; for your own PR lifecycle use deliver.
 allowed-tools:
   - Bash(gh pr view:*)
   - Bash(gh pr diff:*)
   - Bash(gh pr review:*)
   - Bash(gh api:*)
+  - Bash(glab mr view:*)
+  - Bash(glab mr diff:*)
+  - Bash(glab mr approve:*)
+  - Bash(glab api:*)
   - Bash(git fetch:*)
   - Bash(git show:*)
   - Bash(git grep:*)
@@ -50,9 +54,9 @@ you had to dig to find out: Step 8 folds those back in at the end.
 
 ## Args
 
-- A PR: its URL or number.
-- `--next`, in place of a PR: list the PRs whose review is requested from the user and ask which
-  one to review, as `refs/next.md` says. The pick is then the PR this review is on.
+- A PR or MR: its URL or number.
+- `--next`, in place of one: list the PRs and MRs waiting on the user's review and ask which one
+  to review, as `refs/next.md` says. The pick is then the one this review is on.
 - `--repo <owner>/<repo>`, `--project-ref <url>`: see Config and Step 1.
 
 ## Config
@@ -62,18 +66,25 @@ you had to dig to find out: Step 8 folds those back in at the end.
 > committed.
 
 - `<repo>`: resolve in this order, first hit wins — **most specific beats most general**:
-  1. An owner/repo named in the invocation: a pasted PR URL (`github.com/<owner>/<repo>/pull/<N>`)
-     or an explicit `--repo`.
-  2. `<owner>/<repo>` derived from `git remote get-url origin` in the current directory.
+  1. A repo named in the invocation: a pasted PR or MR URL (`github.com/<owner>/<repo>/pull/<N>`,
+     `<gitlab host>/<path>/-/merge_requests/<iid>`) or an explicit `--repo`.
+  2. The repo derived from `git remote get-url origin` in the current directory.
   3. `pr_review_default_repo` — the last-resort fallback for when the cwd isn't a git repo (or has
      no origin), **not** an override.
 
-  Then always pass the result explicitly as `--repo <repo>` so the review can't drift onto the
-  wrong project mid-run.
-- **Review ledger**: `~/.claude/cache/pr-review/<repo-with-slashes-as-dashes>-<N>.json`, holding
-  `{"project_ref":null,"deferred_items":[]}`. An item takes the shape `deliver`'s task ledger
-  uses — `{summary, why_deferred, risk, suggested_owner}` — plus `evidence` (`file:line`, the test
-  or command that shows it) and any `options` the user named, so one settling procedure fits both.
+  Then always pass the result explicitly (`--repo`, or `-R` for `glab`) so the review can't drift
+  onto the wrong project mid-run.
+- `<platform>`: `github` or `gitlab`, from the host `<repo>` came from: the URL's (a
+  `/-/merge_requests/` path is GitLab, self-hosted included), else the remote's, else GitHub.
+  **On GitLab, read `refs/gitlab.md` before Step 1:** the Workflow's steps and rules hold as
+  written, each `gh` call becomes the `glab` call it gives, and what's said of a PR applies to the
+  MR. Per-repo keys in local config name a GitLab project `gitlab/<path>`, as a GitHub one is
+  `github/<owner>/<repo>`.
+- **Review ledger**: `~/.claude/cache/pr-review/<repo-with-slashes-as-dashes>-<N>.json`, with a
+  `gitlab-` prefix for an MR, holding `{"project_ref":null,"deferred_items":[]}`. An item takes the
+  shape `deliver`'s task ledger uses — `{summary, why_deferred, risk, suggested_owner}` — plus
+  `evidence` (`file:line`, the test or command that shows it) and any `options` the user named, so
+  one settling procedure fits both.
 
 ## Hard rules (these are why the user uses this skill, not the built-in `/review`)
 
@@ -272,7 +283,7 @@ push needs the same go-ahead a post does, and bot threads get resolved instead o
 **Verify any code you hand over the way CI will** (`claims.md`, *Evidence that isn't*). A snippet
 that doesn't compile costs the author a CI round and the comment its credibility.
 
-### 5. Post — inline, via `gh api`
+### 5. Post — inline, via `gh api` (GitLab: `refs/gitlab.md`, *Posting*)
 - Get the **full 40-char head SHA** (a short SHA returns HTTP 422):
   `gh pr view <N> --repo <repo> --json state,headRefOid`. If the head moved since you drafted,
   re-check that each anchored line still says what the comment describes; a rebase is often the
@@ -461,4 +472,4 @@ Then:
 
 ## Reference
 
-- `gh` for everything GitHub (global rule 5).
+- `gh` for GitHub, `glab` for GitLab (global rule 5).
