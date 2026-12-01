@@ -148,8 +148,10 @@ review's main lens.
 - **When the PR belongs to a project, how it fits is part of every review**, whatever the focus:
   where it sits in the project's current state, what in-flight work it collides with, which
   decisions and invariants it keeps or breaks (Step 1). Those findings are their own group in the
-  first round, ahead of the line-level ones: they're the judgment a reviewer who knows the project
-  brings, and the ones a diff alone doesn't show.
+  first round, ahead of the line-level ones: a diff alone doesn't show them.
+- **A PR that turns code on** (a flag flip, a routing or plan entry, a config value) is reviewed
+  for the code it turns on, even code that merged earlier unreachable: this PR is when it first
+  runs in production.
 - **Whatever the focus, every pass that applies**: each file in `../self-review/passes/` and its
   `stack/` folder with a *When it applies* section, by that section's own test, read when it's in
   play, plus `conventions.md` on every PR. Their findings join the rounds like any other, and the
