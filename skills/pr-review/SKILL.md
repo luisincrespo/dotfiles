@@ -3,8 +3,10 @@ name: pr-review
 description: >-
   Review someone else's GitHub PR the way the user reviews: deep context-gathering, findings grouped
   into rounds, reviewed WITH the user before anything is posted, then posted as inline comments
-  via gh api in a concise human voice. Use for "review this PR" or a pasted github.com PR link.
-  This is for reviewing another person's PR; for your own PR lifecycle use deliver.
+  via gh api in a concise human voice. Use for "review this PR" or a pasted github.com PR link,
+  or with --next ("what's in my review queue?") to list the PRs requesting the user's review,
+  each with what it does, and review the one they pick. This is for reviewing another person's
+  PR; for your own PR lifecycle use deliver.
 allowed-tools:
   - Bash(gh pr view:*)
   - Bash(gh pr diff:*)
@@ -45,6 +47,13 @@ what their findings become.
 
 As you work, keep a light note of anything the user corrects (wording, calibration) or anything
 you had to dig to find out: Step 8 folds those back in at the end.
+
+## Args
+
+- A PR: its URL or number.
+- `--next`, in place of a PR: list the PRs whose review is requested from the user and ask which
+  one to review, as `refs/next.md` says. The pick is then the PR this review is on.
+- `--repo <owner>/<repo>`, `--project-ref <url>`: see Config and Step 1.
 
 ## Config
 
