@@ -301,14 +301,17 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   "I'm not sure there's a case" and a proposal to drop it.
 - **Don't put feelings or commitments in their mouth.** Warmth invented on their behalf is still
   invention. If they haven't said they feel a thing, or that they'll do a thing, don't write it for
-  them — they cut it, and it reads as someone else's voice when they don't. That includes a courtesy
-  close like "happy to do it sooner as its own PR": after arguing a change isn't worth it yet, end
-  on the position and when you'd revisit it, not an offer to do the work anyway. Work they keep
-  deferring (evals, say) isn't promised as a specific follow-up: point at whoever's tickets own it,
-  say what you're tracking, and that it isn't happening yet. A later revisit is their own plan said
-  concretely ("I might revisit it soon: after these changes I plan to …"), never a vague "it's on
-  our minds". And expertise: keep the reasons to ones they could explain if the reader follows up.
-  Analysis of someone else's system that only the drafter worked out gets cut, even when it's right.
+  them — they cut it, and it reads as someone else's voice when they don't. A check they said "we
+  can" do ("we can double-check with Security") is an option they're keeping, not "I'm checking that
+  with Security" in a comment to the author: state the assumed rule, and keep the open check in your
+  own notes. That includes a courtesy close like "happy to do it sooner as its own PR": after
+  arguing a change isn't worth it yet, end on the position and when you'd revisit it, not an offer
+  to do the work anyway. Work they keep deferring (evals, say) isn't promised as a specific
+  follow-up: point at whoever's tickets own it, say what you're tracking, and that it isn't
+  happening yet. A later revisit is their own plan said concretely ("I might revisit it soon: after
+  these changes I plan to …"), never a vague "it's on our minds". And expertise: keep the reasons to
+  ones they could explain if the reader follows up. Analysis of someone else's system that only the
+  drafter worked out gets cut, even when it's right.
 - **Relay a teammate's concern as the question, not as their verdict.** Asking someone else (a
   designer, another team) to weigh in on a point a reviewer raised, put the tradeoff to them
   neutrally and leave the reviewer out of it: "Jordan wasn't sure that's OK" casts Jordan as the one
