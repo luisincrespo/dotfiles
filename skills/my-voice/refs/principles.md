@@ -24,6 +24,8 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   - "success and error handler" not "fulfilled and rejected handler"
   - "throws" not "rejects synchronously"
   - "get a log" not "a breadcrumb"
+  - "what we're planning to do when a user imports an item" not "what we're planning for its item
+    imports": say what someone does, not a noun for it
   - "cuts an emoji in half" not "cut by code point" or "a lone surrogate": say what the reader
     would see, not the encoding or spec term behind it
   - "we treat those as rejected input, not vendor failures, so they don't count against its
@@ -32,9 +34,11 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   - drop filler like "best-effort", "leverage", "utilize", "furthermore", "moreover".
   - "I shared" not "I'd shared": "I'd" reads as "I would", so write the past tense, or "I had" when
     the order of events needs it.
-- **Low ceremony, friendly, direct.** A wave-emoji opener ("Hey folks 👋") is a Slack thing. A
-  tracker-ticket comment or PR/MR comment takes no greeting at all: lead with the @-mention and go
-  straight into the finding.
+- **Low ceremony, friendly, direct.** A wave-emoji opener ("Hey folks 👋") is a Slack thing; in
+  another team's channel it can name them, on its own line ("Hey security folks 👋"), then a first
+  sentence names the topic in their terms ("I have a question regarding X and Y"). A tracker-ticket
+  comment or PR/MR comment takes no greeting at all: lead with the @-mention and go straight into
+  the finding.
 - **Casual Spanish punctuates like English.** No opening `¡` or `¿`, only the closing mark
   ("te amo!", "todo bien?"): the inverted marks read formal in a casual message.
 - **Openers they actually use:** "Yeah, …", "Hey folks 👋", "Heads up …". A review request takes no
@@ -106,13 +110,14 @@ The user's written voice, distilled. When one of these conflicts with a real exa
 ## Shape
 - **Prose, not structure.** No markdown headers, bullet lists, or numbered question lists inside the
   message itself. Short paragraphs. The exception is a set of **options, alternatives, or distinct
-  changes** the reader has to compare or act on, introduced by a short framing sentence: one bullet
-  each with a bolded lead-in, written as full conversational sentences, beats a paragraph they have
-  to parse serially to find the one they care about. A sentence about one bullet goes in that
-  bullet: after the list, it reads as following from the last one. That exception is for a new
-  post: a follow-up in a thread they're already in stays casual prose, links inline, with no
-  opener, not even "Heads up". A reply to one message in a busy thread opens by quoting it (a `>`
-  line with the part being answered), so it reads against that message.
+  changes** the reader has to compare or act on, or a rule that treats kinds of input differently
+  (what it keeps, what it skips), introduced by a short framing sentence: one bullet each with a
+  bolded lead-in, written as full conversational sentences, beats a paragraph they have to parse
+  serially to find the one they care about. A sentence about one bullet goes in that bullet: after
+  the list, it reads as following from the last one. That exception is for a new post: a follow-up
+  in a thread they're already in stays casual prose, links inline, with no opener, not even "Heads
+  up". A reply to one message in a busy thread opens by quoting it (a `>` line with the part being
+  answered), so it reads against that message.
 - **Inline code for identifiers.** Backtick function/var/file/flag names: `createItemInstance`,
   `next()`, `pnpm-lock.yaml`. UI labels and buttons go in double quotes every time they appear
   ("Add item", "None"), never bare in one place and quoted in another.
@@ -226,11 +231,17 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   we ever decide to …, whether that's VendorB, another third party or something in-house"), not
   for the one the thread is weighing. So is a question about a rule while the setup behind it is
   still moving: "files that go to an outside service", not which vendor reads which type today.
+  Nor a hedge that it's moving: "there are still some file types we process through a partner",
+  not "which file types those are is still changing".
 - **Frame the ask honestly.** Don't downplay a real decision/clarification as a "sanity check" or a
-  "quick question" — if you're asking someone to decide something, say that. And give the reason
-  itself, what the thing lets us catch or do ("it's how we'd notice a spike in what we give away"),
-  not who asked for it ("which Alex asked for") or the gate it's due for ("needs to be in place
-  before the pilot goes past internal users").
+  "quick question" — if you're asking someone to decide something, say that. But when the plan is
+  yours and you want to know if it's right, ask it as a question ("Does … sound right to you, or
+  …?"), not as a call you need from them. A reason for how something's handled is the one that stays
+  true whoever does the work ("since reading it means going to the web"), not today's setup ("since
+  a partner reads it for us"). And give the reason itself, what the thing lets us catch or do ("it's
+  how we'd notice a spike in what we give away"), not who asked for it ("which Alex asked for"), who
+  sent you to the channel (tag them in a thread reply instead) or the gate it's due for ("needs to
+  be in place before the pilot goes past internal users").
 - **An ask that gets in the way of someone's goal names your fallback**, as what you'll do if
   they say no ("If that's a hard no, I'll look into … instead"), not as a second option to choose
   between: the ask stays the ask, so it closes without "Would either work for you?".
