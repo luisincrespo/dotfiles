@@ -58,7 +58,8 @@ a comment, applying a fix, or repeating it in a commit message or PR description
   causes, confirm each is load-bearing by removing it alone and re-testing. A cause inferred from
   reading code, rather than isolated by experiment, may not exist, and a fix for a non-existent
   cause still passes every test written for it. The same goes for a causal story you inherited:
-  before repeating a brief's or ticket's account of what went wrong, check it against the code, and
+  before repeating a brief's or ticket's account of what went wrong, check it against the code (a
+  red CI job against its log: a retry of failed tests can clear the one a triage blamed), and
   trace the whole path rather than stopping at the one suspect it names. Ruling that suspect out is
   not the same as finding the cause, and a misattributed cause ships as documentation and
   invalidates the test plan built on it.
