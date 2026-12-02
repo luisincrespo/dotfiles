@@ -54,6 +54,11 @@ a comment, applying a fix, or repeating it in a commit message or PR description
   framework's patterns, an accessibility rule): check it against the official docs for the version
   the repo uses, not memory. Recommended patterns change between versions, and a finding built on
   last year's advice reads as authoritative and is wrong.
+- **Input shape** ("a gateway answers `{message}`", "a codeless 5xx means X"): before adding a rule
+  that classifies what something sends, read what each real producer sends, from its code or a raw
+  response. A framework's default error handler is a producer too: one can answer an unexpected
+  error with a codeless JSON 500, so "codeless JSON means a gateway" sorted the server's own failures
+  wrong.
 - **Causation** ("this is what caused it"): when a change bundles fixes for several diagnosed
   causes, confirm each is load-bearing by removing it alone and re-testing. A cause inferred from
   reading code, rather than isolated by experiment, may not exist, and a fix for a non-existent
