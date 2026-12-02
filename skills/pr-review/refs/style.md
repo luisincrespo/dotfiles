@@ -98,11 +98,13 @@ the user (cut findings, CI, overlapping PRs) come after the last round, kept sho
 Phrase as suggestions or questions ("Could we…", "Small thing:", "Worth picking one…"). It should
 sound like the user typed it, which the `my-voice` skill's ground truth is for.
 
-- **Open each comment with its weight**, in bold, so the author doesn't have to read it off the
-  tone: **Blocking:** (has to change before the user approves), **Non-blocking:** (worth doing, and
-  when is the author's call) or **Nit:** (take it or leave it). A question that only asks for an
-  answer goes unlabeled, and so does a reply in a thread. The weight is the one the user approved
-  for that finding in the round, shown on the draft too; never a default picked to soften a point.
+- **Label the lighter weights**, in bold at the start, so the author doesn't have to read them off
+  the tone: **Non-blocking:** (worth doing, and when is the author's call) or **Nit:** (take it or
+  leave it). A blocking comment carries no label, which reads too strong: its wording says it has
+  to change, by the problem it names and an ask that isn't optional. A question that only asks for
+  an answer goes unlabeled too, and so does a reply in a thread. Every draft shown to the user still
+  names its weight, blocking included, and it's the one the user approved for that finding in the
+  round; never a default picked to soften a point.
 - Lead with the ask, then the problem as someone using it would see it; keep the mechanism (which
   component or query causes it) to a clause, or the comment reads as being about whatever you named
   first. When several flows show the problem, show it through the one the product is moving to, not
