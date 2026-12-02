@@ -56,7 +56,7 @@ again.
    doesn't block use. Replace refuses a ZIP under another name ("Skill name mismatch"), so a
    changed `upload_name` goes through ⋯ › Rename first, which keeps the same skill, then Replace.
 4. A security scan runs before the copy can be used, and the list shows it as "In review"
-   meanwhile; the page says a minute or two, but the first one took over seven. Don't hold the
+   meanwhile; the page says a minute or two, but scans have taken seven to ten minutes. Don't hold the
    session on it: check back later (`maintain-dotfiles`' next round will do). Once it passes, check
    it's turned on and listed only under Yours ("by you"), with "Publish to org" still on offer,
    which means it isn't published. A passed scan also brings a "Share" button, for sharing with
