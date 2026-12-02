@@ -227,7 +227,8 @@ traversal, cross-site scripting and insecure defaults, each with a concrete way 
 theoretical ones. Have it show the diff stat first, so a wrong diff shows. Its findings are
 candidates like the correctness sweep's: checked, deduped and marked in the rounds. A confirmed
 vulnerability is worth a blocking comment, unlike most findings, and the comment says how it's
-exploited.
+exploited. Skip it, and say so in one line, when the diff changes nothing that runs: only tests,
+docs or code comments, and no text a model or customer reads at runtime.
 
 ### 3.5 Second opinion, different model
 Follow `second-opinion.md`, after your own pass and before drafting. Here the payload is:
