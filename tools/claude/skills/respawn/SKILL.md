@@ -128,7 +128,8 @@ detached (2.1.326, Nov 16):
   again after a helper respawn onto 2.1.334 (Dec 2: `busy`/`working` in the JSON, `blocked` in
   `state.json`). Nothing the session writes moves it, and neither does a fork: a copy made with
   `--fork-session` landed back under Completed once its first turn ended, though the JSON called it
-  `blocked` (Dec 2). Tell the user it's the list, not the session.
+  `blocked` (Dec 2). Tell the user it's the list, not the session, and that pinning it (Ctrl+T in
+  agent view) keeps a long-running session at the top whatever group the list gives it.
 - **`RESPAWN FAILED` or `RESPAWN UNCONFIRMED`**: you're still the old process, and everything
   you had running still is. Re-arm nothing. Quote the line, keep the note for a retry, and stop;
   for a "not trusted" refusal, take Step 2's waiting route instead.
