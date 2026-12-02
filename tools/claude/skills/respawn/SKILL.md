@@ -8,7 +8,10 @@ description: >-
   won't let it restart itself, waits for the user to run claude-catchup), and re-arms everything
   from the note when that command's completion wakes the new process. Use for
   "respawn", "restart this session", "get this session onto the latest version". Background
-  sessions only; with --all, asks every other background session to respawn itself.
+  sessions only; with --all, asks every other background session to respawn itself. With
+  --fresh, continues a session as a new one with the same conversation instead, for one the
+  agents list shows as completed while it still has work ("it moved to completed", "start a
+  fresh copy of this session").
 ---
 
 # respawn — restart this session without dropping its watches
@@ -25,6 +28,9 @@ The skill's own folder is the base dir for the relative paths below.
 - `--all`: fleet mode. Go to `## Fleet mode` instead of Step 0: it asks the other background
   sessions to respawn themselves and never restarts the one it runs in. Without it, Steps 0–4
   restart only this session.
+- `--fresh [<name or id>]`: continue this session, or the one named, as a fresh copy: a new session
+  with the same conversation, so the agents list shows it as active again. Follow `fresh.md`
+  instead of Steps 0–4.
 
 ## What a respawn keeps
 
@@ -124,7 +130,9 @@ detached (2.1.326, Nov 16):
   Delete the note, then report in one line: the version from the notice, and what you re-armed.
   If the user's agents list then shows the session as completed, check `claude agents --json` and
   the job's `state.json` before blaming your messages: after a manual respawn (2.1.323, Nov 12)
-  the list said completed while both said `working`, and the classifier's timeline never left it.
+  the list said completed while both said `working`, and the classifier's timeline never left it;
+  again after a helper respawn onto 2.1.334 (Dec 2: `busy`/`working` in the JSON, `blocked` in
+  `state.json`). Nothing the session writes moves it: tell the user it's the list, not the session.
 - **`RESPAWN FAILED` or `RESPAWN UNCONFIRMED`**: you're still the old process, and everything
   you had running still is. Re-arm nothing. Quote the line, keep the note for a retry, and stop;
   for a "not trusted" refusal, take Step 2's waiting route instead.
