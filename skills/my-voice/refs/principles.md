@@ -222,7 +222,8 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   driver one clause near the end. Leading with the occasion undersells the work. Work that would
   serve any vendor or option is framed for all of them, as something they might do one day ("if
   we ever decide to …, whether that's VendorB, another third party or something in-house"), not
-  for the one the thread is weighing.
+  for the one the thread is weighing. So is a question about a rule while the setup behind it is
+  still moving: "files that go to an outside service", not which vendor reads which type today.
 - **Frame the ask honestly.** Don't downplay a real decision/clarification as a "sanity check" or a
   "quick question" — if you're asking someone to decide something, say that. And give the reason
   itself, what the thing lets us catch or do ("it's how we'd notice a spike in what we give away"),
