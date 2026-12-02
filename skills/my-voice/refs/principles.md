@@ -372,8 +372,11 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   or prod) answers a worry they never raised about machinery they already know. What does still
   belong is anything that changed in the code since they looked, because they have to re-read it. A
   thread post recording an offline decision for those who weren't there opens with "For the record,"
-  names who was in the conversation, the main people first, lists the decisions one bullet each, and
-  closes by tagging them: "@Sam @Jordan let me know if I got anything wrong."
+  names who was in the conversation, the main people first, lists the decisions one bullet each
+  (only what they weighed in on, not how your own feature will handle it), and closes by tagging
+  them: "@Sam @Jordan let me know if I got anything wrong." In the thread where it was decided,
+  after your own replies, it wraps up instead ("To wrap this up, here's the policy from now on:"),
+  and closes "let me know if that sounds good" when the people tagged own the call.
 - **Keep housekeeping out of a reply about a finding.** A review thread answers the thing that
   thread raised. Work done in the same sitting (a rebase, a lockfile regen, an unrelated CI failure
   clearing, your own local test results) is not part of the answer and belongs in a direct report instead.
