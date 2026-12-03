@@ -381,7 +381,10 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   No clarifying what your original comment meant, no restating the mechanism already sitting in the
   thread, no explaining their own code back to them. Their answer plus a plain "yeah, agreed" is the
   whole reply; anything past that is re-reviewing a thread that's done. A one-line answer from them
-  earns a one-line reply from you.
+  earns a one-line reply from you. Same when a teammate already answered a question you were also
+  asked: confirm in one line that their answer holds from what you can tell ("Yeah, from what I can
+  tell <the fact that backs it>"), not a fresh answer, and not as your own side's ("same on my
+  side").
 - **When you're recording an outcome that was already settled in person, give the cause and stop.**
   The reader was in the conversation, so anything propping the cause up is noise: corroborating
   evidence (why the same thing worked in the other view, why a refresh fixes it) argues a point
