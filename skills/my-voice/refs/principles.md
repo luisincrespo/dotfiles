@@ -132,60 +132,69 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   replies. A new ask posted under your own still-unanswered questions says so ("one more, separate
   from the two questions above"), so it isn't read as part of them. Sharing a view in a peer's
   design thread isn't an ask: they close it with an open "Let me know what you think!", not a yes/no
-  like "Does that sound right to you?". Nor is a proposal posted to a channel for alignment, when
-  they ping the owners themselves: it ends with a cc line and a casual why ("cc @Sam @Jordan just
-  want to make sure we're aligned here before I start with any of these changes"), not a closing
-  question. Nor is a launch heads-up: it closes by asking people to report real problems ("If you
-  notice anything that looks obviously wrong with X, please reach out!"), not with a casual "let me
-  know if you see anything weird", which reads as idle curiosity rather than a request.
-  A heads-up that only informs (a new channel, a broken system's owner told it's broken) ends on
-  its last fact: no "feel free to join" invite, and no line about your own timeline ("no rush,
-  Monday's fine"); the reader decides what to do with it.
+  like "Does that sound right to you?". Suggestions left on a teammate's own tracker ticket (cases
+  or checks worth adding) end on the last suggestion, with no closing line at all. Nor is a proposal
+  posted to a channel for alignment, when they ping the owners themselves: it ends with a cc line
+  and a casual why ("cc @Sam @Jordan just want to make sure we're aligned here before I start with
+  any of these changes"), not a closing question. Nor is a launch heads-up: it closes by asking
+  people to report real problems ("If you notice anything that looks obviously wrong with X, please
+  reach out!"), not with a casual "let me know if you see anything weird", which reads as idle
+  curiosity rather than a request. The ask goes to the team ("let us know"), not to them ("ping
+  me"): they don't gatekeep the rollout. A heads-up that only informs (a new channel, a broken
+  system's owner told it's broken) ends on its last fact: no "feel free to join" invite, and no line
+  about your own timeline ("no rush, Monday's fine"); the reader decides what to do with it.
 - **Name things the way the reader sees them, and don't leave a reference for them to reconstruct.**
   Internal words (`unfiled`, `chip`, "the PRs"), shorthand that made sense while writing ("merge
   bottom up", `A → this → C`) and labels for the work coined in the session ("a design pass") read
   as noise, or as wrong, to someone meeting it once: say what changed instead. Worst is a coined
   label that collides with a term the team already uses: "pilot workspaces" (the ones a rollout
   picked up) read as the company's customer pilots, so say "the workspaces the 25% rollout picked
-  up". A bare "the rollout" to readers outside the project reads as everyone: give its scope in
-  the same few words ("in the 25% rollout so far", not "since we started the rollout"). So does
-  "the rest of"
-  work the reader never saw in that channel: say how many and what they finish. A word the product
-  uses for several things (a bare "import" where there are several kinds) keeps its qualifier every
-  time it appears ("brand import"), even when the thread's topic seems to settle it. A design's own
-  step or component names count too: in a team-wide post, say what each step does in plain words and
-  leave the names to the linked doc, or readers read too much into them; a name that says what it
-  does on its own ("normalize" into our own format) is fine to use. When a shared proposal is
-  renaming a step, name neither the old nor the new one in a review comment; say what it does
-  ("anything that reads X as ready"), so the point survives the rename. An implicit comparison has
-  the same problem: "before or after" attaches to the nearest thing in the sentence, not the one you
-  meant, so name the baseline. So does an "it" after a sentence naming two things ("could we turn it
-  on" after two flags): name the one you mean, and where it goes. A relative date ("yesterday's
-  run") is a baseline only to you, who knows what changed in between: say "before this change". And
-  watch for names that collide with their context, like "the main list" in a message that also
-  discusses `main`; a proposed component whose name blurs with a generic word (the *item skill*
-  among skills) is bolded each time it appears. When a message points at something (a PR, a stack, a
-  comment, a doc), link it inline; link a stack through its first PR. A monitor or dashboard the
-  reader may not know also gets a few words on what it watches and where it alerts ("this Datadog
-  monitor on the credits we waive, which posts to #alerts past N an hour"), not a bare name. An
-  example from your own work (a test run, a sample you tried) is said as one, with where it came
-  from, after the general point it shows; a bare name reads as something the reader should already
-  know. A number measured once is that run's result ("in my test run, the board took almost 5
-  minutes"), never stated as how long something takes in general. An exact tally from your own
-  digging ("57 runs so far") reads machine-written in a casual message: say the pattern ("every run
-  since last night") and leave the count out. A finding that splits sessions into two groups says
-  the cause and its effect once, in order ("every session that went idle before its results were
-  ready came back on the small machine and got the slow path"), then the share, then the other
-  group in a short sentence; leading with the share and then two mirrored "every one of them …,
-  and every … whose …" clauses leaves the reader to work out which group is which. Size a gain
-  instead of praising it: "about 2x faster end to end in a few of my own runs", not "a lot faster".
-  Someone else's estimate (a plan's projected volume) isn't theirs to quote as the expected load:
-  unless a number comes from their own data or a calculation they can stand behind, leave it out and
-  say the direction ("more M sandboxes than before").
+  up". A bare "the rollout" to readers outside the project reads as everyone: give its scope in the
+  same few words ("in the 25% rollout so far", not "since we started the rollout"). So does "the
+  rest of" work the reader never saw in that channel: say how many and what they finish. A word the
+  product uses for several things (a bare "import" where there are several kinds) keeps its
+  qualifier every time it appears ("brand import"), even when the thread's topic seems to settle it.
+  A design's own step or component names count too: in a team-wide post, say what each step does in
+  plain words and leave the names to the linked doc, or readers read too much into them; a name that
+  says what it does on its own ("normalize" into our own format) is fine to use. When a shared
+  proposal is renaming a step, name neither the old nor the new one in a review comment; say what it
+  does ("anything that reads X as ready"), so the point survives the rename. An implicit comparison
+  has the same problem: "before or after" attaches to the nearest thing in the sentence, not the one
+  you meant, so name the baseline. So does an "it" after a sentence naming two things ("could we
+  turn it on" after two flags): name the one you mean, and where it goes. A relative date
+  ("yesterday's run") is a baseline only to you, who knows what changed in between: say "before this
+  change". And watch for names that collide with their context, like "the main list" in a message
+  that also discusses `main`; a proposed component whose name blurs with a generic word (the *item
+  skill* among skills) is bolded each time it appears. When a message points at something (a PR, a
+  stack, a comment, a doc), link it inline; link a stack through its first PR. A pointer backs the
+  argument, it isn't the argument: pushing back on a decline, say what breaks and why in plain words
+  first, and only then name the commit or thread it came from ("a commit dropped these following
+  your first comment" and "the 400 above" left the reader to rebuild the bug). A monitor or
+  dashboard the reader may not know also gets a few words on what it watches and where it alerts
+  ("this Datadog monitor on the credits we waive, which posts to #alerts past N an hour"), not a
+  bare name. An example from your own work (a test run, a sample you tried) is said as one, with
+  where it came from, after the general point it shows; a bare name reads as something the reader
+  should already know. A number measured once is that run's result ("in my test run, the board took
+  almost 5 minutes"), never stated as how long something takes in general. An exact tally from your
+  own digging ("57 runs so far") reads machine-written in a casual message: say the pattern ("every
+  run since last night") and leave the count out. A finding that splits sessions into two groups
+  says the cause and its effect once, in order ("every session that went idle before its results
+  were ready came back on the small machine and got the slow path"), then the share, then the other
+  group in a short sentence; leading with the share and then two mirrored "every one of them …, and
+  every … whose …" clauses leaves the reader to work out which group is which. Size a gain instead
+  of praising it: "about 2x faster end to end in a few of my own runs", not "a lot faster". Someone
+  else's estimate (a plan's projected volume) isn't theirs to quote as the expected load: unless a
+  number comes from their own data or a calculation they can stand behind, leave it out and say the
+  direction ("more M sandboxes than before"). A ramp's share isn't its load either: 25% to 50% of
+  workspaces is said as "from 25% to 50%", then "more X from us", not "about twice as many X".
 - **Vary the openers across a batch of replies.** Several replies to one reviewer that all open
   with "Yeah, good catch." read robotic side by side. Mix them ("Good catch!", "That's a good
   point,", "Fair,", "You're right,"), and let one or two open straight with the fix ("Fixed in
   `abc1234`.").
+  The same goes for a line reused from an earlier post to the same people: a follow-up that
+  repeats the launch post's close word for word ("If you notice anything that looks obviously wrong
+  with X, please reach out!") reads as a template, so reword it or drop it when the first post
+  already asked.
 - **Short.** As brief as it can be while still clear. They trim; so should you. But short means
   cutting noise, not compressing feeling — on sincere or personal content they write full, warm
   sentences and say the thing outright; clipped fragments and aphorisms are a tic, not their voice.
