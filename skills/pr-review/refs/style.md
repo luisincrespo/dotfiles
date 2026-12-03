@@ -27,10 +27,12 @@
   notes until that PR has merged.
 - On a flow nobody has designed yet, ask only for correctness and permissions on the paths that
   exist, and leave the behavior open in a sentence ("We haven't really decided how X should work
-  yet, so…") instead of proposing it. A ticket's "open" can be behind the user, so ask them for the
-  direction first; when they know it, the comment states the gap against it instead. When the
-  author moves a fix to a later PR, ask that it also cover the related paths rather than asking for
-  changes now.
+  yet, so…") instead of proposing it. The same goes for structure: a boundary or ownership ask
+  whose reason rests on how the user's own next work will be shaped (which side owns some state)
+  waits for their direction, and goes to the ledger as deferred while that's open. A ticket's
+  "open" can be behind the user, so ask them for the direction first; when they know it, the
+  comment states the gap against it instead. When the author moves a fix to a later PR, ask that it
+  also cover the related paths rather than asking for changes now.
 - A real speedup with a cheap, verified fix earns a comment, even when the author already planned
   for the slow path: it leaves the code in a better state. Cut only a change that's purely a nicer
   way of writing the same thing. Work out how much it actually changes before deciding which it is.
