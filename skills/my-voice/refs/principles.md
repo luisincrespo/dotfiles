@@ -208,7 +208,9 @@ The user's written voice, distilled. When one of these conflicts with a real exa
 - **A proposal asks only what it leaves open.** No question it already answers, and none about how
   a mechanism works when the proposal replaces that mechanism. A cleanup that can only happen after
   the PR ships (once old clients are gone) isn't a review ask either: keep it for the ticket that
-  owns that work.
+  owns that work. Check first that it isn't behavior the PR's design leaves implicit, though (a
+  fallback to the old path that the config never states): that's a review point, asked as what the
+  config should say.
 - **Answer the point they made.** Before replying to someone's reason, pin down what it refers to.
   If it could mean two things, ask the user which one rather than picking one and arguing it.
   Answer only what they asked, and all of it: open with the answer as a full clause ("Yeah, someone
