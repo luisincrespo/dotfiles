@@ -27,7 +27,10 @@
 6. **Every state the user can reach**, not only the success path.
    → [`ux.md`](../../self-review/passes/ux.md)
 7. **Handle errors where they can be acted on**, and let the rest propagate. Never swallow one
-   silently, and handle them the same way throughout.
+   silently, and handle them the same way throughout. Resilience is bounded: a failure that's rare
+   and already fails cleanly (nothing lost or left behind, a retry recovers) gets no new handling,
+   now or as a follow-up. Add it when the failure would lose data, leave spend or resources behind,
+   open a security gap, or reach users often enough to notice.
    → [`design.md`](../../self-review/passes/design.md)
 8. **Make it observable.** From the signals it leaves, someone can tell how it's used and how it
    behaves: usage events for what the change is meant to move, traces that follow a request across
