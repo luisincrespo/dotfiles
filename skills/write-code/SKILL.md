@@ -41,7 +41,8 @@ Where the repo's own rules disagree with a principle, the repo wins; say so once
 
 Keep the change the smallest one that does the job. A principle this change can't meet without a
 redesign it shouldn't carry is a deferred item or a question for the user, never a silent
-exception.
+exception. Building it differently from the approved plan (a new command where the plan had a
+flag) is the same: say so in the report when you make the change, not when review finds it.
 
 ## Learn from every correction
 
