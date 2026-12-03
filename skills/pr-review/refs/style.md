@@ -60,6 +60,9 @@
 - Skip a comment or follow-up whose point CI will lead the author to anyway (a test that simply
   fails, a type error in the code the comment is about): they'll notice. Raise it only when nothing
   in CI points there.
+- A PR that merged before the review lands keeps only what users would hit once it goes live, raised
+  on the open PR or ticket that carries the work on; edge cases and polish get dropped, since a
+  merged PR's threads get lost.
 - JSDoc-coverage and import-style nits are low-priority: they tend to get cut, so keep them last and
   brief. Two kinds aren't nits and earn a short non-blocking comment: a second copy (a new helper
   that duplicates an existing one, a doc repeating a list the code declares), which drifts; and a
