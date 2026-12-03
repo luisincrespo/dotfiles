@@ -88,6 +88,9 @@ records it with this step.
    repo that travels between machines and employers, so an entry must never carry confidential
    detail. While appending, replace:
    - **People** → placeholder first names and handles (`Sam`, `Jordan`, `@sam`), never real ones.
+     Take them, group handles included, from the repo's `.githooks/placeholder-roster.txt`: the
+     pre-commit hook refuses any name not on it (three coined ones were refused on Dec 3), and a
+     new one is added there first.
    - **Org, repo, product and service names** → `acme-org/web-monorepo` and neutral stand-ins.
    - **Internal hosts, endpoints, scopes, channels** → `example.com` / `#website` style placeholders.
    - **Ticket ids** → `ABC-1234`.
