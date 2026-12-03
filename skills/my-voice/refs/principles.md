@@ -47,50 +47,52 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   template tracking", not straight into the mechanism; no "the" before a general noun like tracking;
   a PR for a milestone the team is heads-down on claims only what it does, "PR to close a gap in our
   tracking before the launch": not "get our tracking ready for the launch", which erases the work
-  already done, nor "one gap left", which says it's the last when nobody knows that), and a PR small
-  by file count (a few files; 13 isn't, even if mostly tests) says so first ("Small PR to …"), then
-  a sentence or two on what it does for the user (for a UX change, what they see, in the words
-  someone in the channel would use: leave command and code names, UI component labels, version tags
-  and vendor names to the PR; for several PRs too, never a walk through every case, which the PRs
-  explain; how it works, what it doesn't change and what comes next stay in the PR too: each extra
-  detail is a question the sender may not answer on the spot). For a rename or restructure of
-  something the channel already knows, say that's mostly what it is and what it makes clearer,
-  rather than retelling what the feature does: the retelling undersells the PR and repeats what
-  readers have. Something not in scope yet goes in a thread reply under the request ("Heads up: this
-  first step only …"). When part of the work already shipped, say in a word which part ("the form
-  itself (UI component) is already merged"). Members of the project pinged in that project's own
-  channel need no reason: the channel is the reason, so the last line is just "@Sam @Jordan could
-  you please help review this one when you have some time?" (with the reviewer already requested on
-  the PR itself, a short cc line ends it: "cc @Sam please have a look when you get a chance!", no
-  thread reply and no reason; when one of them already did a pass, a line to that one replaces it,
-  as the last line or a thread reply right under the post, first person, with what you did: "@Sam I
-  have already addressed the comments from your first pass at the second one, so it's ready for
-  another look", and the others already requested get no cc). Anywhere else, the requested reviewer
-  is pinged with a reason, never a bare `cc @<reviewer>`: a thread reply under it ("@Sam added you
-  as reviewer here", then why them), or a last line of the message itself when the reason is short
-  ("cc @Sam the comments you had already left there are now addressed!"). Someone stepping in for an
-  absent reviewer is doing a favor: ask for their help with the reason first ("since Sam is out
-  today, could you help out by reviewing this one?", not "help me review", which sounds like a joint
-  review), and leave that you added them as a trailing fact. A request in another team's channel,
-  for their approval on code they own, asks the team casually ("Hey folks 👋 could someone on <team>
-  take a quick look at <link> when you get a chance?"), says what of theirs it touches, sized ("it
-  just needs your owner approval for a one-line test change in …"), with what the PR does only when
-  their part is more than a line, and links the original request for the rest; "Would appreciate a
-  review from someone on <team> for …" read too formal. A request opens with someone's @-mention
-  only when the message is to them alone. A request posted as a reply under a related PR's request
-  opens by tying itself to it ("Related to this one: here's the PR that…") and points back at what
-  that one introduced ("that form"); a bare "Here's another PR for…" reads as a new, unrelated ask.
-  A heads-up there about a PR that extends that one opens the same way, as a follow-up to it
-  ("Here's a follow-up to this one that also …"), not with a line about the topic ("One more X we'd
-  …"). When the request needs the data behind a decision, the ask comes first, with the link and any
-  cc, and the why follows in its own paragraph ("For context on why: …"), not context first with the
-  ask last. A new post following up on a meeting opens by tying itself to it ("Following up on the
-  team weekly, where X came up"), since the readers were there; a reply in the thread where the chat
-  was arranged goes straight to the point, with no "following up on our chat". When someone tags
-  them into a thread, they open by thanking that person by name ("Thanks for looping me in, Sam!")
-  before their point. When one reviewer has been getting a run of their PRs, the ping says it's part
-  of the series ("(yep, one more 😬)"). A light apology ("sorry for flooding you with PRs lately 😅")
-  is a one-time thing: once they've made it, later requests don't repeat it.
+  already done, nor "one gap left", which says it's the last when nobody knows that; the next one
+  for that milestone in the same channel ties itself to it, "Here's another PR to close a gap before
+  the launch, this one related to …"), and a PR small by file count (a few files; 13 isn't, even if
+  mostly tests) says so first ("Small PR to …"), then a sentence or two on what it does for the user
+  (for a UX change, what they see, in the words someone in the channel would use: leave command and
+  code names, UI component labels, version tags and vendor names to the PR; for several PRs too,
+  never a walk through every case, which the PRs explain; how it works, what it doesn't change and
+  what comes next stay in the PR too: each extra detail is a question the sender may not answer on
+  the spot). For a rename or restructure of something the channel already knows, say that's mostly
+  what it is and what it makes clearer, rather than retelling what the feature does: the retelling
+  undersells the PR and repeats what readers have. Something not in scope yet goes in a thread reply
+  under the request ("Heads up: this first step only …"). When part of the work already shipped, say
+  in a word which part ("the form itself (UI component) is already merged"). Members of the project
+  pinged in that project's own channel need no reason: the channel is the reason, so the last line
+  is just "@Sam @Jordan could you please help review this one when you have some time?" (with the
+  reviewer already requested on the PR itself, a short cc line ends it: "cc @Sam please have a look
+  when you get a chance!", no thread reply and no reason; when one of them already did a pass, a
+  line to that one replaces it, as the last line or a thread reply right under the post, first
+  person, with what you did: "@Sam I have already addressed the comments from your first pass at the
+  second one, so it's ready for another look", and the others already requested get no cc). Anywhere
+  else, the requested reviewer is pinged with a reason, never a bare `cc @<reviewer>`: a thread
+  reply under it ("@Sam added you as reviewer here", then why them), or a last line of the message
+  itself when the reason is short ("cc @Sam the comments you had already left there are now
+  addressed!"). Someone stepping in for an absent reviewer is doing a favor: ask for their help with
+  the reason first ("since Sam is out today, could you help out by reviewing this one?", not "help
+  me review", which sounds like a joint review), and leave that you added them as a trailing fact. A
+  request in another team's channel, for their approval on code they own, asks the team casually
+  ("Hey folks 👋 could someone on <team> take a quick look at <link> when you get a chance?"), says
+  what of theirs it touches, sized ("it just needs your owner approval for a one-line test change in
+  …"), with what the PR does only when their part is more than a line, and links the original
+  request for the rest; "Would appreciate a review from someone on <team> for …" read too formal. A
+  request opens with someone's @-mention only when the message is to them alone. A request posted as
+  a reply under a related PR's request opens by tying itself to it ("Related to this one: here's the
+  PR that…") and points back at what that one introduced ("that form"); a bare "Here's another PR
+  for…" reads as a new, unrelated ask. A heads-up there about a PR that extends that one opens the
+  same way, as a follow-up to it ("Here's a follow-up to this one that also …"), not with a line
+  about the topic ("One more X we'd …"). When the request needs the data behind a decision, the ask
+  comes first, with the link and any cc, and the why follows in its own paragraph ("For context on
+  why: …"), not context first with the ask last. A new post following up on a meeting opens by tying
+  itself to it ("Following up on the team weekly, where X came up"), since the readers were there; a
+  reply in the thread where the chat was arranged goes straight to the point, with no "following up
+  on our chat". When someone tags them into a thread, they open by thanking that person by name
+  ("Thanks for looping me in, Sam!") before their point. When one reviewer has been getting a run of
+  their PRs, the ping says it's part of the series ("(yep, one more 😬)"). A light apology ("sorry
+  for flooding you with PRs lately 😅") is a one-time thing: once they've made it, later requests
+  don't repeat it.
 - **Words they don't use.** Keep this list growing as they correct them.
   - **"gotcha" as a NOUN** — not for a tricky/catch part of something (avoid "the gotcha is…", "one gotcha…"); say "the catch is" / "the tricky part is" or just state the thing plainly. As an *interjection* of understanding ("Oh, gotcha!") they *can* use it, but rarely — they'd usually go with "Got it!" / "Oh, got it!".
   - **"shout"** — never "shout if you'd rather…". Use **"let me know"** or something similar.
@@ -196,8 +198,9 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   `abc1234`.").
   The same goes for a line reused from an earlier post to the same people: a follow-up that
   repeats the launch post's close word for word ("If you notice anything that looks obviously wrong
-  with X, please reach out!") reads as a template, so reword it or drop it when the first post
-  already asked.
+  with X, please reach out!"), or a second review request that ends exactly like the last one to
+  that group ("cc @web-eng please have a look when you get a chance!" twice in a day), reads as a
+  template, so reword it, or drop it when the first post already asked.
 - **Short.** As brief as it can be while still clear. They trim; so should you. But short means
   cutting noise, not compressing feeling — on sincere or personal content they write full, warm
   sentences and say the thing outright; clipped fragments and aphorisms are a tic, not their voice.
