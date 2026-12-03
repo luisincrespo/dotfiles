@@ -198,7 +198,12 @@ The user's written voice, distilled. When one of these conflicts with a real exa
 - **Short.** As brief as it can be while still clear. They trim; so should you. But short means
   cutting noise, not compressing feeling — on sincere or personal content they write full, warm
   sentences and say the thing outright; clipped fragments and aphorisms are a tic, not their voice.
-  A small favor asked of a channel (an admin step, an access grant) opens with the ask itself, plus
+  A teammate's yes/no check on your part of a shared feature ("do your commands keep X?") gets the
+  yes and its scope in one line ("on the agent side it should be fine"): how each piece handles it,
+  the edge cases and ideas for someone else's ticket wait for a follow-up. Asked "anything we should
+  keep out?", answer for your side alone: a risk only a model could stumble on, with no code that
+  breaks, isn't a constraint to raise, and a change to the asker's own UI is theirs to weigh. A
+  small favor asked of a channel (an admin step, an access grant) opens with the ask itself, plus
   how the helper gets what they need; why it's needed, exact names and the steps wait for whoever
   volunteers. A design check-in lists the decisions people need to react to, one line each;
   reasoning, conditions and file lists wait for the replies. A channel heads-up about shipped
