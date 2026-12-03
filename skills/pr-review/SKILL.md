@@ -310,6 +310,10 @@ that doesn't compile costs the author a CI round and the comment its credibility
   - Multi-line anchor: add `-F start_line=<n>` (with `-f start_side=RIGHT`) alongside `line`.
   - Reply on an existing thread: `-F in_reply_to=<comment_id>`.
 - Edit a posted comment: `gh api -X PATCH "repos/.../pulls/comments/<comment_id>" -f body="$(cat …)"`.
+- Take a posted comment back with a reply on its thread saying it's dropped, not by deleting it. An
+  agent author can act on a comment within minutes; a deleted one doesn't stop a fix already under
+  way, and leaves the change it prompted unexplained. Check the head right after, in case a fix
+  already went in.
 - Screenshots can't go through `gh api`, and GitHub's comment box only takes them through its own
   file picker or a drag-and-drop. Put the approved text in the box with the cursor where the images
   go, open a folder holding just the images, and ask the user to drop them in; crop out anything
