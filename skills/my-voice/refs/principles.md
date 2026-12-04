@@ -123,9 +123,9 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   serially to find the one they care about. A sentence about one bullet goes in that bullet: after
   the list, it reads as following from the last one. That exception is for a new post: a follow-up
   in a thread they're already in stays casual prose, links inline, with no opener, not even "Heads
-  up". A reply to one message in a busy thread opens by quoting it (a `>` line with the part being
-  answered), so it reads against that message; answering two of its points, quote and answer
-  each in its own reply.
+  up", and no @-mention of anyone its parent already tagged. A reply to one message in a busy thread
+  opens by quoting it (a `>` line with the part being answered), so it reads against that message;
+  answering two of its points, quote and answer each in its own reply.
 - **Inline code for identifiers.** Backtick function/var/file/flag names: `createItemInstance`,
   `next()`, `pnpm-lock.yaml`. UI labels and buttons go in double quotes every time they appear
   ("Add item", "None"), never bare in one place and quoted in another.
