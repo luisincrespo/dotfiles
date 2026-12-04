@@ -210,13 +210,16 @@ your notes to the user.
 ref: `git fetch origin <base>`, then `<effort> origin/<base>...refs/pr-review/<N>`, so it reviews
 this PR whichever repo or branch the checkout is on. `<effort>` is local config's
 `code_review_effort` for `<repo>` (its own entry, else `*`, else `high`), read on every run. Where
-it isn't available (another harness, or turned off with `skillOverrides`), skip the sweep and say
-so in one line: your own pass and the second opinion still run. Don't show it your findings, for the
+it isn't available (another harness, or turned off with `skillOverrides`), skip the sweep and say so
+in one line: your own pass and the second opinion still run. Don't show it your findings, for the
 same reason as the second opinion. **Never pass `--comment` or `--fix`:** it would post or edit
 without the user's approval (Hard rule 1). What it finds are candidates, like the second opinion's:
 check each with `claims.md`, dedupe against your findings and the existing threads, and mark in the
-rounds which ones only it raised. `ultra <N>`, a deeper review in the cloud that costs usage credits
-after a few free runs, only when the user asks for it, and never with `--post`.
+rounds which ones only it raised. It also reads the user's own global instructions, so it flags the
+author's code against the user's personal rules (test layout, doc-comment tags): those bind the
+user's code, so cut them unless the repo's conventions ask the same. `ultra <N>`, a deeper review in
+the cloud that costs usage credits after a few free runs, only when the user asks for it, and never
+with `--post`.
 
 **A security sweep too, the same way.** `Skill(security-review)` reviews the session's own working
 directory and branch, so it can't see a PR that's only fetched as the Step 1 ref. Launch an `Agent`
