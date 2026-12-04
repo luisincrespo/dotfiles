@@ -361,11 +361,9 @@ Runs every cycle. Read `refs/storybook-screenshots.md` (Step 7) for the sizing a
 - Otherwise invoke `Skill(pr-merge)` with `<mr-ref>` (this MR/PR), `--task-slug <slug>` if set and `--lock-token <token>` (the checkout lock you hold), and remove any `merge (ready)` item from `needs_checkout`. It re-verifies every condition and either merges (→ `post-merge-cleanup`) or returns "not ready — keep watching." A "needs the user's call" return (its automated reviewers disagree) goes in this cycle's batch as a question about this PR, asked once; while it's unanswered, the skip above holds. Either way this cycle ends; `/loop` re-checks next cycle (Phase 0.3 catches a successful merge and stops the loop).
 
 ## Phase 5: Capture learnings (self-educate)
-Once the PR hands off or you stop polling, ask whether anything about how this ran warrants a durable edit. Never invent one — "nothing to capture" is the usual answer and deserves a line, not a paragraph.
+Once the PR hands off or you stop polling, ask whether anything about how this ran warrants a durable edit. Usually nothing does: say so in a line, and never invent one. When something does, route and apply it as `../deliver/refs/self-educate.md` says.
 
 What recurs at this stage: a CI failure class that was safely auto-fixable — or looked it and wasn't; a bot whose comments are noise (→ `bot_noise_body_markers_extra`) or a reviewer worth auto-addressing (→ `ai_reviewer_usernames_*`); a sync or conflict pattern that keeps recurring.
-
-Route it per global rule 13: repo- or employer-specific facts → `~/.agents/local/config.json`; a procedure that recurs on one project → a project skill; the user's own taste → its personal-layer file; a lesson that would hold at any job → this skill; a durable one-off → a memory. **When `deliver` invoked you**, hand it up with your report instead of editing — `deliver`'s end-of-run reflection owns the routing, and two skills acting on one lesson records it twice. **Apply the edit yourself and say what you changed**, unless it's consequential (global rule 13); prefer refining an existing line to adding one, and if a section grows, cut a sentence elsewhere.
 
 ## Hard constraints
 

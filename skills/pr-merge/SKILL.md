@@ -159,11 +159,9 @@ CI passed on the source alone; a semantic conflict with the current target can s
 Read `refs/conflict-resolution.md` and follow it. After it returns, **do not merge this cycle** — return so the caller re-verifies against the new pipeline next cycle.
 
 ## Phase 4: Capture learnings (self-educate)
-Once the merge lands or returns not-ready, ask whether anything about how this ran warrants a durable edit. Never invent one — "nothing to capture" is the usual answer and deserves a line, not a paragraph.
+Once the merge lands or returns not-ready, ask whether anything about how this ran warrants a durable edit. Usually nothing does: say so in a line, and never invent one. When something does, route and apply it as `../deliver/refs/self-educate.md` says.
 
 What recurs at this stage: a merge condition the platform reports differently than expected; a strategy the repo enforces; a semantic conflict the local pre-merge check caught — or missed, which is the one actually worth encoding.
-
-Route it: repo- or employer-specific facts → `~/.agents/local/config.json`; a procedure that recurs on one project → a project skill (global rule 13); a preference that's the user's own taste → the personal-layer file it belongs to (global rule 13); a lesson that would hold at any job → this skill; a durable one-off → a memory. **When `deliver` invoked you**, hand it up with your report instead of editing — `deliver`'s end-of-run reflection owns the routing, and two skills acting on one lesson records it twice. **Apply the edit yourself and say what you changed**, unless it's consequential (global rule 13); prefer refining an existing line to adding one, and if a section grows, cut a sentence elsewhere.
 
 ## Hard constraints
 

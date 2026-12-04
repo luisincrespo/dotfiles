@@ -83,11 +83,9 @@ Mostly autonomous: if the problem and acceptance criteria are clear enough to pl
 **One cheap question is allowed: a missing project page.** If Step 1 found none but the task looks like part of a project — its ticket sits in a tracker project or epic with no `project_context` entry, or the task names one — ask once for the page, in the same round as any other question rather than as a stop of its own. Save the answer under `project_context` (a link, or `null` for none) and say so; a saved entry, `null` included, is never asked about again. No such sign → don't ask.
 
 ## Step 6 — Capture learnings (self-educate)
-Once the brief is handed back, ask whether anything about how this ran warrants a durable edit. Never invent one — "nothing to capture" is the usual answer and deserves a line, not a paragraph.
+Once the brief is handed back, ask whether anything about how this ran warrants a durable edit. Usually nothing does: say so in a line, and never invent one. When something does, route and apply it as `../deliver/refs/self-educate.md` says.
 
 What recurs at this stage: where the real requirement actually lived (the ticket, a thread, or a person); a question that should have been asked before the code was written rather than after; where a repo keeps the patterns worth reusing.
-
-Route it: repo- or employer-specific facts → `~/.agents/local/config.json`; a procedure that recurs on one project → a project skill (global rule 13); a preference that's the user's own taste, how they like it done rather than how it must be done → the personal-layer file it belongs to (the repo README's *Make it yours* lists them); a lesson that would hold at any job → this skill; a durable one-off → a memory. **When `deliver` invoked you**, hand it up with your report instead of editing — `deliver`'s end-of-run reflection owns the routing, and two skills acting on one lesson records it twice. **Apply the edit yourself and say what you changed**, unless it's consequential (global rule 13); prefer refining an existing line to adding one, and if a section grows, cut a sentence elsewhere.
 
 ## Hard constraints
 - Read-only. No edits, no commits, no tickets **filed or transitioned**, no plan authored — those are later stages. (Recording the ticket's ref + current status in the ledger is fine, and so is saving a project page the user just named under `project_context`; moving the ticket's status, or editing the project page, is `deliver`/`post-merge-cleanup`'s job.)
