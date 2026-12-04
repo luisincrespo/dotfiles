@@ -53,6 +53,11 @@
   (accurate wording) instead, and the process only when the change is genuinely risky. A known gap a
   backlog ticket already owns (a cleanup nobody has built yet) isn't worth a doc line either: note
   it against that ticket instead.
+- A heads-up that asks nothing of the author on this PR, and mostly says how the user's own later
+  work will fit with it (what their next PR adds, how a planned ticket consumes it), isn't posted:
+  it's for the user and their next work, so it goes where that work reads it (its design doc or
+  ticket). When the author left an open question about it (their description asks to agree a
+  shape), answer only that, in a line.
 - A test comment earns its place when it adds coverage that would otherwise let a bug back in, when
   the test doesn't actually verify what it claims to, or when it's prone to flakiness. Cut one that
   polishes an assertion's style or a test's name. For an invariant that breaks silently (an option
