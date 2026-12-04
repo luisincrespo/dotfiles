@@ -144,12 +144,14 @@ This is the pipeline's loop-closer beyond a plain merge + cleanup. Only run when
    cause, drop any a merge since has fixed, and for each cause left propose the smallest change that
    would have saved that time, with what it cost as the reason: a seed or fixture, a script or make
    target, a fix to the repo's run instructions in its README or `CLAUDE.md`, a dev-only shortcut. A
-   rework of the dev environment isn't slight: propose it as a ticket for its owner. Route each fix:
+   rework of the dev environment isn't slight: its backlog entry says so, as a ticket to propose to
+   the environment's owner. Route each fix:
    - specific to this machine → the repo's `local_e2e` entry in local config: apply it, and say so;
    - a procedure for running this project that agents keep needing → a project skill (global rule
      13);
-   - a change to the codebase → into the list below beside the deferred items, as a follow-up
-     ticket or, when it's a few lines, its own small PR, offered rather than opened.
+   - a change to the codebase → the personal backlog as a devex task, written as step 3's no-ticket
+     entry without waiting for the list, and named in step 4's announcement (global rule 11). Never
+     offer it as a PR or ticket on this ledger: that keeps the task from closing.
 2. **Before drafting, search the tracker for an existing ticket covering the item; if one exists, report it instead of proposing a new one.** A note proposed for that ticket says what the item means for the ticket's own goal (whether a refund reaches every invoice, say), and drops what only mattered to the change it came from. **Then re-check each item against the current target branch** — a finding logged days ago may already be fixed by someone else's merge; drop it, with the evidence, if so. For a behavior bug, also check that current code can still produce the input it needs (who writes it, which flow reaches it) before stating what users would see. A reviewer's finding on code the change didn't touch needs two more checks: whether it's deliberate (a doc that records the behavior as intended, or evidence the team relies on it) and how much it affects the user's own area (how often it fires, what reads it); a deliberate or near-zero item is a one-line mention, not a proposal. Then, for each item that survives, draft a concise follow-up (title + one-line why + risk + suggested owner + **a proposed priority and status, per the rule below**). **Propose the full list to the user and ask which to file** — filing tickets/issues is outward-facing and often cross-team, so it always needs explicit approval (never auto-file; ties to the user's "scope: low-lift only, document the rest" and "no outward action without approval" habits).
    **Match how the tracker project already uses priority and status.** If its tickets carry
    priorities, propose one per ticket alongside the filing decision and get it signed off with
