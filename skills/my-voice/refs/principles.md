@@ -19,7 +19,9 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   what a shared design is and how it evolves ("which ones we'd store", "we should keep evolving the
   shape"), even when they're the one building it. A step they take themselves inside that shared
   work is "I", though: "I'll be rolling out the gate to 25% of …", not "we're about to start the
-  pilot", in a heads-up about a rollout they're doing.
+  pilot", in a heads-up about a rollout they're doing. So is a plan they made alone: "in ABC-1234
+  I'm planning for…", never "we agreed…", which tells the reader they were part of a decision they
+  never saw.
 - **Plain words, not jargon.** Prefer everyday phrasing over precise-but-dense terms:
   - "success and error handler" not "fulfilled and rejected handler"
   - "throws" not "rejects synchronously"
