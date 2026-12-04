@@ -190,7 +190,7 @@ Route it: repo- or employer-specific facts → `~/.agents/local/config.json`; a 
 ## Hard constraints
 
 - Branch/worktree deletion happens ONLY here, only after a confirmed merge, only for the merged `<source_branch>`, always from `<main_root>`. Never delete an unmerged branch. Retarget stacked dependents (Step 1) **before** deleting the base.
-- Never switch branches, and never remove a `deliver` task's worktree while another of its units is unmerged, or any worktree with uncommitted changes. The only branches deleted besides `<source_branch>` are the ledger's `branch_left` ones, each already confirmed merged.
+- Never switch branches, and never remove a `deliver` task's worktree while another of its units is unmerged, or any worktree with uncommitted changes. The only branches deleted besides `<source_branch>` are its worktree's `worktree-<name>` placeholder (Step 4) and the ledger's `branch_left` ones, each already confirmed merged.
 - Never `--force` a push. `--no-verify` only for the sanctioned Step-1 forward-merge case. Leave `rm -rf` out of any broad allowlist — `worktree remove --force` covers the normal case; the `rm -rf` fallback stays prompt-gated.
 - **Never file a follow-up ticket/issue without explicit user approval** (Step 6). Never send Slack messages.
 - The **Done** ticket transition (Step 5.5) is forward-only and gated on `ticket_sync.enabled` (a personal-backlog page is exempt) — never move a ticket backward or fight a manual status; skip silently if the tracker MCP is absent.
