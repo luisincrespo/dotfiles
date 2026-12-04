@@ -151,7 +151,9 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   system's owner told it's broken) ends on its last fact: no "feel free to join" invite, and no line
   about your own timeline ("no rush, Monday's fine"); the reader decides what to do with it.
 - **Name things the way the reader sees them, and don't leave a reference for them to reconstruct.**
-  Internal words (`unfiled`, `chip`, "the PRs"), shorthand that made sense while writing ("merge
+  Internal words (`unfiled`, `chip`, "the PRs"), a name from their own other work ("board format 2",
+  to a teammate who never touched it), how the code holds a thing ("the board file", "a stable key")
+  told to someone who knows it only from the screen, shorthand that made sense while writing ("merge
   bottom up", `A → this → C`) and labels for the work coined in the session ("a design pass") read
   as noise, or as wrong, to someone meeting it once: say what changed instead. Worst is a coined
   label that collides with a term the team already uses: "pilot workspaces" (the ones a rollout
