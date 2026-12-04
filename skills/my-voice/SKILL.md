@@ -34,12 +34,20 @@ companion repo, which `install.sh` links in place of these.
 
 ## Step 1 — Load the ground truth (always, before drafting)
 
-Read these first:
+Read `refs/principles.md`, the distilled voice rules, whole. Then the examples for the genre you're
+drafting:
 
-- `refs/principles.md` — the distilled voice rules.
-- `refs/examples-slack.md` — real Slack messages (read for a Slack draft).
-- `refs/examples-pr-comments.md` — real PR/MR review comments & replies (read for a comment/reply draft).
-- `refs/examples-pr-descriptions.md` — real PR/MR titles & descriptions (read for a title/description draft).
+- `refs/examples-slack.md` — real Slack messages, for a Slack draft.
+- `refs/examples-pr-comments.md` — real PR/MR review comments and replies, for a comment or reply.
+- `refs/examples-pr-descriptions.md` — real PR/MR titles and descriptions, for a title or
+  description. It's short: read it whole.
+
+**Read the Slack and comment files by entry, not whole.** List their headings (`grep -n '^## '`),
+pick the entries whose heading matches this draft (the kind of message, who it's to, the
+situation), usually three to eight, and read just those, each from its heading to the next. When no
+heading fits, read the latest entries of that kind. Whole, the Slack file alone is over 40,000
+words: reading it for one draft cost about 60,000 tokens and helped fill `deliver` sessions within
+minutes (Dec 3).
 
 **The examples are the ground truth.** When the abstract rules and a real example disagree, imitate
 the closest example.
@@ -78,6 +86,8 @@ fails, end your reply with them as one block the user can paste into a coding se
 records it with this step.
 
 1. Append a new entry to the **genre-matching** `refs/examples-*.md` (`examples-slack.md`, `examples-pr-comments.md`, or `examples-pr-descriptions.md`) **in the private companion repo**, never in this public one: they're real messages. The companion is the `dotfiles-private` checkout beside the public one (e.g. `~/code/dotfiles-private` next to `~/code/dotfiles`), or `$DOTFILES_PRIVATE`; write to its `skills/my-voice/refs/<file>`. Before writing, check that `git -C <that dir> rev-parse --show-toplevel` names the companion, not the public repo: `principles.md` lives in the public checkout, and a session once created a fresh `examples-pr-comments.md` beside it there, one `git add` from publishing a real message. Create a missing file in the companion and re-run `tools/claude/install.sh` so it's linked in. With no companion repo at all, skip the example and keep only the principle (step 2), and say once that examples need one. Each entry has:
+   - **A heading** naming the kind of message and its lesson ("Review request to one person,
+     outside a review channel: ask them, warmly"): Step 1 picks entries by heading alone.
    - **Context** — one line on what the message was about.
    - **❌ draft** — the version that missed (verbatim), if there was one.
    - **✅ final** — their approved/edited wording (verbatim — this is the most valuable signal).
