@@ -136,7 +136,9 @@ on this PR.
   yet. Nothing resolves but the PR's ticket sits in a tracker project with no `project_context`
   entry → ask for the page once, with Step 2's focus question when there is one, and save the
   answer (a link, or `null`) there.
-- `gh pr view <N> --repo <repo> --json title,body,author,headRefName,baseRefName,files,additions,deletions,state`
+- `gh pr view <N> --repo <repo> --json title,body,author,headRefName,baseRefName,files,additions,deletions,state`.
+  An author who is the user means the link is likely the wrong one (this skill reviews someone
+  else's PR): confirm it before reading further.
 - `gh pr diff <N> --repo <repo>`
 - Fetch the PR and read the **full files**, not just the diff:
   `git fetch origin pull/<N>/head:refs/pr-review/<N> --force`, then
