@@ -239,13 +239,16 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   If it could mean two things, ask the user which one rather than picking one and arguing it. Answer
   only what they asked, and all of it: open with the answer as a full clause ("Yeah, someone could
   get free replies that way"), not an elliptical "It can", and take each part of the question ("at
-  the same time", "drain our cost") rather than the gist. When they question a design choice, or
-  suggest a fix you'd rather leave to a later ticket, give your view in a clause of why and say
-  you're open to changing it, rather than walking them through the mechanism. That holds even when
-  you'd rather keep your way: say you lean towards it, and that you'd change it if they feel
-  strongly. Close the door only when the alternative would make the system behave wrongly. When
-  they're about to change it themselves and you agree, the reply is the go-ahead alone, in one line
-  ("Yeah I think we should downgrade it to `edit`"), with no account of how it got that way.
+  the same time", "drain our cost") rather than the gist. Replying to their answer to your own
+  question, take up that answer first ("good to know nothing's needed on our side!"), then the
+  question they closed on: answering only that reads as if their answer went unread. When they
+  question a design choice, or suggest a fix you'd rather leave to a later ticket, give your view in
+  a clause of why and say you're open to changing it, rather than walking them through the
+  mechanism. That holds even when you'd rather keep your way: say you lean towards it, and that
+  you'd change it if they feel strongly. Close the door only when the alternative would make the
+  system behave wrongly. When they're about to change it themselves and you agree, the reply is the
+  go-ahead alone, in one line ("Yeah I think we should downgrade it to `edit`"), with no account of
+  how it got that way.
 - **Compare versions on what actually changed.** In "what's different from the old one", claim only
   what the old one couldn't do (check it), and lead with the gains they care about, such as the
   architecture or better output, rather than a list of visible features. Output they expect to be
