@@ -98,6 +98,8 @@ Merges one open MR/PR **only when every condition holds**, after a local verific
 
 Any condition unmet → announce which one and **return** `Not merge-ready (<reason>) — keep watching.` (no mutation), or, for condition 10's disagreement, the "needs the user's call" return above.
 
+**When an infrastructure apply comes before the merge** (an Atlantis or manual `terraform apply` run from the PR), check these conditions before asking the user for the apply go, unresolved threads above all: a finding addressed after the apply costs another plan and another apply.
+
 ## Phase 2: Merge (when all conditions pass)
 
 **Merge with confidence.** Once the conditions hold and the local verification passes, merge: don't re-confirm with the user "to be safe", since the conditions are the safety check. Hold off only if one is unmet or the user said not to merge.
