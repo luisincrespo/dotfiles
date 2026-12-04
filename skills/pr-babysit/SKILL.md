@@ -83,7 +83,7 @@ allowed-tools:
 
 # pr-babysit
 
-Polls an open MR/PR and drives it toward merge. This is the babysit stage of the `deliver` pipeline; creation lives in `pr-open`, merging in `pr-merge`, cleanup in `post-merge-cleanup`. Platform detected from `git remote get-url origin`. Write **"PR"** on GitHub, **"MR"** on GitLab in all user-facing text.
+The babysit stage of the `deliver` pipeline (creation is `pr-open`, merging `pr-merge`, cleanup `post-merge-cleanup`). Write **"PR"** on GitHub, **"MR"** on GitLab in all user-facing text.
 
 ## Args (all optional)
 
@@ -101,16 +101,16 @@ Polls an open MR/PR and drives it toward merge. This is the babysit stage of the
 > there keeps the default. `config.json` is machine-local and never committed.
 
 - `AI_REVIEWER_USERNAMES_GITLAB`: `[]` + `ai_reviewer_usernames_gitlab` (empty ⇒ every comment batches as human)
-- `AI_REVIEWER_USERNAMES_GITHUB`: `["cursor"]` + `ai_reviewer_usernames_github` (`cursor[bot]` = Cursor Bugbot; the 2.1 pre-filter strips the `[bot]` suffix before matching)
-- `PROTECTED_BRANCHES`: `["main", "master", "stage-*"]` + `protected_branches_extra`. Entries are **glob patterns**: a bare name matches exactly, `*` matches any run of characters. A branch is protected if it matches any entry — so `rc-*` covers every dated release candidate, and a literal `prod` still matches only itself.
+- `AI_REVIEWER_USERNAMES_GITHUB`: `["cursor"]` + `ai_reviewer_usernames_github` (`cursor[bot]` = Cursor Bugbot; 2.1 strips the `[bot]` suffix before matching)
+- `PROTECTED_BRANCHES`: `["main", "master", "stage-*"]` + `protected_branches_extra`. Entries are **glob patterns** (a bare name matches exactly, `*` any run of characters); a branch is protected if it matches any entry.
 - `AUTO_FIX_CATEGORIES`: `["lint", "format", "typecheck", "build", "unit-test"]`
-- `SONAR_HOST_URL`: `sonar_host_url` (unset ⇒ skip the SonarQube step entirely)
-- `SONAR_TOKEN_FILE`: `~/.claude/secrets/sonar.env` (exports `SONAR_TOKEN`; never echo it)
+- `SONAR_HOST_URL`: `sonar_host_url`
+- `SONAR_TOKEN_FILE`: `~/.claude/secrets/sonar.env` (exports `SONAR_TOKEN`)
 - `SCREENSHOT_WIDTH_PX`: `400` (~640 for full-page/wide layouts)
 - `SCREENSHOT_MARKER`: `<!-- pr:screenshots:start -->` … `<!-- pr:screenshots:end -->`
 - `BOT_USERNAME_PATTERN`: `/^project_\d+_bot_/`
 - `BOT_NOISE_BODY_MARKERS` (skip on match): `<!-- STORYBOOK SNAPSHOT MESSAGE`, `<!-- STORYBOOK PREVIEW MESSAGE`, `<!-- SNAPSHOT MESSAGE`, `<!-- build-artifacts`, `<!-- definition-of-ready-status -->` + `bot_noise_body_markers_extra`
-- `BOT_ACTIONABLE_BODY_MARKERS`: `["DangerID: danger-id-Danger", "dangerJS"]` — match, then `/(\d+)\s+failure:/`: 0 → noise, >0 → actionable
+- `BOT_ACTIONABLE_BODY_MARKERS`: `["DangerID: danger-id-Danger", "dangerJS"]` (2.1's DangerJS rule)
 - `REBASE_SYNC_REPOS`: `[]` + `rebase_sync_repos` — repos whose `CLAUDE.md` mandates rebase-before-push. For these, sync/conflict steps **rebase onto the target and force-push with `--force-with-lease`** instead of merging forward. Derive `SYNC_STRATEGY = "rebase"` if `repo_id` matches, else `"merge"`.
 - **State file**: `~/.claude/cache/deliver/pr-<platform>-<repo-with-slashes-as-dashes>-<number>.json` (the `deliver`-family namespace).
 
@@ -121,8 +121,8 @@ and the `deliver` session's agents check out whichever one they're changing, so 
 often not the one checked out. Read `../deliver/refs/shared-checkout.md` (from this skill's folder)
 once per session. Phase 0.4b derives `checked_out`; every phase that changes files runs only when
 it holds, and otherwise queues the work in `state.needs_checkout` for whoever has the checkout.
-Everything that needs no checkout (CI, comments, replies, the title and description, keeping the
-branch current) runs regardless.
+The rest (CI, comments, replies, the title and description, keeping the branch current) runs
+regardless.
 
 ## Phase -1: Auto-wrap in /loop
 
@@ -136,37 +136,36 @@ reports `UNKNOWN`, which it does while recomputing), the number of **open review
 counts of **human** reviews and of comments, **taken excluding the account this session posts as**:
 a reply you post lands under that account (on GitHub a thread reply registers as an empty-bodied
 review), so raw totals wake the loop on its own previous cycle. Tell a bot by the GraphQL author's
-`__typename` (`Bot`), not its login: GraphQL drops the `[bot]` suffix the REST API shows.
-Add, for each of the repo's `RISK_REVIEWERS` (`pr-merge`), whether its verdict is on the current
-head: once `reviewDecision` reads APPROVED, a bot's approval of a new head changes nothing else
-here, so the loop sleeps through the last thing `pr-merge` condition 10 waits on.
-Count open threads rather than every review: a bot reviewer's clean re-review on each push adds a review but no thread, so a raw review
-count wakes the loop on nothing, while a real finding, from a bot or a human, always opens one.
-Don't drop a bot from the signature to quiet it; that hides its findings too. Leave out
-`mergeStateStatus` (the conflict flag above is the part of it that matters) and any per-check
-running *count* — both flap on their own (GitHub recomputes
-merge state unprompted, and a draft is permanently `BLOCKED`), so each flip burns a wakeup on
-nothing. Resist widening any of these "so nothing is missed": every false wake this produces is
-churn you caused or churn nobody caused, and the skipped/neutral check states are the usual way in.
-And when any API call in the loop fails, **skip the cycle** rather than substituting a placeholder
-like `?` — a placeholder changes the signature and fires twice, once out and once back.
+`__typename` (`Bot`), not its login: GraphQL drops the `[bot]` suffix the REST API shows. Add, for
+each of the repo's `RISK_REVIEWERS` (`pr-merge`), whether its verdict is on the current head: once
+`reviewDecision` reads APPROVED, a bot's approval of a new head changes nothing else here, so the
+loop would sleep through the last thing `pr-merge` condition 10 waits on.
+Count open threads, not reviews: a bot reviewer's clean re-review on each push adds a review but no
+thread, so a review count wakes the loop on nothing, while a real finding, from a bot or a human,
+always opens one. Don't drop a bot from the signature to quiet it; that hides its findings too.
+Leave out `mergeStateStatus` (the conflict flag is the part of it that matters) and any per-check
+running *count*: both flap on their own (GitHub recomputes merge state unprompted, and a draft is
+permanently `BLOCKED`), each flip burning a wakeup on nothing. Resist widening any of these "so
+nothing is missed": every false wake is churn, and the skipped/neutral check states are the usual
+way in. When any API call in the loop fails, **skip the cycle** rather than substituting a
+placeholder like `?`: it changes the signature and fires twice, once out and once back.
 
 **Re-arm on every turn, not just loop turns.** An interactive exchange replaces the turn that would
-have called `ScheduleWakeup`, so a conversation silently ends the watch — and the longer the
-conversation, the likelier it is off. While a babysit is active, end *any* turn that touched this
-PR by re-arming, and say when the next check is. If you cannot tell whether a wakeup is pending,
-re-arm: a duplicate is replaced, a missing one is not noticed until the user asks.
+have called `ScheduleWakeup`, so a conversation silently ends the watch, and the longer the
+conversation, the likelier it is off. While a babysit is active, end *any* turn that touched this PR
+by re-arming, and say when the next check is. If you cannot tell whether a wakeup is pending,
+re-arm: a duplicate is replaced, a missing one goes unnoticed until the user asks.
 
-**Under a `deliver` task with several PRs in flight, `deliver` runs the loop.** A session holds one self-paced wakeup, so a second PR's loop would replace the first's: `deliver` runs one loop for the task and calls this skill with `--once` per PR (its B4). Never wrap in `/loop` when `--once` is set.
+**Under a `deliver` task with several PRs in flight, `deliver` runs the loop.** A session holds one self-paced wakeup, so a second PR's loop would replace the first's: `deliver` runs one loop for the task and calls this skill with `--once` per PR (its B4).
 
 **One loop per PR, one task per loop.** Don't append another task's chores (a staging check, another
-PR's watch) to this loop's prompt. Every firing re-reads that prompt, so piggybacked work runs under
-the wrong task's state and blurs which ledger owns it. Give that work its own loop or monitor.
+PR's watch) to this loop's prompt: every firing re-reads it, so piggybacked work runs under the
+wrong task's state and blurs which ledger owns it. Give that work its own loop or monitor.
 
 ## Phase 0: Detect platform, resolve MR/PR, load state
 
 ### 0.0 Platform
-`git remote get-url origin` → `github.com` ⇒ `github`; `gitlab` ⇒ `gitlab`; else announce and stop. Set `AI_REVIEWER_USERNAMES` from the matching list (empty = all comments batch as human).
+`git remote get-url origin` → `github.com` ⇒ `github`; `gitlab` ⇒ `gitlab`; else announce and stop. Set `AI_REVIEWER_USERNAMES` from the matching list.
 
 ### 0.1 Resolve via CLI; map to unified fields
 - **GitLab**: `glab mr view [<arg>] --output json`
@@ -190,7 +189,7 @@ Abort if `source_branch` matches `PROTECTED_BRANCHES`.
 
 ### 0.3 Terminal state
 A merged/closed MR/PR won't be revisited — **delete its state file and stop** (`pr-merge`/`post-merge-cleanup` handle in-skill merges; this catches merges/closes done elsewhere):
-- **Under `deliver` (`--task-slug`)**: don't stop any loop or tell the user to; the task's loop serves its other PRs too. Return `merged` or `closed`: `deliver` runs `post-merge-cleanup` for a merge done elsewhere (it advances dependents and updates the ledger), marks a closed unit `closed`, and drops that PR's Monitor.
+- **Under `deliver` (`--task-slug`)**: don't stop any loop or tell the user to; the task's loop serves its other PRs too. Return `merged` or `closed`: `deliver` runs `post-merge-cleanup` for a merge done elsewhere, marks a closed unit `closed`, and drops that PR's Monitor.
 - `state == "merged"`: `rm -f` the state file, announce `🎉 !<number> merged. Stopping.`, tell the user to `/loop stop`, return.
 - `state == "closed"`: `rm -f` the state file, announce `!<number> closed (not merged). Stopping.`, same, return.
 
@@ -226,7 +225,7 @@ Conflicts or a stale base must be fixed first. After resolving, skip Phases 1-2 
 4. **`SYNC_STRATEGY == "rebase"`**: `PRE=$(git rev-parse HEAD)`; `git rebase origin/<target_branch>` (conflict → `git rebase --abort` + skip to Phase 1); `git push --force-with-lease origin <source_branch>`. Lease rejected → `git reset --hard $PRE`, batch `Branch advanced on the remote — skipped rebase+force-push to avoid clobbering; needs a look`, skip to Phase 3. Else announce `✅ Rebased and force-pushed with lease as <sha>. Approval may reset (expected).`, skip to Phase 3.
 
 ### 0.5c — not checked out, and `has_conflicts` or `is_behind`
-`has_conflicts` → queue `resolve conflicts with <target_branch>` in `needs_checkout`, then Phase 1. `is_behind` → keep the branch current without a checkout, as `shared-checkout.md` shows: pinned SHAs, `git merge-tree` and `git commit-tree`, a plain push. A conflict there, a stale branch (over 50 commits behind), or a `REBASE_SYNC_REPOS` repo → queue it. A successful push announces `✅ Merged origin/<target_branch> forward as <sha> (no checkout)` and skips to Phase 3, as 0.5a/0.5b do: the snapshot from 0.1 is stale now. Neither flag → Phase 1.
+`has_conflicts` → queue `resolve conflicts with <target_branch>` in `needs_checkout`, then Phase 1. `is_behind` → keep the branch current without a checkout, as `shared-checkout.md` shows. A conflict there, a stale branch (over 50 commits behind), or a `REBASE_SYNC_REPOS` repo → queue it. A successful push announces `✅ Merged origin/<target_branch> forward as <sha> (no checkout)` and skips to Phase 3, as 0.5a/0.5b do: the snapshot from 0.1 is stale now. Neither flag → Phase 1.
 
 **Order:** both true → 0.5a. Both false → Phase 1.
 
@@ -269,7 +268,7 @@ Conflicts or a stale base must be fixed first. After resolving, skip Phases 1-2 
 
 **Categorize by name (contains, case-insensitive):** `eslint`/`lint`/`format`/`prettier` → **lint**; `typecheck`/`tsc` → **typecheck**; `build` → **build**; `test`/`vitest`/`jest`/`unit-test` → **unit-test**; `e2e`/`playwright`/`integration`/`export` → **flaky-retry**; `security`/`codeowners`/`changeset`/`danger`/`scenario`/else → **skip** (batch `CI failure needs eyes: <job> — <reason>`).
 
-The name is a heuristic, not the classification: read the failure before auto-fixing one that landed in **unit-test**. A suite whose name merely contains `test` can be a Docker-backed integration run against a third party, where the failure is that service's error page rather than anything in the diff. Editing source to satisfy it is the wrong move — retry once, then batch.
+The name is a heuristic, not the classification: read the failure before auto-fixing one that landed in **unit-test**. A suite whose name merely contains `test` can be a Docker-backed integration run against a third party, failing on that service's error page rather than anything in the diff. Don't edit source to satisfy it: retry once, then batch.
 
 **Not `checked_out` (0.4b)?** A fix needs the files: queue `fix <job>` in `needs_checkout` instead. Retrying a flaky job needs no checkout.
 
@@ -281,7 +280,7 @@ The name is a heuristic, not the classification: read the failure before auto-fi
 
 ## Phase 1.5: SonarQube issues (when configured)
 
-Surfaces the specific Sonar issues (the platform check only shows pass/fail). IDE SonarLint is the pre-push catch; this is the post-push net.
+Surfaces the specific Sonar issues (the platform check only shows pass/fail).
 
 ### 1.5.0 Gate — run only when ALL hold
 - `SONAR_HOST_URL` resolves from local config (unset → skip silently; this phase is opt-in per machine).
@@ -301,7 +300,7 @@ Surfaces the specific Sonar issues (the platform check only shows pass/fail). ID
 
 ## Phase 2: Comments
 
-> **STOP — Phase 2 runs on EVERY cycle. Never optional, never abbreviated.** Fetch **every** GitHub stream (2.0) every cycle — even when "just waiting on CI/approval," and **especially right after an approval lands** (reviewers often leave line comments *with* their approval). Never conclude "nothing new" without having swept them all.
+> **STOP — Phase 2 runs on EVERY cycle, never abbreviated.** Fetch **every** GitHub stream (2.0) — even when "just waiting on CI/approval," and **especially right after an approval lands** (reviewers often leave line comments *with* their approval). Never conclude "nothing new" without having swept them all.
 
 ### 2.0 Fetch threads
 Unified per thread: `{ thread_id, resolvable, resolved, notes:[{note_id, author, body, system, url}] }`.
@@ -318,7 +317,7 @@ Skip if `thread_id` ∈ `state.addressed_thread_ids`, OR all notes `system`, OR 
 Then: `author_base` ∈ `AI_REVIEWER_USERNAMES` → 2a; else → 2b.
 
 ### 2a. AI-reviewer comment
-Classify `body`: **auto-fix** (clear, bounded, scoped to diff lines, no opinion); **ask-user** (ambiguous/opinion/cross-cutting/unverifiable); **ignore-as-noise** (trivially wrong / already done / misread — verify by reading the file at the PR's head first, `git show <head_sha>:<path>` after a fetch, never the checkout, which may hold another unit's version; a check that needs running the code needs `checked_out`, else queue it).
+Classify `body`: **auto-fix** (clear, bounded, scoped to diff lines, no opinion); **ask-user** (ambiguous/opinion/cross-cutting/unverifiable); **ignore-as-noise** (trivially wrong / already done / misread — verify by reading the file at the PR's head first, `git show <head_sha>:<path>` after a fetch, never the checkout; a check that needs running the code needs `checked_out`, else queue it).
 Reply/resolve: GitLab reply `glab api --method POST ".../discussions/<thread_id>/notes" -f body="<text>"`, resolve `glab api --method PUT ".../discussions/<thread_id>?resolved=true"`; GitHub review-thread reply `gh api graphql -f query='mutation($t:ID!,$b:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$t,body:$b}){comment{id}}}' -F t=<thread_id> -F b="<text>"`, resolve `gh api graphql -f query='mutation($t:ID!){resolveReviewThread(input:{threadId:$t}){thread{id isResolved}}}' -F t=<thread_id>`; GitHub issue-comment pseudo-thread reply `gh pr comment <number> --body "<text>"` where `<text>` **opens with a blockquote of the finding** — one or two trimmed lines plus a link to it — because a PR-level comment lands with no visual tie to what it answers (mark addressed in state; UI keeps showing it open).
 - **auto-fix**: not `checked_out` → queue `address <thread url>` in `needs_checkout` and leave the thread open. Else edit → verify (IDE diagnostics / scoped `npx tsc --noEmit`) → commit `Address review: <summary>` (ticket-prefixed) → push → reply `Addressed in <sha>.` → resolve → append to `addressed_thread_ids`.
 - **ask-user**: skip if in `shown_but_unaddressed_thread_ids`. Else batch `AI reviewer (unclear): <url> — <summary> — why unsure: <reason>`, append to `shown_but_unaddressed_thread_ids`.
@@ -333,8 +332,8 @@ Filter notes with `note_id` not in `state.seen_human_note_ids` and not system. B
 
 Reconcile metadata with the diff as commits land — **without clobbering human edits.**
 - **2.5.0** First sight (`metadata_synced_head_sha == null`): baseline it (`metadata_synced_head_sha = head_sha`, `managed_title = current title`, `managed_body_hash = hash(current desc, screenshots block stripped)`), skip the rest. `head_sha == metadata_synced_head_sha` → skip. Else proceed.
-- **2.5.1** `git fetch origin <target> <source_branch>`, then re-derive intended title/description against `origin/<target>...origin/<source_branch>`, never `HEAD`, which may be another unit's branch, exactly as `pr-open` Steps 2-3 would; determine whether snapshottable UI changed (Step 4 gate).
-- **2.5.2 Screenshots** (capturing needs `checked_out`, since it runs Storybook from the files; else queue it): a story is stale when the component it renders changed, not only when its stories file did, so a new commit to a component re-captures its co-located stories, the description's screenshots and any repo gallery comment (e.g. a `storybook-screens` comment) alike. GitLab — the `SCREENSHOT_MARKER` block is skill-owned; re-capture/re-embed if in-scope stories changed, remove if UI no longer in scope, else leave. GitHub — if the in-scope set changed, re-capture and upload through the description editor in Chrome as `pr-open` Step 4 does, replacing the stale images in place; with no Chrome automation, copy the captures to `~/Desktop/pr-screenshots-<branch>/` and batch `UI changed — refreshed screenshots; re-attach on GitHub and ask me to organize them.` Don't touch a block the user arranged.
+- **2.5.1** `git fetch origin <target> <source_branch>`, then re-derive intended title/description against `origin/<target>...origin/<source_branch>`, never `HEAD`, exactly as `pr-open` Steps 2-3 would; determine whether snapshottable UI changed (Step 4 gate).
+- **2.5.2 Screenshots** (capturing needs `checked_out`, since it runs Storybook from the files; else queue it): a story is stale when the component it renders changed, not only its stories file, so a commit to a component re-captures its co-located stories, the description's screenshots and any repo gallery comment (a bot comment that collects screenshots, say) alike. GitLab — the `SCREENSHOT_MARKER` block is skill-owned; re-capture/re-embed if in-scope stories changed, remove if UI no longer in scope, else leave. GitHub — if the in-scope set changed, re-capture and upload through the description editor in Chrome as `pr-open` Step 4 does, replacing the stale images in place; with no Chrome automation, copy the captures to `~/Desktop/pr-screenshots-<branch>/` and batch `UI changed — refreshed screenshots; re-attach on GitHub and ask me to organize them.` Don't touch a block the user arranged.
 - **2.5.3 Title**: current == `managed_title` and re-derived differs materially → update (GitLab `glab mr update <number> --title`; GitHub `gh pr edit <number> --title`), set `managed_title`. Human renamed → don't touch (batch one line if clearly stale).
 - **2.5.4 Description**: `current_body_hash == managed_body_hash` → regenerate body + re-attach screenshots block, update, recompute `managed_body_hash`. Human edited prose → leave prose; still swap only the marker-delimited screenshots block if 2.5.2 changed it (batch one line if prose clearly stale).
 - **2.5.5** Set `metadata_synced_head_sha = head_sha` + updated managed fields. Announce `📝 Updated <title|description|screenshots> to match new commits.`
@@ -342,7 +341,7 @@ Reconcile metadata with the diff as commits land — **without clobbering human 
 ## Phase 2.6: Screenshots for UI PRs — auto-size attached, else nudge
 
 Runs every cycle. Read `refs/storybook-screenshots.md` (Step 7) for the sizing algorithm.
-- **2.6a Auto-size (GitHub)**: find image refs outside any `SCREENSHOT_MARKER` block that are unsized (bare markdown, `<img>` no width, or width ≥ 900). None/all reasonable → do nothing. Else run Step 7: preserve URLs byte-for-byte, set each `<img width>` to `SCREENSHOT_WIDTH_PX`, label from alt/filename, pair natural side-by-sides in a 2-col table, wrap in `SCREENSHOT_MARKER`. `gh pr edit <number> --body …`, announce `🖼️ Sized N attached screenshot(s).` Idempotent (marker-wrapped blocks are left alone). (GitLab embeds are sized at capture time.)
+- **2.6a Auto-size (GitHub)**: find image refs outside any `SCREENSHOT_MARKER` block that are unsized (bare markdown, `<img>` no width, or width ≥ 900). None/all reasonable → do nothing. Else run Step 7 and announce `🖼️ Sized N attached screenshot(s).` Idempotent (marker-wrapped blocks are left alone). (GitLab embeds are sized at capture time.)
 - **2.6b Nudge once (`screenshot_nudged`)**: if snapshottable UI changed (Step 4 gate on `origin/<target>...origin/<source_branch>`) and the body has no screenshots at all (no marker, no `## Screenshots`, no image/`<img>`/attachment link) → capture the in-scope stories (GitHub → `~/Desktop/pr-screenshots-<branch>/`; GitLab → embed) and batch one nudge, then set `screenshot_nudged = true`. Not `checked_out` → queue `capture screenshots` instead and leave `screenshot_nudged` false, so the nudge goes out with the capture. If already covered → set the flag and skip. Capture fails → still nudge without images.
 
 ## Phase 3: Write state + report
@@ -354,24 +353,24 @@ Runs every cycle. Read `refs/storybook-screenshots.md` (Step 7) for the sizing a
 
 ## Phase 4: Hand off to pr-merge
 
-`pr-merge` owns the full merge gate (approval, threads resolved, CI green, mergeable, pre-merge local verification) and the merge itself. So this stage only decides whether it's worth *asking*:
+`pr-merge` owns the full merge gate and the merge itself, so this stage only decides whether it's worth *asking*:
 
-- **First, ask a label-triggered reviewer to review a head it skipped.** When the repo's `auto_approval` entry has a `re_review` and that reviewer hasn't reviewed the current head 15 minutes after this loop first saw it (record `head_seen_at` with the head in the state file), ask it once for that head: its `opt_in` when the label isn't on the PR (it only requests a review, so it needs no ask), else `re_review`. Record it as `re_reviewed_head`, and say so in the report. Some bots never review a push on their own, and re-adding a label that's still on does nothing, so without this the PR waits on a verdict that won't come (`pr-merge` condition 10, or the only approval it has). This runs even when a skip below applies; with no `re_review`, keep watching as before.
-- Skip (keep looping) if any of: `is_draft == true`, `state != opened`, batch non-empty this cycle (Phase 3 already gated), `state.last_pipeline_id` status is not `success`, a question to the user about this PR (reviewers, scope) is still unanswered, or **no approval has landed yet** — GitHub `reviewDecision` ∈ {`REVIEW_REQUIRED`, `CHANGES_REQUESTED`} (already in the 0.1 payload, so this costs nothing), GitLab an empty `approved_by`. Approval is `pr-merge`'s first gate, so without one the handoff can only load the skill, re-run local pre-merge verification and come back "not ready" — every cycle, for as long as the review sits unclaimed. **Fail open**: no cheap approval signal ⇒ hand off anyway.
+- **First, ask a label-triggered reviewer to review a head it skipped.** When the repo's `auto_approval` entry has a `re_review` and that reviewer hasn't reviewed the current head 15 minutes after this loop first saw it (record `head_seen_at` with the head in the state file), ask it once for that head: its `opt_in` when the label isn't on the PR (it only requests a review, so it needs no ask), else `re_review`. Record it as `re_reviewed_head`, and say so in the report. Some bots never review a push on their own, and re-adding a label that's still on does nothing, so without this the PR waits on a verdict that won't come (`pr-merge` condition 10, or the only approval it has). This runs even when a skip below applies.
+- Skip (keep looping) if any of: `is_draft == true`, `state != opened`, batch non-empty this cycle (Phase 3 already gated), `state.last_pipeline_id` status is not `success`, a question to the user about this PR (reviewers, scope) is still unanswered, or **no approval has landed yet** — GitHub `reviewDecision` ∈ {`REVIEW_REQUIRED`, `CHANGES_REQUESTED`} (already in the 0.1 payload, so free), GitLab an empty `approved_by`. Approval is `pr-merge`'s first gate, so without one the handoff can only load the skill, re-run local pre-merge verification and come back "not ready", every cycle the review sits unclaimed. **Fail open**: no cheap approval signal ⇒ hand off anyway.
 - **Not `checked_out`?** `pr-merge` verifies against the merged state in the files, so it can't run: queue `merge (ready)` in `needs_checkout` and keep looping.
-- Otherwise invoke `Skill(pr-merge)` with `<mr-ref>`, `--lock-token <token>` (the checkout lock you hold), and remove any `merge (ready)` item from `needs_checkout`. `pr-merge` (this MR/PR) and `--task-slug <slug>` if set. It re-verifies every condition and either merges (→ `post-merge-cleanup`) or returns "not ready — keep watching." A "needs the user's call" return (its automated reviewers disagree) goes in this cycle's batch as a question about this PR, asked once; while it's unanswered, the skip above holds. Either way this cycle ends; `/loop` re-checks next cycle (a successful merge is caught by Phase 0.3's terminal check and stops the loop).
+- Otherwise invoke `Skill(pr-merge)` with `<mr-ref>` (this MR/PR), `--task-slug <slug>` if set and `--lock-token <token>` (the checkout lock you hold), and remove any `merge (ready)` item from `needs_checkout`. It re-verifies every condition and either merges (→ `post-merge-cleanup`) or returns "not ready — keep watching." A "needs the user's call" return (its automated reviewers disagree) goes in this cycle's batch as a question about this PR, asked once; while it's unanswered, the skip above holds. Either way this cycle ends; `/loop` re-checks next cycle (Phase 0.3 catches a successful merge and stops the loop).
 
 ## Phase 5: Capture learnings (self-educate)
 Once the PR hands off or you stop polling, ask whether anything about how this ran warrants a durable edit. Never invent one — "nothing to capture" is the usual answer and deserves a line, not a paragraph.
 
 What recurs at this stage: a CI failure class that was safely auto-fixable — or looked it and wasn't; a bot whose comments are noise (→ `bot_noise_body_markers_extra`) or a reviewer worth auto-addressing (→ `ai_reviewer_usernames_*`); a sync or conflict pattern that keeps recurring.
 
-Route it: repo- or employer-specific facts → `~/.agents/local/config.json`; a procedure that recurs on one project → a project skill (global rule 13); a preference that's the user's own taste, how they like it done rather than how it must be done → the personal-layer file it belongs to (the repo README's *Make it yours* lists them); a lesson that would hold at any job → this skill; a durable one-off → a memory. **When `deliver` invoked you**, hand it up with your report instead of editing — `deliver`'s end-of-run reflection owns the routing, and two skills acting on one lesson records it twice. **Apply the edit yourself and say what you changed**, unless it's consequential (global rule 13); prefer refining an existing line to adding one, and if a section grows, cut a sentence elsewhere.
+Route it per global rule 13: repo- or employer-specific facts → `~/.agents/local/config.json`; a procedure that recurs on one project → a project skill; the user's own taste → its personal-layer file; a lesson that would hold at any job → this skill; a durable one-off → a memory. **When `deliver` invoked you**, hand it up with your report instead of editing — `deliver`'s end-of-run reflection owns the routing, and two skills acting on one lesson records it twice. **Apply the edit yourself and say what you changed**, unless it's consequential (global rule 13); prefer refining an existing line to adding one, and if a section grows, cut a sentence elsewhere.
 
 ## Hard constraints
 
-- Never push to `PROTECTED_BRANCHES`. **Never rebase or force-push by default** — the sole exception is a `REBASE_SYNC_REPOS` repo via the 0.5b / `conflict-resolution.md` rebase path: `--force-with-lease` only, discard-and-batch on a rejected lease. Every other repo is merge-only.
-- Never approve, close, or comment on human threads. Allowed actions: commit, push (and, only in `REBASE_SYNC_REPOS`, `git push --force-with-lease` after a rebase), reply to AI-reviewer threads, resolve threads. Merging and cleanup are delegated to `pr-merge`/`post-merge-cleanup`.
+- Never push to `PROTECTED_BRANCHES`. **Never rebase or force-push by default** — the sole exception is a `REBASE_SYNC_REPOS` repo via the 0.5b / `conflict-resolution.md` rebase path: `--force-with-lease` only, discard-and-batch on a rejected lease.
+- Never approve, close, or comment on human threads. Allowed actions: commit, push (force only as above), reply to AI-reviewer threads, resolve threads. Merging and cleanup are delegated to `pr-merge`/`post-merge-cleanup`.
 - Never mark a thread resolved unless the commit actually pushed.
 - Never switch branches (`git checkout <branch>`, `git switch`): only the `deliver` session moves the task worktree's checkout. Change files only when `checked_out`, holding the checkout lock.
 - Never bypass pre-commit hooks except the sanctioned large cross-toolchain sync case (0.5b / `conflict-resolution.md`) where the hook fails only on CI-green files from the target.
@@ -381,4 +380,4 @@ Route it: repo- or employer-specific facts → `~/.agents/local/config.json`; a 
 ## Notes
 
 - `addressed_thread_ids` (won't re-surface) vs `shown_but_unaddressed_thread_ids` (silent until the user resolves on-platform).
-- Approval-reset-on-push clears approvals after a rebase force-push (0.5b) — expected; re-approve, next cycle hands off to `pr-merge` again. Rebase-sync repos churn approvals every sync.
+- Approval-reset-on-push clears approvals after a rebase force-push (0.5b) — expected; re-approve, and the next cycle hands off to `pr-merge` again. Rebase-sync repos churn approvals every sync.
