@@ -233,8 +233,9 @@ For each unit:
   prompt or picks up a second concern is cheaper to split now than after review
   (`refs/breakdown.md`, *When the code says otherwise*).
 - Invoke `Skill(self-review)` with `--base <unit base>` and `--task-slug <slug>`. Address its
-  fix-now items; relay its batch. **Loop B1↔B2** until the gates are green and no clear findings
-  remain.
+  fix-now items; relay its batch. A finding you skip as outside this unit but worth doing later
+  goes in `deferred_items`, like a punt in B1, or the follow-up list never sees it. **Loop B1↔B2**
+  until the gates are green and no clear findings remain.
 
 ### B3. Open
 - **Final check of the split.** Measure the unit's diff against its base
