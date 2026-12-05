@@ -216,17 +216,21 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   small favor asked of a channel (an admin step, an access grant) opens with the ask itself, plus
   how the helper gets what they need; why it's needed, exact names and the steps wait for whoever
   volunteers. A design check-in lists the decisions people need to react to, one line each;
-  reasoning, conditions and file lists wait for the replies. A channel heads-up about shipped
-  changes gives each change one line with its headline number; methods and benchmark details wait
-  for replies. Something tried and held back isn't a change and stays out, and so does a reason for
-  a detail that was already there. Test evidence posted for the record gets a sentence per check and
-  a small table for the counts, not a paragraph per check: dollar amounts, how an edge case slipped
-  through and how the labels were made wait for someone to ask, and behavior the change leaves as it
-  was stays out, so it doesn't read as a finding. A side capability mentioned along the way gets the
-  claim alone ("It'd also be easy to A/B test providers if we ever want to."); how it would work
-  waits for someone to ask. An update that comes with screenshots names what changed in a phrase
-  ("pushed some tweaks for X and Y, see screenshots attached") and lets the screenshots carry the
-  detail, including whose change was whose.
+  reasoning, conditions and file lists wait for the replies. A view shared field by field in a
+  design discussion ("how I'm thinking about it", not "how I'd show it") gives each field what it
+  means and how it would show or edit: which component reads it, how the pipeline treats an edit, an
+  edge case in data that may not exist in production, and a constraint the design already meets stay
+  out, since each raises a concern nobody needs to weigh and pulls the thread off the decision. A
+  channel heads-up about shipped changes gives each change one line with its headline number;
+  methods and benchmark details wait for replies. Something tried and held back isn't a change and
+  stays out, and so does a reason for a detail that was already there. Test evidence posted for the
+  record gets a sentence per check and a small table for the counts, not a paragraph per check:
+  dollar amounts, how an edge case slipped through and how the labels were made wait for someone to
+  ask, and behavior the change leaves as it was stays out, so it doesn't read as a finding. A side
+  capability mentioned along the way gets the claim alone ("It'd also be easy to A/B test providers
+  if we ever want to."); how it would work waits for someone to ask. An update that comes with
+  screenshots names what changed in a phrase ("pushed some tweaks for X and Y, see screenshots
+  attached") and lets the screenshots carry the detail, including whose change was whose.
 
 ## Substance
 - **A proposal asks only what it leaves open.** No question it already answers, and none about how
