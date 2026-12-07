@@ -250,7 +250,13 @@ Conflicts or a stale base must be fixed first. After resolving, skip Phases 1-2 
 > GitHub cannot build a merge ref for a conflicting PR, and `pull_request`
 > workflows run against that ref, so they never start — leaving only the
 > `push`-triggered ones. Recheck `has_conflicts` (0.5) before investigating
-> workflow config, dropped events or path filters.
+> workflow config, dropped events or path filters. No conflict, and the
+> branch's `gh run list` shows `startup_failure`? A run that never starts
+> creates no check run, so the rollup reads all-done with nothing failing while
+> nothing ran: the merge state stays `BLOCKED` on its required checks. When
+> runs across the repo fail that way, it's the org's Actions, not the PR. Such a
+> run can't be re-run ("cannot be retried"): once runs start again, a new head
+> (merge the target forward) starts fresh ones.
 
 > **A failure on a stale branch can be the base's, not a flake or the diff's.**
 > A workflow that checks out the PR head runs the base's workflow file against
