@@ -155,10 +155,12 @@ goes on the page; the notes hold this role's working memory, and they hold no se
 
 The session already doing the role writes the notes from its own context: the duties it runs and
 how each is armed, when each is next due, what it watches, open items, handovers it took, the
-latest result of each check. Copy the scripts it runs from its job folder into the role folder,
-and point the notes at the copies. Register the role (Step 0) if it's new. Then carry on as the
-role, with its duties on Step 2's single schedule, and say whether its context is heavy enough for
-a fresh restart.
+latest result of each check. Copy the scripts it runs from its job folder into the role folder, and
+point the notes at the copies. A copied script often hard-codes the job folder or the session's
+worktree: make it read its files relative to its own folder and take the checkout as a parameter, so
+a fresh session started from `launch_dir` finds both. Register the role (Step 0) if it's new. Then
+carry on as the role, with its duties on Step 2's single schedule, and say whether its context is
+heavy enough for a fresh restart.
 
 ## Step 6 — Fresh restart (`--fresh`)
 
