@@ -40,7 +40,9 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   another team's channel it can name them, on its own line ("Hey security folks 👋"), then a first
   sentence names the topic in their terms ("I have a question regarding X and Y"). A tracker-ticket
   comment or PR/MR comment takes no greeting at all: lead with the @-mention and go straight into
-  the finding.
+  the finding. A question for someone on a PR that isn't theirs tags them, or they lose track of it;
+  and a one-question confirm after a meeting skips "Following up on today's call": the question is
+  the whole point, unlike a write-up of the meeting's outcome.
 - **Casual Spanish punctuates like English.** No opening `¡` or `¿`, only the closing mark
   ("te amo!", "todo bien?"): the inverted marks read formal in a casual message.
 - **Openers they actually use:** "Yeah, …", "Hey folks 👋", "Heads up …". A review request takes no
