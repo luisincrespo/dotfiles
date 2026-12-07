@@ -109,6 +109,19 @@
   "project_review_channels": {
     "linear:00000000-0000-0000-0000-000000000000": { "name": "#project-channel", "id": "C0000000000" }
   },
+  "//project_roles": "Per project, keyed like project_context ('<tracker>:<project id>'). The project's standing roles, which the own skill runs: each a long-lived session that owns one area of the project, or, under the key 'lead', the project as a whole and whatever no other role owns. Any session reads it to find who owns something. Each role: name (its session's name, conventionally '<prefix>-<role>'); owns (what it answers for, in words: dashboards, monitors, flags, checks, a subsystem); optional paths (per repo, path globs as in project_areas: a merged PR touching them is reported to the role); skills (the project skills that are its procedures); duties (what it does unprompted, and when); launch_dir (the trusted folder its session starts in; default the folder the current one was launched in).",
+  "project_roles": {
+    "linear:00000000-0000-0000-0000-000000000000": {
+      "lead": { "name": "project-lead", "owns": ["questions about the project as a whole", "anything no other role owns"] },
+      "tracking": {
+        "name": "project-tracking",
+        "owns": ["the feature's analytics events and the dashboards built on them", "its monitors and alerts"],
+        "paths": { "github/acme-org/example-repo": ["packages/server/src/feature/events.ts"] },
+        "skills": ["feature-metrics"],
+        "duties": ["check the dashboards still read right the day after each release"]
+      }
+    }
+  },
   "//risk_reviewers": "Per-repo, keyed by 'github/<owner>/<repo>'. The automated reviewers that each rate a PR's risk or approve it, so pr-merge can tell when they disagree (its condition 10) and ask the user instead of merging. Each entry: name, and verdict (where its rating and its approval are read for the head commit: an approving review by its login, a label it sets, a check's summary). With fewer than two for a repo the condition doesn't apply.",
   "risk_reviewers": {
     "github/acme/web": [
