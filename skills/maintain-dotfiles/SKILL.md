@@ -87,6 +87,12 @@ amend themselves on the scale of hours, and an uncommitted change sitting a litt
 nothing; polling an idle tree costs more than it saves. Say so and stop if the user is plainly
 done for the day: the skill works the same when run on demand.
 
+**Work each round from this file as it is now.** A watch runs for weeks and this skill is edited
+like any other, so the copy loaded when the watch began goes stale: re-invoke it each round, or at
+least re-read the step you're about to act on. Working from a three-week-old copy, without Step 8's
+log cue or its 5% floor, one round sent a skill grown one lesson per commit to a trim that came
+back at 3.7% (Dec 7).
+
 ## Step 1 — Survey
 
 `git status --porcelain` in both repos, and `git fetch` to see if either is behind. Behind →
