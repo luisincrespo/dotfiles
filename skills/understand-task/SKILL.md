@@ -68,6 +68,7 @@ Produce a crisp, scannable brief:
 - **Affected packages / files** — where the change lands, with the key `file:line` anchors and the reusable pieces found in Step 2.
 - **Constraints** — repo conventions, gates, compatibility, security/PII, design-system rules that apply.
 - **Project context** — only with a project page: where this task sits in the project's current state and what in-flight work it touches, which decisions, invariants and traps apply, and which open question it answers or reopens, each point traceable to the page. Where it disagrees with the ticket or the code, the code says what happens today, the ticket what's asked, the page the direction; a real conflict goes in Open questions.
+- **Owners** — only when local config `project_roles` has roles for the task's project (its ticket's, else the one whose `project_areas` the change lands in): each role whose `paths` the change lands in or whose `owns` covers what it touches, by session name. Ask that session what its area needs instead of working it out again (a dashboard reading an event, a check gating a rollout) when `ListAgents` lists it, else read its notes (`../own/SKILL.md` Config says where). Wait for a reply only when the answer decides the plan, and no reply by the plan checkpoint makes it an Open question. A role with `paths` hears about the merge on its own.
 - **Risks & unknowns** — what could go wrong; anything cross-team or higher-risk (flag for scoping — the user's habit is low-lift now, hand off the rest).
 - **Open questions** — only the ones that genuinely need a human.
 
