@@ -123,6 +123,9 @@ example; a sharper rule earns a `principles.md` line. But if the message just re
 corpus already covers well, add nothing — don't pad it. Their edits stay the richest signal (above);
 this is the safety net for the runs where they approve as-is and there'd otherwise be no reflection.
 
+Then log the run as `../usage-insights/refs/run-log.md` says. Each correction they made to a draft
+is a miss caught by the user.
+
 ## Notes
 
 - Complements `pr-review` (owns the review workflow) and the `deliver` pipeline (MR/PR lifecycle): use `my-voice`

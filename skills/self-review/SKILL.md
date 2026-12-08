@@ -145,6 +145,8 @@ Route by **portability**, which decides the file:
 
 **Apply the edit yourself and say what you changed** (which file, which section, the new wording), unless it's consequential (global rule 13). Prefer refining an existing line to adding one; if a section grows, cut a sentence elsewhere.
 
+Then log the run as `../usage-insights/refs/run-log.md` says, whether or not there was anything to capture: a finding the loop fixed that a principle or pass should have prevented is a miss caught by `self`.
+
 ## Hard constraints
 - Review *your* changes only; don't wander outside the diff hunting for unrelated issues (that's not the job, and it inflates scope).
 - Don't invent findings to seem thorough — a clean diff is a valid result.

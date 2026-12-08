@@ -504,6 +504,8 @@ Then:
   between machines and employers, so an edit must never name a real person, private repo, internal
   host, ticket id, or proprietary identifier. Capture the transferable *rule* and let the specifics
   stay in the repo's own `CLAUDE.md` or a memory note, where they belong anyway.
+- **Log the review** as `../usage-insights/refs/run-log.md` says, whether or not anything
+  generalized. Each draft the user reworded or cut is a miss caught by the user.
 
 ## Reference
 

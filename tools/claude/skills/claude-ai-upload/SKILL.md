@@ -78,4 +78,4 @@ only the new build has (a rule added since the last upload) shows the scan passe
 The page is the fragile part. When a step behaved differently from what's written here (a path, a
 button, whether a copy can be replaced in place, a limit the upload enforced, a folder the chat
 couldn't read), fix the step, or `package.py` when it's the ZIP that has to change, and say what
-changed.
+changed. Then log the run as the `usage-insights` skill's `refs/run-log.md` says.

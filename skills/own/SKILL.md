@@ -196,6 +196,9 @@ Usually not: say so in a line. Route it as `../deliver/refs/self-educate.md` say
 the notes missed something a restart needed (add it to Step 4's shape), a question routed to the
 wrong role (fix the roster's `owns`), a duty's procedure that belongs in its project skill.
 
+Log each request handled and each duty run as `../usage-insights/refs/run-log.md` says, skipping
+the ones where no rule bit and nothing slipped.
+
 ## Hard constraints
 
 - **Act only inside the role's scope.** Another role's area goes to that role, even when the fix
