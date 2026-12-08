@@ -37,8 +37,10 @@ a comment, applying a fix, or repeating it in a commit message or PR description
 - **Implementability** ("we could just pass X here"): follow the value to whoever consumes it, since
   threading a field through a command whose only handler ignores it relocates the problem instead
   of fixing it. Then follow it to whoever else can supply it: a framework hook that reads request
-  input before the handler's result lets the caller set the value. A fix offered in passing ("if
-  not, we could…") gets the same check as the main ask.
+  input before the handler's result lets the caller set the value. Then run it through every path
+  that reaches that code (each input source, each caller): a suggestion whose premise holds on one
+  (a source that carries the field) can be wrong on another that doesn't. A fix offered in passing
+  ("if not, we could…") gets the same check as the main ask.
 - **Untested** ("nothing tests X"): an absence claim. Search the test file for calls that set up X's
   inputs, not for test names: a `^test(` or `it(` grep skips parameterized `test.each(...)`
   blocks.
