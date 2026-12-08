@@ -130,19 +130,23 @@ If args contain `--_looped` or `--once` → skip to Phase 0. Otherwise invoke `S
 
 **Monitor signature — poll the signal, not the churn.** When `loop` arms a Monitor for the MR/PR,
 build its change signature from: `state`, `is_draft`, `reviewDecision`, `head_sha`, the **names** of
-failing checks, a binary `running`/`all-done` for CI, whether it **conflicts** with its base
-(GitHub `mergeable == CONFLICTING`, GitLab `has_conflicts`; hold the last known value while GitHub
-reports `UNKNOWN`, which it does while recomputing), the number of **open review threads**, and the
-counts of **human** reviews and of comments, **taken excluding the account this session posts as**:
-a reply you post lands under that account (on GitHub a thread reply registers as an empty-bodied
-review), so raw totals wake the loop on its own previous cycle. Tell a bot by the GraphQL author's
-`__typename` (`Bot`), not its login: GraphQL drops the `[bot]` suffix the REST API shows. Add, for
-each of the repo's `RISK_REVIEWERS` (`pr-merge`), whether its verdict is on the current head: once
-`reviewDecision` reads APPROVED, a bot's approval of a new head changes nothing else here, so the
-loop would sleep through the last thing `pr-merge` condition 10 waits on.
+failing checks, a binary `running`/`all-done` for CI, whether it **conflicts** with its base (GitHub
+`mergeable == CONFLICTING`, GitLab `has_conflicts`; hold the last known value while GitHub reports
+`UNKNOWN`, which it does while recomputing), the number of **open review threads**, and the counts
+of **human** reviews and of comments with the latest edit time among all reviews and comments
+(GitHub `lastEditedAt`, GitLab a note's `updated_at`), **taken excluding the account this session
+posts as**: a reply you post lands under that account (on GitHub a thread reply registers as an
+empty-bodied review), so raw totals wake the loop on its own previous cycle. Tell a bot by the
+GraphQL author's `__typename` (`Bot`), not its login: GraphQL drops the `[bot]` suffix the REST API
+shows. Add, for each of the repo's `RISK_REVIEWERS` (`pr-merge`), whether its verdict is on the
+current head: once `reviewDecision` reads APPROVED, a bot's approval of a new head changes nothing
+else here, so the loop would sleep through the last thing `pr-merge` condition 10 waits on.
 Count open threads, not reviews: a bot reviewer's clean re-review on each push adds a review but no
 thread, so a review count wakes the loop on nothing, while a real finding, from a bot or a human,
 always opens one. Don't drop a bot from the signature to quiet it; that hides its findings too.
+The edit time is the one widening that pays its churn: a bot that adds findings by editing its
+comment in place changes no count, and a review bot's advisory sat unweighed for three days that way
+(Dec 5–8). A bot rewriting its summary after a push costs a wake.
 Leave out `mergeStateStatus` (the conflict flag is the part of it that matters) and any per-check
 running *count*: both flap on their own (GitHub recomputes merge state unprompted, and a draft is
 permanently `BLOCKED`), each flip burning a wakeup on nothing. Resist widening any of these "so

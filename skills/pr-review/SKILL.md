@@ -401,9 +401,12 @@ that doesn't compile costs the author a CI round and the comment its credibility
   reply lands within minutes instead of up to an hour later, and quiet stretches cost nothing. Build
   the signature from `state`, `head_sha`, `reviewDecision`, the requested reviewers, the unresolved
   thread count (a thread resolved without a reply changes nothing else), the state of any other PR a
-  comment or a cut draft rests on, and the review, review-comment and issue-comment counts **taken
-  excluding the account this session posts as**, since your own replies would otherwise wake you on
-  your own previous cycle. Count over every page (`gh api --paginate`), never a first page: a
+  comment or a cut draft rests on, and the review, review-comment and issue-comment counts with the
+  latest `lastEditedAt` among them, **taken excluding the account this session posts as**, since your
+  own replies would otherwise wake you on your own previous cycle. The edit time is there because a
+  bot that adds findings by editing its comment in place changes no count: an advisory's findings
+  sat unweighed from Dec 5 to Dec 8 that way. A bot rewriting its summary after a push costs a wake,
+  which is the price of seeing it. Count over every page (`gh api --paginate`), never a first page: a
   `reviews(first: 100)` count stops moving once a busy PR passes 100 reviews, and bot-heavy ones do.
   A post of yours takes the user off the requested reviewers and opens unresolved threads, so reseed
   the signature right after posting, or the next poll fires on it. A review request for the user

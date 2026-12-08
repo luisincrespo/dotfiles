@@ -78,8 +78,9 @@ with `/tmp/cN.json` as:
 ## Watching (Step 6)
 
 The signature is the MR's `state`, `sha`, `approved_by`, the reviewers with their states, the count
-of unresolved resolvable discussions, and the count of non-system notes by anyone but the user. A
-re-request shows as the user's reviewer state going back to `unreviewed`.
+of unresolved resolvable discussions, and the count of non-system notes by anyone but the user with
+the latest `updated_at` among them, since an edited note changes no count. A re-request shows as the
+user's reviewer state going back to `unreviewed`.
 
 ## Finding MRs that ask for the user's review (`--next`)
 
