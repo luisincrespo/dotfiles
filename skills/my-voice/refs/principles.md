@@ -57,8 +57,9 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   mostly tests) says so first ("Small PR to …"), then a sentence or two on what it does for the user
   (for a UX change, what they see, in the words someone in the channel would use: leave command and
   code names, UI component labels, version tags and vendor names to the PR; for several PRs too,
-  never a walk through every case, which the PRs explain; how it works, what it doesn't change and
-  what comes next stay in the PR too: each extra detail is a question the sender may not answer on
+  never a walk through every case, which the PRs explain; how it works, what it doesn't change, how
+  it's done without it today (a teammate's prototype filling it in by hand) and what comes next stay
+  in the PR too: each extra detail is a question the sender may not answer on
   the spot). For a rename or restructure of something the channel already knows, say that's mostly
   what it is and what it makes clearer, rather than retelling what the feature does: the retelling
   undersells the PR and repeats what readers have. Something not in scope yet goes in a thread reply
