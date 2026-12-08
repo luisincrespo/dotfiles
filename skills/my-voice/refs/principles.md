@@ -382,25 +382,26 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   instead: open with the concrete alternative as a "Could …?" ask, say why the current one won't
   work, then what it needs. Unasked-for guidance on how to set up something they're building, so it
   follows a pattern the team already uses, is a suggestion ("I'd suggest making it …"), not a "could
-  you …?" ask, and to an experienced peer it's just the pattern and an existing example to copy:
-  setup steps and when it goes live are theirs to handle. A heads-up to the owner about work near
-  theirs says how the two relate ("I know you have plans to look more closely at X; these are just
-  quick wins in the meantime") and stops: don't invite them to report a conflict you don't expect,
-  and don't describe how they'll approach their part (what you'd guess it is, how big a change),
-  since that's theirs to decide. A heads-up carries only what changes for the reader: what's coming
-  their way and why you're telling them. How your own side copes (a fallback, a retry, what happens
-  if their system can't keep up) changes nothing they do, and its loose wording becomes the question
-  ("if there's no M available" got "from the warm pool or just no capacity?"). When your change puts
-  more load on their system and it's already out, the close says why you're mentioning it ("Just
-  mentioning it in case it matters for X, so it's not a surprise."): not "Could you check …?", which
-  hands them a task, nor "Let me know if this is a problem", which asks for a go-ahead on something
-  already done. With a vendor whose system fails, ask why, with your guess as a yes/no ("Is it
-  because …?"), and what you'd like it to tell you; don't ask them to decide how our product should
-  handle it. Asking a vendor for something new, name the call and what you'd like it to say, and
-  leave the design to them: no sketched fields or values, and no "so we can …". Updating a vendor on
-  a launch, say what they'll see on their side ("you should see some traffic for both websites and
-  files for the time being") and that you'll keep them posted on what changes it; don't promise a
-  heads-up before your own next step (the next ramp) unless they asked for one.
+  you …?" ask, and to an experienced peer it's just the pattern, in a line ("checking X along with Y
+  before it goes on"): a "like Z already does" pointer to existing code, setup steps and when it
+  goes live are theirs to find and handle. A heads-up to the owner about work near theirs says how
+  the two relate ("I know you have plans to look more closely at X; these are just quick wins in the
+  meantime") and stops: don't invite them to report a conflict you don't expect, and don't describe
+  how they'll approach their part (what you'd guess it is, how big a change), since that's theirs to
+  decide. A heads-up carries only what changes for the reader: what's coming their way and why
+  you're telling them. How your own side copes (a fallback, a retry, what happens if their system
+  can't keep up) changes nothing they do, and its loose wording becomes the question ("if there's no
+  M available" got "from the warm pool or just no capacity?"). When your change puts more load on
+  their system and it's already out, the close says why you're mentioning it ("Just mentioning it in
+  case it matters for X, so it's not a surprise."): not "Could you check …?", which hands them a
+  task, nor "Let me know if this is a problem", which asks for a go-ahead on something already done.
+  With a vendor whose system fails, ask why, with your guess as a yes/no ("Is it because …?"), and
+  what you'd like it to tell you; don't ask them to decide how our product should handle it. Asking
+  a vendor for something new, name the call and what you'd like it to say, and leave the design to
+  them: no sketched fields or values, and no "so we can …". Updating a vendor on a launch, say what
+  they'll see on their side ("you should see some traffic for both websites and files for the time
+  being") and that you'll keep them posted on what changes it; don't promise a heads-up before your
+  own next step (the next ramp) unless they asked for one.
 - **A heads-up about shipped work opens with what it was for**, then the result: "I wanted to cut
   down how long X takes, so I merged …", before "it came out about 2x faster".
 - **When two things relate, say precisely how.** "overlap but aren't the same" beats "you get both".
