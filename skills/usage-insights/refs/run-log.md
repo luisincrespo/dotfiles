@@ -28,7 +28,7 @@ reviewer, CI, or this run itself, late (`self`). Name the file whose rule or che
 caught it, or `""` when none covers it, and say whether it was captured: an edit made, or a lesson
 handed up to `deliver`, both count. Only the run it surfaced in logs it, so a skill that called
 another logs only what that one didn't: `deliver` what no stage did, `pr-review` what its `my-voice`
-drafts didn't (one correction logged by both counted twice, Dec 8). A miss nothing covers and nobody captured is the most useful line in the log: a
-lesson not yet written.
+drafts didn't (one correction logged by both counted twice, Dec 8). A miss nothing covers and
+nobody captured is the most useful line in the log: a lesson not yet written.
 
 Keep each `what` and `changed` to a line, with no secrets or customer data.
