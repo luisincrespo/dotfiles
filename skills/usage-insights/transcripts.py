@@ -29,7 +29,7 @@ USAGE_MARKERS = ('"usage"',)
 _COMMAND = re.compile(r"<command-name>/([\w:.-]+)</command-name>")
 _SKILL_FILE = re.compile(r"/skills/([^/]+)/(.+)$")
 _FILE_TOOLS = {"Read", "Edit", "Write", "MultiEdit"}
-_SKILL_MENTION = re.compile(r"skills/([\w.-]+)")
+_SKILL_MENTION = re.compile(r"skills/([\w.-]+)(?:/([\w./-]*\w))?")
 WHOLE = ("tool", "command", "file", "write")
 """The ways of loading that put a whole file in the session."""
 
@@ -42,7 +42,7 @@ class SkillLoad:
     """The skill's name, as the `Skill` tool and its folder name it."""
     file: str
     """The file loaded, relative to the skill's folder (`SKILL.md`, `refs/style.md`), or "" when a
-    shell command named the skill's folder."""
+    shell command named only the skill's folder."""
     at: datetime
     """When it happened, timezone-aware."""
     how: str
@@ -137,8 +137,8 @@ def loads_in(record: dict) -> list[SkillLoad]:
                     how = "partial" if _partial(tool_input) else "file"
                 loads.append(SkillLoad(found.group(1), found.group(2), at, how))
         elif block.get("name") == "Bash":
-            for name in set(_SKILL_MENTION.findall(str(tool_input.get("command", "")))):
-                loads.append(SkillLoad(name, "", at, "mention"))
+            for name, file in set(_SKILL_MENTION.findall(str(tool_input.get("command", "")))):
+                loads.append(SkillLoad(name, file, at, "mention"))
     return loads
 
 

@@ -4,7 +4,8 @@
 A session reads a skill's files when it loads it, and works from those copies until it ends. Given
 the files a change touched, this names each running session that touched the skill before a file
 changed and hasn't loaded that file whole since (invoking the skill again reloads only its
-`SKILL.md`); and, for the
+`SKILL.md`), unless a shell command of its named the file in the minute before it changed, which
+is that session writing it; and, for the
 `AGENTS.md` that `~/.claude/CLAUDE.md` links to, each one started before it changed. A shell read
 can't show which text a session holds, so a doubtful case is reported: a redundant note costs less
 than a missed one. This session is left out.
@@ -81,19 +82,25 @@ def stale_files(
     """
     first_touch: dict[str, datetime] = {}
     current_until: dict[str, datetime] = {}
+    shell_named: dict[str, list[datetime]] = {}
     for load in loads:
         first_touch[load.skill] = min(load.at, first_touch.get(load.skill, load.at))
+        key = f"{load.skill}/{load.file}"
         if load.how in WHOLE:
-            key = f"{load.skill}/{load.file}"
             until = load.at + (SAME_EDIT if load.how == "write" else timedelta(0))
             current_until[key] = max(until, current_until.get(key, until))
+        elif load.how == "mention" and load.file:
+            shell_named.setdefault(key, []).append(load.at)
     stale = []
     for key, at in changed.items():
         skill = key.split("/", 1)[0]
         if key == RULES_FILE or skill not in first_touch or first_touch[skill] >= at:
             continue
-        if key not in current_until or current_until[key] < at:
-            stale.append(key)
+        if key in current_until and current_until[key] >= at:
+            continue
+        if any(at - SAME_EDIT <= named <= at for named in shell_named.get(key, [])):
+            continue
+        stale.append(key)
     if RULES_FILE in changed and started_at < changed[RULES_FILE]:
         stale.append(RULES_FILE)
     return sorted(stale)
