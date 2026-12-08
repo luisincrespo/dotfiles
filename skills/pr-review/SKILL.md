@@ -360,8 +360,10 @@ that doesn't compile costs the author a CI round and the comment its credibility
 - **After a force-push or a merge from the base, read the base change too, and re-verify each
   comment against the new base, not just the author's delta.** Either can land upstream work in
   the files you commented on, or in code a pending draft rests on, mooting a finding or changing
-  whether a fix still holds. Diff a merge against its base parent (`git diff <merge>^2 <merge>`)
-  for what the author changed inside it: an agent can fold fixes into a commit titled as a merge.
+  whether a fix still holds. For what the author changed inside a merge, diff it against the
+  clean merge of its parents (`git diff $(git merge-tree --write-tree <merge>^1 <merge>^2 | head -1)
+  <merge>`): an agent can fold fixes, conflict resolutions or formatter churn into a commit titled
+  as a merge, and diffing against one parent buries them under the other parent's changes.
 - **Check authorship before crediting the author** — `git log --format='%h %an %s'`. Fixes are
   often written by a bot agent (`Cursor Agent`, via an AI reviewer's "fix this" button), not the
   person. That matters beyond attribution: in a bot-fix-bot loop each agent patch draws the next
