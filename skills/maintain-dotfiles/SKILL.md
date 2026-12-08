@@ -200,7 +200,7 @@ They do not stay current the same way:
 
 | Surface | Current when |
 |---|---|
-| Claude Code | immediately — `~/.claude` symlinks into the repo |
+| Claude Code | a new session immediately, since `~/.claude` symlinks into the repo; a running one only once it re-reads (Step 6.5) |
 | Devin, cloud | next session — fetched from the git source |
 | Devin, local | **only after** `devin plugins update` |
 | A chat app's uploaded copy (`chat_skill_uploads`) | **only after** the user approves a new upload |
@@ -211,6 +211,23 @@ private overlay changed — symlinks do not appear on their own.
 `local/config.example.json` is copied, not linked, so a schema change needs refreshing too:
 `cp local/config.example.json ~/.agents/local/`, the one line of install it needs, which leaves
 `settings.json` alone.
+
+## Step 6.5 — Tell the sessions working from an old copy
+
+A session reads a skill when it loads it and works from that copy until it ends, days later for
+some. A change landed here never reaches it: a review session started six minutes before
+`pr-review` gained a step, and ran that step only because the user asked and this session messaged
+it (Dec 7). So in Claude Code, after each push:
+
+1. List the files the commits this push sent changed that alter what a skill does, in both repos:
+   not a `Trim`, a rewrap or a wording fix, nor a voice example.
+2. Run `./skills/usage-insights/stale_sessions.py <file>...` with their absolute paths. It prints
+   each running session that last loaded a changed skill before the change, with those skills;
+   `AGENTS.md` counts for every session started before it changed.
+3. Send each session one message (`SendMessage`, by its name), whatever the number of commits: per
+   skill, the commit subjects and the file to re-read before its next step that uses it; and that a
+   finished step the new text would change is redone if its result hasn't reached anyone yet, or
+   raised with the user if it has.
 
 ## Step 7 — Capture learnings (self-educate)
 
