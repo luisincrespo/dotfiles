@@ -25,6 +25,9 @@
 - A value copied into code from config the code doesn't read (an infra setting, another service's
   limit) is a recommend, not a nit, when someone acts on it: it goes stale silently the day the
   source changes.
+- A change that puts one area's PRs through another area's whole CI (an agent-only change now
+  running the server workflow) is blocking even when nothing fails: every later PR in that area
+  pays for it. Argue it from that cost, not from which open PRs happen to hit it first.
 - A rare edge case with a cheap, correct fix still earns a comment: correct beats "rare enough".
   Argue it from the rule the code breaks (every other path does X, this one doesn't) and how cheap
   the fix is, not from scenarios, which invite "that's too rare to matter". Keep it to one ask, so
