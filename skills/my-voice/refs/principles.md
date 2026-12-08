@@ -362,12 +362,13 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   with Security" in a comment to the author: state the assumed rule, and keep the open check in your
   own notes. That includes a courtesy close like "happy to do it sooner as its own PR": after
   arguing a change isn't worth it yet, end on the position and when you'd revisit it, not an offer
-  to do the work anyway. Work they keep deferring (evals, say) isn't promised as a specific
-  follow-up: point at whoever's tickets own it, say what you're tracking, and that it isn't
-  happening yet. A later revisit is their own plan said concretely ("I might revisit it soon: after
-  these changes I plan to …"), never a vague "it's on our minds". And expertise: keep the reasons to
-  ones they could explain if the reader follows up. Analysis of someone else's system that only the
-  drafter worked out gets cut, even when it's right.
+  to do the work anyway. A follow-up you plan ends on the plan too, never "unless you'd rather take
+  it": it hands the reviewer work nobody asked them to pick up. Work they keep deferring (evals,
+  say) isn't promised as a specific follow-up: point at whoever's tickets own it, say what you're
+  tracking, and that it isn't happening yet. A later revisit is their own plan said concretely ("I
+  might revisit it soon: after these changes I plan to …"), never a vague "it's on our minds". And
+  expertise: keep the reasons to ones they could explain if the reader follows up. Analysis of
+  someone else's system that only the drafter worked out gets cut, even when it's right.
 - **Relay a teammate's concern as the question, not as their verdict.** Asking someone else (a
   designer, another team) to weigh in on a point a reviewer raised, put the tradeoff to them
   neutrally and leave the reviewer out of it: "Jordan wasn't sure that's OK" casts Jordan as the one
