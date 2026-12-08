@@ -42,7 +42,8 @@ silently.
   evaluation that turns the new behaviour on.
 - **Rollback.** With the flag turned off again, the old path still works, and it can still read
   data written while the flag was on. A migration or a data shape change that only the on path
-  understands makes the flag one-way.
+  understands makes the flag one-way. A shape change outside the flag is rolled back by a revert:
+  the old code must read the new data, or see it as stale (a version bump).
 - **Removal too early.** A flag, or its check, removed while the flag isn't fully rolled out, which
   ships it to everyone with the merge.
 
