@@ -163,6 +163,21 @@ on this PR.
   (`git log -S`, or the per-commit diff). A finding that reads as mistaken against the current file
   is usually one the author already fixed — a commit named for review updates is the tell — and
   telling a reviewer they misread costs the review its credibility.
+- **When the PR belongs to a project, its other sessions**, beyond the ones tied to an overlapping
+  PR:
+  - **Its open tasks**: the task ledgers for the same project page, found and read as
+    `../deliver/refs/sibling-sessions.md` *Finding them* says. A task whose `touches` the PR changes
+    (a file, or a contract: an API, a schema, an event, a flag), or whose plan rests on what the PR
+    changes, is in-flight work to check the PR against, and its live session is asked as an
+    overlapping PR's is above. Its work can collide with this PR without touching the same files.
+  - **Its roles**: each role in local config `project_roles` whose `paths` the PR's changed files
+    fall in, or whose `owns` covers what it changes (an event, what a dashboard reads, a flag's
+    targeting). Ask its session (`ListAgents`, by `name`) what the PR means for its area, else read
+    its notes (`../own/SKILL.md` Config says where), and send it any draft in its area before
+    showing that draft to the user: it keeps that area, so its answer is the area's.
+
+  One message per need, carrying the PR link and the question; what comes back is information, not
+  approval, and never a go to post.
 
 ### 2. Decide the focus
 Ask the user what to focus on if they didn't say. When they aren't a requested reviewer, ask what
