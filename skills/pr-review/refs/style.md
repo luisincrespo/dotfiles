@@ -14,6 +14,8 @@
   break of a rule the code states but nothing checks is blocking even when nothing fails yet: the
   first change that relies on the rule is the one that breaks.
 - Give a recommendation, not a survey of options.
+- Follow-up work a review turns up (a metric, a dashboard, a cleanup) is asked of the author, in
+  its own PR when it's a separate concern; don't offer to have the user's own sessions do it.
 - Cut a finding that asks one path to behave differently from what the surface already does on
   every other path (one entry point skipping a save the rest make): the special case costs more
   than the drift.
