@@ -70,6 +70,8 @@ The approval gate is for **a message to a person** (Slack, a reply to a human re
 
 If the caller asks to **generate but not send** — e.g. a review-request ping the user will send themselves — draft it and hand it over; don't send. Send only when they explicitly say to.
 
+A Slack draft the user will paste themselves goes in a fenced code block, as plain text: Markdown rendered in the terminal (a `[text](url)` link, bold) loses its formatting when pasted into Slack, so each link is its full URL, after the term it backs.
+
 - **Slack:** never send unapproved. After approval, send via the native Slack sender/scheduler.
 - **PR/MR:** post via `gh api` (GitHub) / `glab api` (GitLab). If the message is a reply addressing a
   reviewer's comment and they've approved the PR, resolve that thread after posting.
