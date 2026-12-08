@@ -79,6 +79,9 @@
   on the open PR or ticket that carries the work on; edge cases and polish get dropped, since a
   merged PR's threads get lost. When the author already acked it ("X is coming"), even a blocking
   ask is theirs now: trust it and carry nothing over.
+- A type that looks like a compile-time check but checks nothing (a union that collapses to
+  `string`, next to maps that `satisfies` the same list) is non-blocking, not a nit: the code
+  relies on the compiler there, and nothing fails when the list changes.
 - JSDoc-coverage and import-style nits are low-priority: they tend to get cut, so keep them last and
   brief. Two kinds aren't nits and earn a short non-blocking comment: a second copy (a new helper
   that duplicates an existing one, a doc repeating a list the code declares), which drifts; and a
