@@ -437,6 +437,9 @@ naming the skill, the section and the new wording; prefer refining or replacing 
 over adding one. A one-off fact is a memory, not a skill rule — write those directly and mention
 them. If an edit grows a section, cut a sentence elsewhere.
 
+Then log the run as `../usage-insights/refs/run-log.md` says: `deliver`'s own rules that bit, and
+what slipped past the task as a whole. Each stage logs its own run.
+
 ## Hard constraints
 
 - Carry no conventions of your own — defer to repo `CLAUDE.md`, the nearest module

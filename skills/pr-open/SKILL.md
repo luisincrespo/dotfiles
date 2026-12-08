@@ -157,10 +157,10 @@ Only for a **ready** PR, stacked or not; a draft gets its request when it's mark
 - **Generate it, don't send it.** Present the draft for the user to send themselves; send it yourself only if they *explicitly* tell you to this run.
 - Autonomous (`deliver`) run: surface the draft alongside the open announcement (`✅ Opened <web_url> (ready). Review-request draft ready for you to send.`) and let `pr-babysit` proceed — don't wait on it.
 
-Then **return to the caller**; don't loop or babysit. `deliver` (or the user) hands off to `pr-babysit` next.
+Then, after Step 8, **return to the caller**; don't loop or babysit. `deliver` (or the user) hands off to `pr-babysit` next.
 
 ## Step 8: Capture learnings (self-educate)
-Once the PR is open, ask whether anything about how this ran warrants a durable edit. Usually nothing does: say so in a line, and never invent one. When something does, route and apply it as `../deliver/refs/self-educate.md` says.
+Once the PR is open, ask whether anything about how this ran warrants a durable edit. Usually nothing does: say so in a line, and never invent one. When something does, route and apply it as `../deliver/refs/self-educate.md` says. Then log the run as `../usage-insights/refs/run-log.md` says, whether or not there was anything to capture.
 
 What recurs at this stage: a template section filled or dropped wrongly; a title or summary convention the user corrected; where a repo actually keeps its template, or which one it picks for a given path.
 

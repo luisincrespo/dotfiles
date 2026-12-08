@@ -195,6 +195,7 @@ A merged/closed MR/PR won't be revisited — **delete its state file and stop** 
 - **Under `deliver` (`--task-slug`)**: don't stop any loop or tell the user to; the task's loop serves its other PRs too. Return `merged` or `closed`: `deliver` runs `post-merge-cleanup` for a merge done elsewhere, marks a closed unit `closed`, and drops that PR's Monitor.
 - `state == "merged"`: `rm -f` the state file, announce `🎉 !<number> merged. Stopping.`, tell the user to `/loop stop`, return.
 - `state == "closed"`: `rm -f` the state file, announce `!<number> closed (not merged). Stopping.`, same, return.
+- Either way, run Phase 5 before returning.
 
 ### 0.4 State file
 Path above. Initialize if missing:
@@ -370,7 +371,7 @@ Runs every cycle. Read `refs/storybook-screenshots.md` (Step 7) for the sizing a
 - Otherwise invoke `Skill(pr-merge)` with `<mr-ref>` (this MR/PR), `--task-slug <slug>` if set and `--lock-token <token>` (the checkout lock you hold), and remove any `merge (ready)` item from `needs_checkout`. It re-verifies every condition and either merges (→ `post-merge-cleanup`) or returns "not ready — keep watching." A "needs the user's call" return (its automated reviewers disagree) goes in this cycle's batch as a question about this PR, asked once; while it's unanswered, the skip above holds. Either way this cycle ends; `/loop` re-checks next cycle (Phase 0.3 catches a successful merge and stops the loop).
 
 ## Phase 5: Capture learnings (self-educate)
-Once the PR hands off or you stop polling, ask whether anything about how this ran warrants a durable edit. Usually nothing does: say so in a line, and never invent one. When something does, route and apply it as `../deliver/refs/self-educate.md` says.
+Once the PR hands off or you stop polling, ask whether anything about how this ran warrants a durable edit. Usually nothing does: say so in a line, and never invent one. When something does, route and apply it as `../deliver/refs/self-educate.md` says. Then log the run as `../usage-insights/refs/run-log.md` says, whether or not there was anything to capture.
 
 What recurs at this stage: a CI failure class that was safely auto-fixable — or looked it and wasn't; a bot whose comments are noise (→ `bot_noise_body_markers_extra`) or a reviewer worth auto-addressing (→ `ai_reviewer_usernames_*`); a sync or conflict pattern that keeps recurring.
 

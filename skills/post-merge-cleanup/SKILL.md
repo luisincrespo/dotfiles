@@ -186,7 +186,7 @@ This is the pipeline's loop-closer beyond a plain merge + cleanup. Only run when
 **Session / integration worktree.** The same recipe (Steps 3–4) applies to the worktree this session runs in once all its PRs are merged/closed. Hard prerequisite: no *unpushed, unmerged* work — verify `git -C <wt> status --porcelain` is empty and its HEAD is merged or still on a remote branch (`git -C <wt> for-each-ref --format='%(upstream:short)' refs/heads/<branch>`) before removing.
 
 ## Step 8: Capture learnings (self-educate)
-Once cleanup finishes, ask whether anything about how this ran warrants a durable edit. Usually nothing does: say so in a line, and never invent one. When something does, route and apply it as `../deliver/refs/self-educate.md` says.
+Once cleanup finishes, ask whether anything about how this ran warrants a durable edit. Usually nothing does: say so in a line, and never invent one. When something does, route and apply it as `../deliver/refs/self-educate.md` says. Then log the run as `../usage-insights/refs/run-log.md` says, whether or not there was anything to capture.
 
 What recurs at this stage: a stacked-dependent step that needed doing by hand; a tracker state that wouldn't map to an intent; a follow-up that should have been raised earlier, or shouldn't have been raised at all.
 

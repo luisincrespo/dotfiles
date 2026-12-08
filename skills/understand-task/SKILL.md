@@ -84,7 +84,7 @@ Mostly autonomous: if the problem and acceptance criteria are clear enough to pl
 **One cheap question is allowed: a missing project page.** If Step 1 found none but the task looks like part of a project — its ticket sits in a tracker project or epic with no `project_context` entry, or the task names one — ask once for the page, in the same round as any other question rather than as a stop of its own. Save the answer under `project_context` (a link, or `null` for none) and say so; a saved entry, `null` included, is never asked about again. No such sign → don't ask.
 
 ## Step 6 — Capture learnings (self-educate)
-Once the brief is handed back, ask whether anything about how this ran warrants a durable edit. Usually nothing does: say so in a line, and never invent one. When something does, route and apply it as `../deliver/refs/self-educate.md` says.
+Once the brief is handed back, ask whether anything about how this ran warrants a durable edit. Usually nothing does: say so in a line, and never invent one. When something does, route and apply it as `../deliver/refs/self-educate.md` says. Then log the run as `../usage-insights/refs/run-log.md` says, whether or not there was anything to capture.
 
 What recurs at this stage: where the real requirement actually lived (the ticket, a thread, or a person); a question that should have been asked before the code was written rather than after; where a repo keeps the patterns worth reusing.
 

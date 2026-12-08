@@ -152,6 +152,7 @@ What recurs here:
 Route by portability: Claude Code's restart behaviour → this skill; anything specific to one
 machine → `~/.agents/local/`; a one-off → a memory. **Apply the edit yourself and say what you
 changed**, unless it's consequential (global rule 13); prefer fixing a row or line to adding one.
+Then log the run as the `usage-insights` skill's `refs/run-log.md` says.
 
 ## Fleet mode
 

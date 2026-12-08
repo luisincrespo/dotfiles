@@ -218,7 +218,8 @@ Ask once whether the round warranted a durable edit. "Nothing to capture" is the
 Route by portability: repo- or employer-specific facts → `~/.agents/local/`; a procedure that
 recurs on one project → a project skill (global rule 13); a lesson that holds anywhere → the
 relevant skill; a durable one-off → a memory. Make the edit yourself unless it needs the user
-(see `## Deciding without asking`).
+(see `## Deciding without asking`). Then log the round as `../usage-insights/refs/run-log.md` says
+when it landed or trimmed something.
 
 ## Step 8 — Trim (the counterweight to Step 7)
 
@@ -258,7 +259,7 @@ model is better at it than the author of the cut.
 
 Then apply it yourself; where the check flags a cut, keep the text rather than ask. One skill per
 commit, subject starting `Trim`, with the before and after word counts in the body — so the next
-round can find the last trim and measure growth since.
+round can find the last trim and measure growth since. Log the round as Step 7 says.
 
 A draft that cuts under about 5% isn't worth the check or the churn: drop it, and treat that
 skill's growth as behaviour until it has grown again. Two drafts in a week cut 1.7% and 2.4%, both
