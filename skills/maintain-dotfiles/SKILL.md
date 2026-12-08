@@ -254,6 +254,10 @@ day it was written, all of it features the user asked for, with under 30 words a
 that's one new lesson per commit, each carrying its reason, too: that log is the cue, so read it
 before reading the skill whole. Four skills grown that way left under 2% to cut each (Nov 20).
 
+**Once a week, read the usage first.** On the first idle round with no report from the last seven
+days in `~/.agents/local/state/usage-reports/`, run `usage-insights` and put what it finds worth
+acting on in the round's summary. Its misses show what to strengthen, which no trim does.
+
 **Cut what doesn't change behaviour:** a rule stated twice, in one skill or restated from
 `AGENTS.md` or a sibling; a rule a later one supersedes; a second or third illustration of one
 point; hedging and throat-clearing.
@@ -267,7 +271,11 @@ which is changing impact, not trimming.
 reliably produces nothing — the pass log, `~/.agents/local/state/review-passes.jsonl`, records for
 each review which passes applied and what each found and kept — or when it re-does what an earlier
 stage already established. "This seems slow" is not enough; a step that catches one bad merge in
-twenty is worth its time on the other nineteen.
+twenty is worth its time on the other nineteen. Before trimming a skill, read its four weeks with
+`./skills/usage-insights/report.py --days 28 --skill <name>`: a rule the run log shows changing
+runs keeps its wording, though a restatement of it can go, and one a miss names needs
+strengthening, not cutting. A rule that never bites isn't a trim's to cut: the weekly read raises
+it.
 
 **Check nothing was lost.** Where `second_opinion_review` covers the repo (its own entry, else `*`;
 see `self-review`'s `passes/second-opinion.md`), hand it the old and new text and ask for any
