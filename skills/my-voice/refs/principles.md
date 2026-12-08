@@ -211,6 +211,9 @@ The user's written voice, distilled. When one of these conflicts with a real exa
 - **Short.** As brief as it can be while still clear. They trim; so should you. But short means
   cutting noise, not compressing feeling — on sincere or personal content they write full, warm
   sentences and say the thing outright; clipped fragments and aphorisms are a tic, not their voice.
+  Asking an owner's take on a change you want to make to their design (a breaking change to their
+  schema) is one sentence: what you'd like to do, why you're fine with its cost, and "what do you
+  think?", with the PR link; the rule it breaks, flag names and what else it touches stay in the PR.
   A teammate's yes/no check on your part of a shared feature ("do your commands keep X?") gets the
   yes and its scope in one line ("on the agent side it should be fine"): how each piece handles it,
   the edge cases and ideas for someone else's ticket wait for a follow-up. Asked "anything we should
