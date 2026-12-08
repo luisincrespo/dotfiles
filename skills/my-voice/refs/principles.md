@@ -264,6 +264,12 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   make the system behave wrongly. When they're about to change it themselves and you agree, the
   reply is the go-ahead alone, in one line ("Yeah I think we should downgrade it to `edit`"), with
   no account of how it got that way.
+- **A reply after an in-person talk carries what was said there.** When the reader raised a doubt
+  face to face ("I don't understand what X is, or why it goes with Y") and you gave no view then,
+  don't answer as if you'd held one all along ("I think X belongs there too"): open with having
+  thought it over and what you looked at ("After thinking about this some more, and looking at what
+  … tend to have, I can see why they fit together"), explain what they said they didn't understand,
+  then propose.
 - **Compare versions on what actually changed.** In "what's different from the old one", claim only
   what the old one couldn't do (check it), and lead with the gains they care about, such as the
   architecture or better output, rather than a list of visible features. Output they expect to be
