@@ -17,8 +17,10 @@
 - When the PR moves duplicated code into its shared home (a package the other copies will switch
   to), ask for a fix in the shared copy only. The copies it replaces go away when their callers
   switch, so asking the author to change them too widens the PR for code about to be deleted.
-- Follow-up work a review turns up (a metric, a dashboard, a cleanup) is asked of the author, in
-  its own PR when it's a separate concern; don't offer to have the user's own sessions do it.
+- Follow-up work a review turns up (a metric, a dashboard, a cleanup, an older bug in the code the
+  PR touches) is asked of the author: in this PR when it's a quick win, in its own PR when it's a
+  separate concern or reaches past the PR's code. Don't file it yourself, or offer to have the
+  user's own sessions do it.
 - Cut a finding that asks one path to behave differently from what the surface already does on
   every other path (one entry point skipping a save the rest make): the special case costs more
   than the drift.
