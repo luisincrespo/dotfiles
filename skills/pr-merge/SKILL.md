@@ -98,7 +98,7 @@ Merges one open MR/PR **only when every condition holds**, after a local verific
 
 Any condition unmet → announce which one and **return** `Not merge-ready (<reason>) — keep watching.` (no mutation), or, for condition 10's disagreement, the "needs the user's call" return above.
 
-**When an infrastructure apply comes before the merge** (an Atlantis or manual `terraform apply` run from the PR), check these conditions before asking the user for the apply go, unresolved threads above all: a finding addressed after the apply costs another plan and another apply.
+**When an infrastructure apply comes before the merge** (an Atlantis or manual `terraform apply` run from the PR), check these conditions before asking the user for the apply go, unresolved threads above all: a finding addressed after the apply costs another plan and another apply. Check the threads again right before running the apply: a reviewer can post between the go and the apply.
 
 ## Phase 2: Merge (when all conditions pass)
 
