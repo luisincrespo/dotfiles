@@ -10,7 +10,9 @@
 ## What's worth a comment
 
 - Organize findings by theme ("hooks", "naming", "misc nits") rather than one flat list. Tag each
-  with conviction (recommend / borderline / nit) and whether it's blocking (usually nothing is).
+  with conviction (recommend / borderline / nit) and whether it's blocking (usually nothing is). A
+  break of a rule the code states but nothing checks is blocking even when nothing fails yet: the
+  first change that relies on the rule is the one that breaks.
 - Give a recommendation, not a survey of options.
 - Cut a finding that asks one path to behave differently from what the surface already does on
   every other path (one entry point skipping a save the rest make): the special case costs more
