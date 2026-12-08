@@ -220,7 +220,8 @@ some. A change landed here never reaches it: a review session started six minute
 it (Dec 7). So in Claude Code, after each push:
 
 1. List the files the commits this push sent changed that alter what a skill does, in both repos:
-   not a `Trim`, a rewrap or a wording fix, nor a voice example.
+   not a `Trim`, a rewrap or a wording fix, nor `my-voice`'s principles or examples, which it
+   re-reads before every draft and which change most rounds.
 2. Run `./skills/usage-insights/stale_sessions.py <file>...` with their absolute paths. It prints
    each running session that last loaded a changed skill before the change, with those skills;
    `AGENTS.md` counts for every session started before it changed.
