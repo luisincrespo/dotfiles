@@ -186,8 +186,9 @@ stops.
    couldn't load the notes → rename this session back, re-arm the duties from the notes, and tell
    the user the restart failed and why.
 7. End with `needs input: pin <name> (Ctrl+T) and unpin <name>-retired; stop it with claude stop
-   <id> once you've checked the new one`. Don't `claude rm` it: its conversation is the fallback if
-   the notes missed something.
+   <id> once you've checked the new one`. `<id>` is this session's job id (its job folder's name),
+   not the ref `ListAgents` prints, which `claude stop` doesn't take: one restart handed the user
+   that ref. Don't `claude rm` it: its conversation is the fallback if the notes missed something.
 
 ## Capture learnings (self-educate)
 
