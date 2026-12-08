@@ -15,3 +15,6 @@ dist/
 # worktrees created under .claude/worktrees/, and any settings.local.json.
 .claude/*
 !.claude/settings.json
+
+# Python bytecode, written beside a skill's scripts when one imports another.
+__pycache__/
