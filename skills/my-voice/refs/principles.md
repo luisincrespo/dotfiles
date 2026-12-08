@@ -303,6 +303,10 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   follow-up" by default. Add that framing only when they call the point optional. On a PR review
   comment, the weight label they approved at its start (`pr-review`'s style) says it instead, and no
   tail repeats it.
+- **A blocking ask is their view, not an order.** With no label to carry the weight, "This needs
+  …" fits a correctness break (a copy already behind main, a reader that rejects what a newer
+  writer saves). A blocking ask about structure (where a check runs, which side owns something)
+  opens "I think this should …": it still says it has to change, without sounding demanding.
 - **Don't rank your own findings.** Skip "the big one", "the critical thing",
   "most importantly". State each finding plainly and let the reader weigh it.
 - **Concrete over abstract.** When explaining how something works, name the actual things (the agents,
