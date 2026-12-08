@@ -43,7 +43,8 @@ UX judgments are the most subjective of any pass, so anchor each one in somethin
   text, many items, zero items, and a slow or failed request. Also every state the flow can start
   from: an action offered on something already in its target state (sharing what's already shared)
   is a state of its own. A missing state is the most common finding and the least subjective one;
-  raise the state, not just its first symptom.
+  raise the state, not just its first symptom. A read-only or locked view still lets people select
+  and copy what it shows: `pointer-events: none` or `inert` over the content takes that away.
 - **Feedback.** After an action, can the user tell it worked, failed, or is still running? Is an
   error message something they can act on?
 - **Safety.** A destructive or expensive action can be undone, or asks first. Work in progress
