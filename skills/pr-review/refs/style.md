@@ -53,7 +53,8 @@
   Another reviewer's or bot's open thread holds your approval only when you'd want it fixed yourself
   to be comfortable with the change (a verified bug, a real authorization gap, red CI); the rest is
   theirs to settle with the author. Once the code fixes their asks, their re-review isn't worth
-  waiting for either.
+  waiting for either, as long as you're sure the fix covers the issue they raised; until then,
+  their approval is what you wait for.
 - Leave the author's deliberate choices alone (one they documented, or rewrote the code to match)
   unless it leaves an obvious risk or hole in the system. A draft that a later push settled that way
   gets dropped, not posted. A departure from a design the user built (an extension seam of theirs
@@ -75,8 +76,10 @@
   polishes an assertion's style or a test's name. For an invariant that breaks silently (an option
   order, a default), ask for that test rather than a code comment, which only warns.
 - Skip a comment or follow-up whose point CI will lead the author to anyway (a test that simply
-  fails, a type error in the code the comment is about): they'll notice. Raise it only when nothing
-  in CI points there.
+  fails, a type error in the code the comment is about, a check green only because it ran before the
+  base moved, which their next push reruns): they'll notice. Raise it only when nothing in CI points
+  there, or when the head could merge first. An author who's actively pushing gets the same room
+  for a push that dropped earlier fixes: wait for them to notice it.
 - A PR that merged before the review lands keeps only what users would hit once it goes live, raised
   on the open PR or ticket that carries the work on; edge cases and polish get dropped, since a
   merged PR's threads get lost. When the author already acked it ("X is coming"), even a blocking
