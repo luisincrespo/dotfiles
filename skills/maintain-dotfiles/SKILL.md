@@ -31,7 +31,12 @@ allowed-tools:
   - Bash(./tools/devin/sync-plugin.sh:*)
   - Bash(./tools/claude/install.sh:*)
   - Bash(devin plugins:*)
+  - Bash(./skills/usage-insights/stale_sessions.py:*)
+  - Bash(./skills/usage-insights/report.py:*)
+  - Bash(./skills/usage-insights/log_run.py:*)
+  - SendMessage
   - Skill(loop)
+  - Skill(usage-insights)
 ---
 
 # maintain-dotfiles
