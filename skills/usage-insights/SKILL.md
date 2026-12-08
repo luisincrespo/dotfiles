@@ -1,0 +1,65 @@
+---
+name: usage-insights
+description: >-
+  Turn how the skills are actually used into evidence for improving them: which skills run and
+  where the tokens go, which rules change what a run does, what slips past the checks meant to
+  catch it, and which review passes keep their findings. Reads the run log every skill writes at
+  the end of a run, the review pass log and the session transcripts, then says what's worth acting
+  on. Use for "how am I using my skills", "what's worth improving", "which rules earn their keep",
+  before trimming a skill, or weekly from maintain-dotfiles. Also lists the live sessions working
+  from an outdated copy of a skill.
+---
+
+# usage-insights
+
+Every skill gains a rule whenever a run teaches something, and nothing showed which of those
+rules ever change a run, or what keeps slipping past them. This skill keeps that evidence and
+reads it.
+
+The skill's own folder is the base dir for the paths below.
+
+## What's recorded
+
+| Source | Written by | Shows |
+|---|---|---|
+| `~/.agents/local/state/run-log.jsonl` | each skill, at the end of a run (`refs/run-log.md`) | the rules that changed what a run did, and what slipped past |
+| `~/.agents/local/state/review-passes.jsonl` | `self-review` | which review passes applied, what each raised and kept |
+| Claude Code transcripts | the harness | how often each skill ran, in how many sessions, and the tokens spent under it |
+| the dotfiles history | `maintain-dotfiles` | lessons and trims landed per skill |
+
+Transcripts and history are there anyway, so a log line records only what they can't show: a
+judgment made during the run. All of it stays on this machine. It names repos, PRs and what went
+wrong, so a report never goes into either dotfiles repo, a commit or a PR.
+
+## Reporting
+
+1. Run `report.py --days 7`; `--days 28` to judge whether a rule earns its keep, `--skill <name>`
+   for one skill. Keep the week's copy with
+   `--out ~/.agents/local/state/usage-reports/<YYYY-MM-DD>.md`.
+2. Say what's worth acting on, a line each, with the numbers behind it:
+   - **What keeps slipping.** Repeated misses of one file mean its lesson never landed, or never
+     got written: the ones not captured are the cue.
+   - **Rules that never bite.** A rule with no hits over four weeks of its skill running often is
+     a candidate to cut or merge. A rule guarding a rare, costly event (a hard constraint, the leak
+     guard, a check before merging or publishing) is exempt: it earns its keep on the one run it
+     fires.
+   - **Passes that keep little.** A pass raising many findings and keeping few costs review time
+     for nothing; one keeping none is a candidate to narrow its *When it applies*.
+   - **Where the tokens go**, when a skill's share is out of line with what it does.
+   - **A skill that runs but doesn't log** is a gap in the evidence, not a finding about the skill:
+     fix the logging first.
+3. Route each fix as `../deliver/refs/self-educate.md` says, and say which you made. A cut goes
+   through `maintain-dotfiles`' trim, which checks it with a second model.
+
+## Sessions on an old copy
+
+`stale_sessions.py <changed file>...` names each running session that last loaded a changed skill
+before it changed, so it can be told to re-read; `maintain-dotfiles` runs it after every push. A
+load is the `Skill` tool, a slash command, or reading or writing the skill's `SKILL.md`; a partial
+read with a shell command doesn't count, so a session that re-read that way may get a redundant
+note, never a missed one. Claude Code only.
+
+## Capture learnings (self-educate)
+
+Ask once whether the run warrants a durable edit; usually not, said in a line. Then log the run
+as `refs/run-log.md` says.
