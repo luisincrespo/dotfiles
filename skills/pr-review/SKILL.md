@@ -410,10 +410,13 @@ that doesn't compile costs the author a CI round and the comment its credibility
   own replies would otherwise wake you on your own previous cycle. The edit time is there because a
   bot that adds findings by editing its comment in place changes no count: an advisory's findings
   sat unweighed from Dec 5 to Dec 8 that way. A bot rewriting its summary after a push costs a wake,
-  which is the price of seeing it. Count over every page (`gh api --paginate`), never a first page: a
-  `reviews(first: 100)` count stops moving once a busy PR passes 100 reviews, and bot-heavy ones do.
-  A post of yours takes the user off the requested reviewers and opens unresolved threads, so reseed
-  the signature right after posting, or the next poll fires on it. A review request for the user
+  which is the price of seeing it. A comment that only reports status (a preview deploy, test
+  results, an approval gate's state) can be left out, by its marker, not its author: one bot account
+  can post an advisory's findings too. Count over every page (`gh api --paginate`), never a first
+  page: a `reviews(first: 100)` count stops moving once a busy PR passes 100 reviews, and bot-heavy
+  ones do. A post of yours takes the user off the requested reviewers and opens unresolved threads,
+  so reseed the signature right after posting, or the next poll fires on it. A review request for
+  the user
   changes no count, and it's the author asking them to act, so surface it the moment it lands. Leave
   CI out: a red check on an unchanged SHA is noise. The exception is a review bot that gives its
   verdict as a check rather than a comment (a semantic review that blocks merge): its pass or fail
