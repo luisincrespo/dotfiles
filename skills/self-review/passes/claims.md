@@ -21,7 +21,9 @@ a comment, applying a fix, or repeating it in a commit message or PR description
   input can drop what the change already handles.
 - **Regression** ("this loses what the old provider gave us"): check what the code keeps of the old
   output today, not only what the old source delivered. A reader that already drops a field means
-  there's nothing to lose.
+  there's nothing to lose. For a flow ("a re-read drops the user's edits"), write out the steps that
+  lose it and check each can happen today: a step nothing calls yet, or a guard on the way (a
+  version conflict), makes the loss latent, and the claim says so.
 - **Redundancy** ("this buys nothing"): check whether the thing is load-bearing for a documented
   invariant. A `[]` dep array plus an `eslint-disable` is usually protecting a "runs exactly once"
   contract.
