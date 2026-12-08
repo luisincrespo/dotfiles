@@ -173,7 +173,9 @@ sound like the user typed it, which the `my-voice` skill's ground truth is for.
   than asking for the change. Skip the question when the fix is worth having whatever the answer
   (a shared tool working for every runner it reaches): lead with the ask.
 - On a product or UX concern, assume the author may already have design input: ask to revisit and
-  say which option the user prefers, rather than asking them to loop someone in. When accepting a
+  say which option the user prefers, rather than asking them to loop someone in. When the project's
+  own design guidance already settles it, don't argue the guidance, but still voice the user's
+  preference once, as a soft question framed as their own take on the UX. When accepting a
   decision, credit its reasoning, not who proposed it. A regression of something users rely on is a
   concern to work around before shipping, worded as one, not a question.
 
