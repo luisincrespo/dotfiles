@@ -377,7 +377,9 @@ that doesn't compile costs the author a CI round and the comment its credibility
 - **After a force-push or a merge from the base, read the base change too, and re-verify each
   comment against the new base, not just the author's delta.** Either can land upstream work in
   the files you commented on, or in code a pending draft rests on, mooting a finding or changing
-  whether a fix still holds. For what the author changed inside a merge, diff it against the
+  whether a fix still holds. An edit both sides made the same way (a version constant each bumped to
+  the same number) merges as one with no conflict, so check the PR's diff against the new base
+  still carries every bump it made. For what the author changed inside a merge, diff it against the
   clean merge of its parents (`git diff $(git merge-tree --write-tree <merge>^1 <merge>^2 | head -1)
   <merge>`): an agent can fold fixes, conflict resolutions or formatter churn into a commit titled
   as a merge, and diffing against one parent buries them under the other parent's changes.
