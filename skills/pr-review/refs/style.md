@@ -71,7 +71,8 @@
   in CI points there.
 - A PR that merged before the review lands keeps only what users would hit once it goes live, raised
   on the open PR or ticket that carries the work on; edge cases and polish get dropped, since a
-  merged PR's threads get lost.
+  merged PR's threads get lost. When the author already acked it ("X is coming"), even a blocking
+  ask is theirs now: trust it and carry nothing over.
 - JSDoc-coverage and import-style nits are low-priority: they tend to get cut, so keep them last and
   brief. Two kinds aren't nits and earn a short non-blocking comment: a second copy (a new helper
   that duplicates an existing one, a doc repeating a list the code declares), which drifts; and a
