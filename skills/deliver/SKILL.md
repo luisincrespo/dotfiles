@@ -146,7 +146,9 @@ adopted PR's description to seed `requirements`/`plan_summary` is fine, but don'
     their own.
 - **Check sibling sessions**: before writing the plan, read the other open tasks for the same
   project and ask the live ones what their work changes that this plan touches, as
-  `refs/sibling-sessions.md` says. Write this task's `touches` with the plan.
+  `refs/sibling-sessions.md` says. Write this task's `touches` with the plan. A plan that changes a
+  shared contract (a schema, an API) also reads its open PRs by anyone, not only siblings, and says
+  at the checkpoint how it fits them; when the acceptance can be met without the change, plan that.
 - **Follow the brief's Project context.** The plan says in a line how it fits the project's current
   state and in-flight work. A plan that departs from a decision recorded on the project page says so
   at the plan checkpoint, rather than quietly diverging.
