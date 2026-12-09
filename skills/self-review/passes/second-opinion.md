@@ -12,6 +12,23 @@ scanning a dump, which can truncate away the key you're after:
 run**, not from earlier in the session: a resumed session otherwise runs whatever model was pinned
 when it first looked (once, three days after the pin had moved on).
 
+## Which reviewers run
+
+An entry names one reviewer with `command`, or several with `reviewers`, each a `name` and a
+`command`. Its `use` says how many of several run on a review: `"rotate"`, the default, runs one,
+taking turns; a number N runs the next N in turn; `"all"` runs every one, in parallel. Turns
+advance per review, not per round: keep each entry's next turn in
+`~/.agents/local/state/second-opinion-turns.json`, under the key that matched (the repo's, or
+`*`), and move it past the ones picked as the review picks them, not when it ends. A review's
+re-runs after fixes reuse its reviewers by name, with their commands read fresh. A model
+re-checking its own findings settles, while a new one each round brings new blind spots every
+round, and the loop never converges.
+
+A reviewer that fails to run (signed out, out of quota) gets a line saying so, and the next one in
+turn not already running takes its place, once: the Devin CLI's whole account hit its monthly limit
+on Dec 8. With none left, that round goes without it, and the report says so rather than calling
+the diff clean.
+
 ## Why a second model
 
 The failure modes that survive a review are the ones the reviewer shares with the author: the same
@@ -21,8 +38,10 @@ don't show it your findings, and ask what's wrong with the change.
 
 ## Hand it the content, and run it from outside the checkout
 
-Pipe the payload to the configured `command` on stdin, instructions as the argument, with the
-working directory set to a scratch dir rather than the repo. The payload:
+Pipe the payload to each reviewer's `command` on stdin, instructions as the argument, with the
+working directory set to a scratch dir rather than the repo. A command holding `{prompt}` takes
+neither: write the instructions and the payload to one file in the scratch dir and put its path
+there. The Devin CLI ignores stdin, and replied that no diff was provided (Dec 8). The payload:
 
 - **The diff from the merge-base, and nothing else.** For a local branch,
   `git diff $(git merge-base origin/<base> HEAD)`; `gh pr diff <N>` already is one. A two-dot
@@ -57,7 +76,9 @@ distinguishable from "crashed" or "ran out of turns".
 
 Candidates, not conclusions, and not privileged over your own. Check each the way you check your
 own findings ([`claims.md`](claims.md) catches a second model as often as the first), dedupe
-against what you already have, and drop what doesn't hold up.
+against what you already have, and drop what doesn't hold up. With several reviewers, dedupe across
+them too and tag each finding with who raised it: two models raising one thing on their own is
+worth weighing first, and is still checked.
 
 **It reviews; it does not write.** It never edits, posts or replies. You act on every finding: a
 reviewer that edits is a second author, and then nobody reviewed the result.
