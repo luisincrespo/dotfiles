@@ -74,7 +74,8 @@ else
   sleep "${1:-10}"
   if ! out="$(claude respawn "${id}" 2>&1)"; then
     case "$out" in
-      *"not trusted"*) echo "RESPAWN FAILED: ${out}. Run this helper again with --wait, then ask the user to run claude-catchup in a terminal" ;;
+      # "inside itself": 2.1.340 refuses a restart sent from the session's own process (Dec 8).
+      *"not trusted"*|*"inside itself"*) echo "RESPAWN FAILED: ${out}. Run this helper again with --wait, then ask the user to run claude-catchup in a terminal" ;;
       *) echo "RESPAWN FAILED: ${out}" ;;
     esac
     exit 1

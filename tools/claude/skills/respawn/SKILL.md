@@ -132,7 +132,8 @@ detached (2.1.326, Nov 16):
   agent view) keeps a long-running session at the top whatever group the list gives it.
 - **`RESPAWN FAILED` or `RESPAWN UNCONFIRMED`**: you're still the old process, and everything
   you had running still is. Re-arm nothing. Quote the line, keep the note for a retry, and stop;
-  for a "not trusted" refusal, take Step 2's waiting route instead.
+  for a "not trusted" refusal, or "can't be restarted from inside itself" (2.1.340, Dec 8, from a
+  trusted folder), take Step 2's waiting route instead.
 
 ## Step 4 — Capture learnings (self-educate)
 
