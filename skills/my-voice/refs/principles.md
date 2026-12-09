@@ -298,7 +298,8 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   be in place before the pilot goes past internal users"). A breakage that likely falls inside work
   the team is already on (a rotation, an incident) is raised as a check that it's covered ("I expect
   this is already part of …, but just wanted to raise it to make sure it's covered") and ends on
-  the evidence, not on asking where to get a fix, which reads as if nobody's on it.
+  the symptom (what breaks, and its error), not on how you traced it or on asking where to get a
+  fix, which reads as if nobody's on it.
 - **An ask that gets in the way of someone's goal names your fallback**, as what you'll do if
   they say no ("If that's a hard no, I'll look into … instead"), not as a second option to choose
   between: the ask stays the ask, so it closes without "Would either work for you?".
