@@ -45,8 +45,9 @@ allowed-tools:
   - mcp__ide__getDiagnostics
   # Step 3.6's second opinion (passes/second-opinion.md). Narrow to the non-interactive review
   # verb: this hands over your diff, so the grant should not also cover an interactive session or
-  # a subcommand that writes.
+  # a subcommand that writes. `devin -p` is the Devin CLI's print mode, which reaches Gemini.
   - Bash(codex exec:*)
+  - Bash(devin -p:*)
 ---
 
 # self-review
