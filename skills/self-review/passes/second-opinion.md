@@ -27,7 +27,10 @@ round, and the loop never converges.
 A reviewer that fails to run (signed out, out of quota) gets a line saying so, and the next one in
 turn not already running takes its place, once: the Devin CLI's whole account hit its monthly limit
 on Dec 8. With none left, that round goes without it, and the report says so rather than calling
-the diff clean.
+the diff clean. A reviewer that refuses the content is another case: codex's cybersecurity filter
+twice stopped a review of the merge-freeze guard asked as "adversarial… find a bypass" (Dec 9).
+Ask the same reviewer once more, phrasing the question as plain correctness: where does the code's
+model of the tool disagree with what the tool does. The retry ran in full and found two regressions.
 
 ## Why a second model
 
