@@ -23,7 +23,11 @@
     "  preferredNotifChannel    How Claude signals it needs you. 'ghostty' sends the desktop",
     "                           notification cmux turns into a macOS banner; 'terminal_bell'",
     "                           only rings the bell, which cmux doesn't surface. Assumes cmux",
-    "                           is the terminal — see cmux/README.md."
+    "                           is the terminal — see cmux/README.md.",
+    "  hooks.PreToolUse         The merge-freeze guard: refuses a shell command that would",
+    "                           merge into a branch a merge freeze holds. It runs only while",
+    "                           a freeze record exists. Joins the machine's own PreToolUse",
+    "                           hooks rather than replacing them (merge-settings.py)."
   ],
 
   "permissions": {
@@ -35,5 +39,18 @@
   "preferredNotifChannel": "ghostty",
   "enabledPlugins": {
     "frontend-design@claude-plugins-official": true
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -e \"$HOME/.agents/local/state/merge-freeze.json\" ] || \"$HOME/.claude/skills/merge-freeze/guard.py\""
+          }
+        ]
+      }
+    ]
   }
 }
