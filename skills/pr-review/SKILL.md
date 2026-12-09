@@ -437,10 +437,15 @@ that doesn't compile costs the author a CI round and the comment its credibility
   still fires. On each wake, re-run this step until all comments are resolved, then do Step 7.
   Surface anything that needs the user (a reply asking a question, a pushback you don't buy, CI gone
   red) instead of forcing resolution, and verify any alarm your own tooling raises against the PR
-  before relaying it. Stop polling only when approved (when the user is only helping, by any one
-  requested reviewer, even with another's change request still open), the user calls it off, or the
-  PR closes; a PR closed as superseded gets each open finding checked against its replacement, so
-  the user can choose to carry over what still applies. If the PR goes quiet for a day or more, say
+  before relaying it. Stop polling when the PR merges or closes, or the user calls it off. An
+  approval stops it sooner only when the user is only helping (by any one requested reviewer, even
+  with another's change request still open), or when a push takes the user's approval back (a
+  `pull_request` rule's `dismiss_stale_reviews_on_push` in
+  `gh api repos/<repo>/rules/branches/<base>`), so the author has to ask again. Otherwise keep
+  watching after the approval, reviewing each push as this step does: a push after the user
+  approved removed a mechanism they'd asked for, and only a still-running watch caught it (Dec 8). A
+  PR closed as superseded gets each open finding checked against its replacement, so the user can
+  choose to carry over what still applies. If the PR goes quiet for a day or more, say
   so and offer to stop rather than accruing silent ticks, especially when every prior fix came from
   one bot answering another: ordinary human-review threads have nothing automated to pick them up.
 
@@ -476,15 +481,17 @@ hasn't gone out yet: a user who said "approve" reads every later message as comi
 - **Then settle the ledger's `deferred_items`** with the user by following `post-merge-cleanup`
   Step 6, items 1–4 (its last-unit gate is `deliver`'s; skip it). Delegate rather than paraphrase:
   a summary drops its existing-ticket search and its priority rule, and goes stale when it changes.
-  Besides a ticket or the personal backlog, an item here can become a PR of the user's own. Filed
-  items leave the ledger and un-filed ones stay; delete it only once `deferred_items` is empty.
-- **Then clean up**, here or whenever the user calls the review off: stop any Monitor or pending
-  wakeup, set the ledger's `session` back to null (a finished review isn't one a session is on),
-  delete the Step 1 ref (`git update-ref -d refs/pr-review/<N>`) and the comment body
-  files, and anything else this review created locally, checking before removing anything. **The
-  ledger is the exception:** calling a review off
-  doesn't settle its deferrals, so offer to settle them first, and leave the ledger for whatever
-  the user doesn't file — the next review of this PR loads it in Step 1.
+  First take out each item the author agreed in a thread to take on, telling the user with that
+  thread's link: it's theirs now, and `refs/style.md` asks follow-ups of the author rather than
+  filing them. Filed items leave the ledger too, and un-filed ones stay; delete it only once
+  `deferred_items` is empty.
+- **Then clean up** once Step 6's watch stops, or whenever the user calls the review off: stop any
+  Monitor or pending wakeup, set the ledger's `session` back to null (a finished review isn't one a
+  session is on), delete the Step 1 ref (`git update-ref -d refs/pr-review/<N>`) and the comment
+  body files, and anything else this review created locally, checking before removing anything.
+  **The ledger is the exception:** calling a review off doesn't settle its deferrals, so offer to
+  settle them first, and leave the ledger for whatever the user doesn't file — the next review of
+  this PR loads it in Step 1.
 
 ### 8. Capture learnings (self-educate) — after the review wraps, usually post-approval
 Once the lifecycle is done (the PR is approved, or the user clearly closes out the review),
