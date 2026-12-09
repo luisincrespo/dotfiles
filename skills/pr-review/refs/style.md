@@ -84,9 +84,9 @@
   there, or when the head could merge first. An author who's actively pushing gets the same room
   for a push that dropped earlier fixes: wait for them to notice it.
 - A PR that merged before the review lands keeps only what users would hit once it goes live, raised
-  on the open PR or ticket that carries the work on; edge cases and polish get dropped, since a
-  merged PR's threads get lost. When the author already acked it ("X is coming"), even a blocking
-  ask is theirs now: trust it and carry nothing over.
+  on the open PR or ticket that carries the work on; edge cases, polish and low-harm hardening
+  (security included) get dropped, since a merged PR's threads get lost. When the author already
+  acked it ("X is coming"), even a blocking ask is theirs now: trust it and carry nothing over.
 - A type that looks like a compile-time check but checks nothing (a union that collapses to
   `string`, next to maps that `satisfies` the same list) is non-blocking, not a nit: the code
   relies on the compiler there, and nothing fails when the list changes.
