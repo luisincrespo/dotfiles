@@ -115,6 +115,9 @@ the turn with `needs input: run claude-catchup in a terminal to restart this ses
 `python3 -I <skill folder>/catchup.py` (the dotfiles repo's `zsh/README.md` aliases it): it
 restarts every waiting session from its launch folder in the user's terminal, the only place the
 restart is accepted. A trusted folder elsewhere doesn't do: run from `~/code`, it failed (Nov 12).
+It skips a session already on the installed version, such as one restarting only to load a newly
+added MCP server ("Nothing to restart", Dec 8): for that one, either fallback line names `cd <launch
+folder> && claude respawn <id>` in a terminal instead, and the `--wait` helper still wakes it.
 
 ## Step 3 — Pick up in the new process
 
