@@ -343,6 +343,13 @@ that doesn't compile costs the author a CI round and the comment its credibility
   identifying first, the user's own email included.
 - Capture each returned comment id — you'll need it to edit, and to link comments to each other
   (`…/pull/<N>#discussion_r<comment_id>`).
+- **A round with a blocking comment goes out as a Request changes review, when the user is
+  approving.** Inline comments alone don't hold a merge once other reviewers approve: one PR merged
+  past two blocking comments that way (Dec 8). On GitHub, once the round's comments are posted,
+  submit `gh pr review <N> --repo <repo> --request-changes --body "<body>"`; GitHub refuses one
+  without a body, so that line is shown with the round's drafts for the go-ahead. Step 7's approval
+  replaces it. A helper never requests changes, since nothing of theirs would lift it. A blocking
+  comment a Step 6 re-review adds goes out the same way.
 - After the first round goes out, add this review's line to the pass log, in the shape
   `self-review`'s Output gives, with `"skill": "pr-review"` and `kept` counting the findings that
   went out as comments. Later rounds and re-reviews add none.
