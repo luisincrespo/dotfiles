@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Tests for the merge freeze record and the hook that enforces it. Run: `python3 <this file>`."""
 
+import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 import freeze
 import guard
@@ -12,6 +15,10 @@ import guard
 FROZEN_MAIN = {"repos": "github/acme-org/*", "branches": ["main"], "reason": "security review",
               "since": "2026-12-09T10:58:14-08:00"}
 PR = "https://github.com/acme-org/web/pull/12"
+HOLDING_ALL = {**FROZEN_MAIN, "holds": ["push", "ci", "rollout"]}
+ON_FIX = {"git symbolic-ref --short -q HEAD": "fix", "git config --get branch.fix.remote": "origin",
+          "git remote get-url --push --all origin": "git@github.com:acme-org/web.git"}
+"""Git's answers in a checkout of acme-org/web on branch `fix`, tracking origin."""
 
 
 def runner(outputs: dict[str, dict]):
@@ -26,6 +33,22 @@ def runner(outputs: dict[str, dict]):
         if key not in outputs:
             raise RuntimeError("no such PR")
         return json.dumps(outputs[key])
+
+    run.seen = seen
+    return run
+
+
+def scripted(outputs: dict[str, str]):
+    """Fake the commands a lookup runs, answering each by its whole command line; any other fails,
+    as `git config --get` does for a key that isn't set."""
+    seen: list[str] = []
+
+    def run(command: list[str], cwd: str, env: dict[str, str]) -> str:
+        line = " ".join(command)
+        seen.append(line)
+        if line not in outputs:
+            raise RuntimeError("exit 1")
+        return outputs[line] + "\n"
 
     run.seen = seen
     return run
@@ -465,11 +488,12 @@ class DenialTest(unittest.TestCase):
 
     def test_a_record_without_since_holds_merges(self):
         # Arrange
-        def unreadable():
-            raise freeze.FreezeError("not a freeze record")
+        path = Path(tempfile.mkdtemp()) / "merge-freeze.json"
+        undated = {k: v for k, v in FROZEN_MAIN.items() if k != "since"}
+        path.write_text(json.dumps({"freezes": [undated]}), encoding="utf-8")
 
         # Act
-        reason = guard.denial("gh pr merge 12", "/repo", unreadable, runner({}))
+        reason = guard.denial("gh pr merge 12", "/repo", lambda: freeze.load(path), runner({}))
 
         # Assert
         self.assertIn("can't be read", reason)
@@ -483,6 +507,738 @@ class DenialTest(unittest.TestCase):
 
         # Assert
         self.assertIn("couldn't tell which branch", reason)
+
+
+class RepoIdentityTest(unittest.TestCase):
+    def test_scp_like_remote(self):
+        # Arrange
+        remote = "git@github.com:Acme-Org/Web.git"
+
+        # Act
+        repo = freeze.repo_identity(remote)
+
+        # Assert
+        self.assertEqual(repo, "github/acme-org/web")
+
+    def test_ssh_remote_with_a_port(self):
+        # Arrange
+        remote = "ssh://git@github.com:22/acme-org/web.git"
+
+        # Act
+        repo = freeze.repo_identity(remote)
+
+        # Assert
+        self.assertEqual(repo, "github/acme-org/web")
+
+    def test_gitlab_nested_group_over_https(self):
+        # Arrange
+        remote = "https://gitlab.com/group/sub/project.git"
+
+        # Act
+        repo = freeze.repo_identity(remote)
+
+        # Assert
+        self.assertEqual(repo, "gitlab/group/sub/project")
+
+    def test_local_path_is_refused(self):
+        # Arrange
+        remote = "/tmp/elsewhere.git"
+
+        # Act / Assert
+        with self.assertRaises(freeze.FreezeError):
+            freeze.repo_identity(remote)
+
+
+class HoldingTest(unittest.TestCase):
+    def test_holds_a_push_to_a_frozen_repo(self):
+        # Arrange
+        freezes = [HOLDING_ALL]
+
+        # Act
+        held = freeze.holding(freezes, "push", "github/acme-org/web", ["fix"])
+
+        # Assert
+        self.assertIs(held, HOLDING_ALL)
+
+    def test_lets_a_push_to_another_org_through(self):
+        # Arrange
+        freezes = [HOLDING_ALL]
+
+        # Act
+        held = freeze.holding(freezes, "push", "github/other/web", ["fix"])
+
+        # Assert
+        self.assertIsNone(held)
+
+    def test_a_merge_freeze_alone_holds_no_push(self):
+        # Arrange
+        freezes = [FROZEN_MAIN]
+
+        # Act
+        held = freeze.holding(freezes, "push", "github/acme-org/web", ["fix"])
+
+        # Assert
+        self.assertIsNone(held)
+
+    def test_a_cleared_branch_goes_through(self):
+        # Arrange
+        freezes = [{**HOLDING_ALL, "allow_pushes": ["github/acme-org/web:fix"]}]
+
+        # Act
+        held = freeze.holding(freezes, "push", "github/acme-org/web", ["fix"])
+
+        # Assert
+        self.assertIsNone(held)
+
+    def test_a_push_writing_one_branch_not_cleared_is_held(self):
+        # Arrange
+        freezes = [{**HOLDING_ALL, "allow_pushes": ["github/acme-org/web:fix"]}]
+
+        # Act
+        held = freeze.holding(freezes, "push", "github/acme-org/web", ["fix", "other"])
+
+        # Assert
+        self.assertIs(held, freezes[0])
+
+    def test_a_push_hold_holds_a_merge_into_any_branch(self):
+        # Arrange
+        freezes = [HOLDING_ALL]
+
+        # Act
+        held = freeze.holding_freeze(freezes, PR, "feature/base")
+
+        # Assert
+        self.assertIs(held, HOLDING_ALL)
+
+    def test_clearing_a_branch_for_pushes_doesnt_clear_merges_into_it(self):
+        # Arrange
+        freezes = [{**HOLDING_ALL, "allow_pushes": ["github/acme-org/web:feature/base"]}]
+
+        # Act
+        held = freeze.holding_freeze(freezes, PR, "feature/base")
+
+        # Assert
+        self.assertIs(held, freezes[0])
+
+    def test_rollouts_are_held_whatever_the_repo(self):
+        # Arrange
+        freezes = [HOLDING_ALL]
+
+        # Act
+        held = freeze.holding(freezes, "rollout")
+
+        # Assert
+        self.assertIs(held, HOLDING_ALL)
+
+
+class HoldsRecordTest(unittest.TestCase):
+    def setUp(self):
+        self.path = Path(tempfile.mkdtemp()) / "merge-freeze.json"
+        self.real_file = freeze.FREEZE_FILE
+        freeze.FREEZE_FILE = self.path
+
+    def tearDown(self):
+        freeze.FREEZE_FILE = self.real_file
+
+    def test_set_with_holds_describes_them(self):
+        # Arrange
+        args = ["set", "--repos", "github/acme-org/*", "--branches", "main", "--reason", "incident",
+                "--holds", "rollout,push"]
+
+        # Act
+        with redirect_stdout(io.StringIO()) as out:
+            freeze.main(args)
+
+        # Assert
+        [kept] = freeze.load(self.path)
+        self.assertEqual(kept["holds"], ["push", "rollout"])
+        self.assertIn("also pushes to any branch; also ramp-ups", out.getvalue())
+
+    def test_an_unknown_hold_is_refused(self):
+        # Arrange
+        args = ["set", "--repos", "github/acme-org/*", "--reason", "incident", "--holds", "deploys"]
+
+        # Act
+        result = freeze.main(args)
+
+        # Assert
+        self.assertEqual(result, 1)
+        self.assertFalse(self.path.exists())
+
+    def test_holds_check_names_each_hold_on_the_branch(self):
+        # Arrange
+        freeze.main(["set", "--repos", "github/acme-org/*", "--reason", "incident",
+                     "--holds", "push,ci"])
+
+        # Act
+        with redirect_stdout(io.StringIO()) as out:
+            result = freeze.main(["holds", PR, "fix"])
+
+        # Assert
+        self.assertEqual(result, 1)
+        self.assertEqual([line.split(":")[0] for line in out.getvalue().splitlines()],
+                         ["push", "ci"])
+
+    def test_a_multiline_reason_prints_one_line_per_hold(self):
+        # Arrange
+        freeze.main(["set", "--repos", "github/acme-org/*", "--reason", "incident\nci: later",
+                     "--holds", "push"])
+
+        # Act
+        with redirect_stdout(io.StringIO()) as out:
+            freeze.main(["holds", PR, "fix"])
+
+        # Assert
+        self.assertEqual(len(out.getvalue().splitlines()), 1)
+
+    def test_a_cleared_branch_keeps_only_the_ci_hold(self):
+        # Arrange
+        freeze.main(["set", "--repos", "github/acme-org/*", "--reason", "incident",
+                     "--holds", "push,ci"])
+        freeze.main(["allow-push", PR, "fix"])
+
+        # Act
+        with redirect_stdout(io.StringIO()) as out:
+            result = freeze.main(["holds", PR, "fix"])
+
+        # Assert
+        self.assertEqual(result, 1)
+        self.assertTrue(out.getvalue().startswith("ci:"))
+        self.assertNotIn("push:", out.getvalue())
+
+    def test_set_again_keeps_cleared_branches(self):
+        # Arrange
+        freeze.main(["set", "--repos", "github/acme-org/*", "--reason", "1", "--holds", "push"])
+        freeze.main(["allow-push", "github/acme-org/web", "fix"])
+
+        # Act
+        freeze.main(["set", "--repos", "github/acme-org/*", "--reason", "2", "--holds", "push"])
+
+        # Assert
+        [kept] = freeze.load(self.path)
+        self.assertEqual(kept["allow_pushes"], ["github/acme-org/web:fix"])
+
+    def test_allow_push_takes_a_repo_url(self):
+        # Arrange
+        freeze.main(["set", "--repos", "github/acme-org/*", "--reason", "x", "--holds", "push"])
+
+        # Act
+        freeze.main(["allow-push", "https://github.com/Acme-Org/web", "fix"])
+
+        # Assert
+        [kept] = freeze.load(self.path)
+        self.assertEqual(kept["allow_pushes"], ["github/acme-org/web:fix"])
+
+    def test_allow_push_without_a_push_hold_fails(self):
+        # Arrange
+        freeze.main(["set", "--repos", "github/acme-org/*", "--reason", "merges only"])
+
+        # Act
+        result = freeze.main(["allow-push", "github/acme-org/web", "fix"])
+
+        # Assert
+        self.assertEqual(result, 1)
+
+    def test_a_merge_freeze_alone_holds_nothing_on_the_branch(self):
+        # Arrange
+        freeze.main(["set", "--repos", "github/acme-org/*", "--reason", "merges only"])
+
+        # Act
+        result = freeze.main(["holds", PR, "fix"])
+
+        # Assert
+        self.assertEqual(result, 0)
+
+
+class HoldCallsTest(unittest.TestCase):
+    def test_git_push_after_global_options(self):
+        # Arrange
+        command = "git -C sub -c push.default=current push origin HEAD:refs/heads/fix"
+
+        # Act
+        [push] = guard.hold_calls(command, "/repo")
+
+        # Assert
+        self.assertEqual(push.git, ("git", "-C", "sub", "-c", "push.default=current"))
+        self.assertEqual((push.remote, push.refspecs), ("origin", ("HEAD:refs/heads/fix",)))
+
+    def test_dry_run_and_other_git_commands_push_nothing(self):
+        # Arrange
+        command = "git push --dry-run origin fix && git log --format=push && git status"
+
+        # Act
+        calls = guard.hold_calls(command, "/repo")
+
+        # Assert
+        self.assertEqual(calls, [])
+
+    def test_gh_run_rerun_names_its_repo(self):
+        # Arrange
+        command = "gh run rerun 5 --failed -R acme-org/web"
+
+        # Act
+        [call] = guard.hold_calls(command, "/repo")
+
+        # Assert
+        self.assertEqual((call.kind, call.url), ("ci", "https://github.com/acme-org/web"))
+
+    def test_job_rerun_api(self):
+        # Arrange
+        command = "gh api -X POST repos/acme-org/web/actions/jobs/9/rerun"
+
+        # Act
+        [call] = guard.hold_calls(command, "/repo")
+
+        # Assert
+        self.assertEqual((call.kind, call.url), ("ci", "https://github.com/acme-org/web"))
+
+    def test_reading_a_run_reruns_nothing(self):
+        # Arrange
+        command = "gh api repos/acme-org/web/actions/runs/9 && gh run view 9"
+
+        # Act
+        calls = guard.hold_calls(command, "/repo")
+
+        # Assert
+        self.assertEqual(calls, [])
+
+    def test_update_branch_without_a_repo_looks_it_up(self):
+        # Arrange
+        command = "gh pr update-branch 12"
+
+        # Act
+        [call] = guard.hold_calls(command, "/repo")
+
+        # Assert
+        self.assertEqual(call.kind, "push")
+        self.assertIsNone(call.url)
+        self.assertEqual(call.lookup[:3], ["gh", "repo", "view"])
+
+    def test_syncing_the_local_clone_pushes_nothing(self):
+        # Arrange
+        command = "gh repo sync"
+
+        # Act
+        calls = guard.hold_calls(command, "/repo")
+
+        # Assert
+        self.assertEqual(calls, [])
+
+    def test_push_inside_bash_c_and_eval_is_found(self):
+        # Arrange
+        command = "bash -lc 'cd sub && git push origin fix' && eval \"git push upstream main\""
+
+        # Act
+        pushes = guard.hold_calls(command, "/repo")
+
+        # Assert
+        self.assertEqual([(p.cwd, p.remote) for p in pushes],
+                         [("/repo/sub", "origin"), ("/repo", "upstream")])
+
+    def test_update_branch_reads_the_repo_from_a_pr_url(self):
+        # Arrange
+        command = "gh pr update-branch https://github.com/acme-org/web/pull/12"
+
+        # Act
+        [call] = guard.hold_calls(command, "/elsewhere")
+
+        # Assert
+        self.assertEqual(call.url, "https://github.com/acme-org/web/pull/12")
+
+    def test_graphql_commit_on_a_branch_is_a_push(self):
+        # Arrange
+        command = "gh api graphql -f query='mutation { createCommitOnBranch(input: $i) { id } }'"
+
+        # Act
+        [call] = guard.hold_calls(command, "/repo")
+
+        # Assert
+        self.assertEqual((call.kind, call.url, call.lookup), ("push", None, None))
+
+    def test_a_line_continuation_joins_the_push(self):
+        # Arrange
+        command = "git \\\n  push origin main"
+
+        # Act
+        [push] = guard.hold_calls(command, "/repo")
+
+        # Assert
+        self.assertEqual((push.remote, push.refspecs), ("origin", ("main",)))
+
+    def test_push_after_env_options_is_found(self):
+        # Arrange
+        command = "env -u GIT_DIR -- git push origin main"
+
+        # Act
+        [push] = guard.hold_calls(command, "/repo")
+
+        # Assert
+        self.assertEqual(push.remote, "origin")
+
+    def test_an_exported_repo_reaches_the_later_call(self):
+        # Arrange
+        command = "export GH_REPO=acme-org/web; gh workflow run deploy.yml --json"
+
+        # Act
+        [call] = guard.hold_calls(command, "/repo")
+
+        # Assert
+        self.assertEqual(call.url, "https://github.com/acme-org/web")
+
+    def test_bundled_dry_run_pushes_nothing(self):
+        # Arrange
+        command = "git push -nv origin fix"
+
+        # Act
+        calls = guard.hold_calls(command, "/repo")
+
+        # Assert
+        self.assertEqual(calls, [])
+
+    def test_help_false_still_reruns(self):
+        # Arrange
+        command = "gh workflow run deploy.yml -R acme-org/web --help=false"
+
+        # Act
+        [call] = guard.hold_calls(command, "/repo")
+
+        # Assert
+        self.assertEqual(call.kind, "ci")
+
+    def test_variable_slug_in_an_endpoint_names_nothing(self):
+        # Arrange
+        command = 'gh api -X POST "repos/$slug/actions/runs/5/rerun"'
+
+        # Act
+        [call] = guard.hold_calls(command, "/repo")
+
+        # Assert
+        self.assertEqual((call.kind, call.url, call.lookup), ("ci", None, None))
+
+    def test_partial_placeholder_names_nothing(self):
+        # Arrange
+        command = "gh api -X POST 'repos/acme-org/{repo}/actions/runs/5/rerun'"
+
+        # Act
+        [call] = guard.hold_calls(command, "/repo")
+
+        # Assert
+        self.assertEqual((call.url, call.lookup), (None, None))
+
+    def test_absolute_api_url_names_its_repo(self):
+        # Arrange
+        command = "gh api -X POST https://api.github.com/repos/acme-org/web/merge-upstream"
+
+        # Act
+        [call] = guard.hold_calls(command, "/repo")
+
+        # Assert
+        self.assertEqual((call.kind, call.url), ("push", "https://github.com/acme-org/web"))
+
+    def test_shell_options_before_c_still_run_the_script(self):
+        # Arrange
+        command = "bash -e -o pipefail -c 'git push origin main'"
+
+        # Act
+        [push] = guard.hold_calls(command, "/repo")
+
+        # Assert
+        self.assertEqual(push.remote, "origin")
+
+    def test_command_v_looks_names_up(self):
+        # Arrange
+        command = "command -v git push"
+
+        # Act
+        calls = guard.hold_calls(command, "/repo")
+
+        # Assert
+        self.assertEqual(calls, [])
+
+    def test_no_dry_run_after_dry_run_pushes(self):
+        # Arrange
+        command = "git push --dry-run --no-dry-run origin main"
+
+        # Act
+        [push] = guard.hold_calls(command, "/repo")
+
+        # Assert
+        self.assertEqual(push.remote, "origin")
+
+    def test_a_repo_named_like_a_route_isnt_one(self):
+        # Arrange
+        command = "gh api -X POST repos/acme-org/contents/issues -f title=x"
+
+        # Act
+        calls = guard.hold_calls(command, "/repo")
+
+        # Assert
+        self.assertEqual(calls, [])
+
+    def test_variable_repo_names_nothing(self):
+        # Arrange
+        command = 'gh workflow run deploy.yml -R "$REPO"'
+
+        # Act
+        [call] = guard.hold_calls(command, "/repo")
+
+        # Assert
+        self.assertEqual((call.url, call.lookup), (None, None))
+
+
+class HoldDenialTest(unittest.TestCase):
+    def test_denies_a_bare_push_to_a_frozen_repo(self):
+        # Arrange
+        run = scripted(ON_FIX)
+
+        # Act
+        reason = guard.denial("git push", "/repo", lambda: [HOLDING_ALL], run)
+
+        # Assert
+        self.assertIn("would push to github/acme-org/web", reason)
+
+    def test_lets_a_push_to_another_repo_through(self):
+        # Arrange
+        elsewhere = {"git remote get-url --push --all origin": "https://github.com/me/dotfiles"}
+        run = scripted({**ON_FIX, **elsewhere})
+
+        # Act
+        reason = guard.denial("git push", "/repo", lambda: [HOLDING_ALL], run)
+
+        # Assert
+        self.assertIsNone(reason)
+
+    def test_lets_a_cleared_branch_through(self):
+        # Arrange
+        freezes = [{**HOLDING_ALL, "allow_pushes": ["github/acme-org/web:fix"]}]
+
+        # Act
+        reason = guard.denial("git push origin abc123:refs/heads/fix", "/repo", lambda: freezes,
+                              scripted(ON_FIX))
+
+        # Assert
+        self.assertIsNone(reason)
+
+    def test_pushing_every_branch_isnt_cleared_by_one(self):
+        # Arrange
+        freezes = [{**HOLDING_ALL, "allow_pushes": ["github/acme-org/web:fix"]}]
+
+        # Act
+        reason = guard.denial("git push --all origin", "/repo", lambda: freezes, scripted(ON_FIX))
+
+        # Assert
+        self.assertIn("would push to", reason)
+
+    def test_any_push_url_of_the_remote_can_hold_it(self):
+        # Arrange
+        urls = "https://github.com/other/web.git\nhttps://github.com/acme-org/web.git"
+        run = scripted({**ON_FIX, "git remote get-url --push --all origin": urls})
+
+        # Act
+        reason = guard.denial("git push origin fix", "/repo", lambda: [HOLDING_ALL], run)
+
+        # Assert
+        self.assertIn("would push to github/acme-org/web", reason)
+
+    def test_a_bare_push_goes_to_the_only_remote(self):
+        # Arrange
+        run = scripted({"git symbolic-ref --short -q HEAD": "fix", "git remote": "upstream",
+                        "git remote get-url --push --all upstream": "https://github.com/other/web"})
+
+        # Act
+        reason = guard.denial("git push", "/repo", lambda: [HOLDING_ALL], run)
+
+        # Assert
+        self.assertIsNone(reason)
+
+    def test_configured_push_refspecs_arent_cleared_by_the_branch(self):
+        # Arrange
+        freezes = [{**HOLDING_ALL, "allow_pushes": ["github/acme-org/web:fix"]}]
+        configured = {"git config --get-all remote.origin.push": "refs/heads/fix:refs/heads/main"}
+
+        # Act
+        reason = guard.denial("git push origin", "/repo", lambda: freezes,
+                              scripted({**ON_FIX, **configured}))
+
+        # Assert
+        self.assertIn("would push to", reason)
+
+    def test_following_tags_isnt_cleared_by_the_branch(self):
+        # Arrange
+        freezes = [{**HOLDING_ALL, "allow_pushes": ["github/acme-org/web:fix"]}]
+        follows = {"git config --type=bool --get push.followTags": "true"}
+
+        # Act
+        reason = guard.denial("git push origin fix", "/repo", lambda: freezes,
+                              scripted({**ON_FIX, **follows}))
+
+        # Assert
+        self.assertIn("would push to", reason)
+
+    def test_a_variable_remote_url_is_held(self):
+        # Arrange
+        command = 'git push "https://github.com/$owner/web.git" main'
+
+        # Act
+        reason = guard.denial(command, "/repo", lambda: [HOLDING_ALL], scripted(ON_FIX))
+
+        # Assert
+        self.assertIn("couldn't tell which repo", reason)
+
+    def test_an_upstream_of_another_name_isnt_cleared_by_the_branch(self):
+        # Arrange
+        freezes = [{**HOLDING_ALL, "allow_pushes": ["github/acme-org/web:fix"]}]
+        upstream = {"git config --get branch.fix.merge": "refs/heads/release"}
+        run = scripted({**ON_FIX, **upstream})
+
+        # Act
+        reason = guard.denial("git push", "/repo", lambda: freezes, run)
+
+        # Assert
+        self.assertIn("would push to", reason)
+
+    def test_denies_a_push_whose_remote_cant_be_found(self):
+        # Arrange
+        run = scripted({})
+
+        # Act
+        reason = guard.denial("git push upstream fix", "/repo", lambda: [HOLDING_ALL], run)
+
+        # Assert
+        self.assertIn("couldn't tell which repo", reason)
+
+    def test_a_merge_freeze_alone_looks_up_no_push(self):
+        # Arrange
+        run = scripted(ON_FIX)
+
+        # Act
+        reason = guard.denial("git push", "/repo", lambda: [FROZEN_MAIN], run)
+
+        # Assert
+        self.assertIsNone(reason)
+        self.assertEqual(run.seen, [])
+
+    def test_denies_a_rerun_in_the_directorys_repo(self):
+        # Arrange
+        run = scripted({"gh repo view --json url --jq .url": "https://github.com/acme-org/web"})
+
+        # Act
+        reason = guard.denial("gh run rerun 5", "/repo", lambda: [HOLDING_ALL], run)
+
+        # Assert
+        self.assertIn("would rerun CI in github/acme-org/web", reason)
+
+    def test_lets_a_rerun_elsewhere_through(self):
+        # Arrange
+        command = "gh run rerun 5 -R other/web"
+
+        # Act
+        reason = guard.denial(command, "/repo", lambda: [HOLDING_ALL], scripted({}))
+
+        # Assert
+        self.assertIsNone(reason)
+
+    def test_unparseable_push_is_held(self):
+        # Arrange
+        command = "git push origin 'unterminated"
+
+        # Act
+        reason = guard.denial(command, "/repo", lambda: [HOLDING_ALL], scripted({}))
+
+        # Assert
+        self.assertIn("couldn't tell which repo", reason)
+
+
+class RolloutDenialTest(unittest.TestCase):
+    def test_denies_a_targeting_change(self):
+        # Arrange
+        tool = "mcp__launchdarkly__update-flag-targeting"
+
+        # Act
+        reason = guard.rollout_denial(tool, lambda: [HOLDING_ALL])
+
+        # Assert
+        self.assertIn("changes LaunchDarkly", reason)
+
+    def test_lets_a_read_through(self):
+        # Arrange
+        tool = "mcp__plugin_launchdarkly_LaunchDarkly__get-flag-status-across-envs"
+
+        # Act
+        reason = guard.rollout_denial(tool, lambda: [HOLDING_ALL])
+
+        # Assert
+        self.assertIsNone(reason)
+
+    def test_lets_a_change_through_without_a_rollout_hold(self):
+        # Arrange
+        tool = "mcp__launchdarkly__toggle-flag"
+
+        # Act
+        reason = guard.rollout_denial(tool, lambda: [FROZEN_MAIN])
+
+        # Assert
+        self.assertIsNone(reason)
+
+    def test_an_unreadable_record_holds_a_change(self):
+        # Arrange
+        def unreadable():
+            raise freeze.FreezeError("corrupt")
+
+        # Act
+        reason = guard.rollout_denial("mcp__launchdarkly__start-guarded-rollout", unreadable)
+
+        # Assert
+        self.assertIn("can't be read", reason)
+
+    def test_the_hook_denies_it_from_the_payload(self):
+        # Arrange
+        path = Path(tempfile.mkdtemp()) / "merge-freeze.json"
+        path.write_text(json.dumps({"freezes": [HOLDING_ALL]}), encoding="utf-8")
+        payload = json.dumps({"tool_name": "mcp__launchdarkly__update-rollout", "tool_input": {}})
+
+        # Act
+        with mock.patch.object(freeze, "FREEZE_FILE", path), \
+                mock.patch("sys.stdin", io.StringIO(payload)), \
+                redirect_stdout(io.StringIO()) as out:
+            guard.main()
+
+        # Assert
+        decision = json.loads(out.getvalue())["hookSpecificOutput"]
+        self.assertEqual(decision["permissionDecision"], "deny")
+
+
+class CrashDenialTest(unittest.TestCase):
+    def test_a_push_goes_through_when_nothing_holds_pushes(self):
+        # Arrange
+        command = "git push"
+
+        # Act
+        reason = guard.crash_denial(command, RuntimeError("bug"), lambda: [FROZEN_MAIN])
+
+        # Assert
+        self.assertIsNone(reason)
+
+    def test_a_push_is_held_when_the_record_cant_be_read_again(self):
+        # Arrange
+        def overflowing():
+            raise RecursionError("nested too deep")
+
+        # Act
+        reason = guard.crash_denial("git push", RecursionError("nested"), overflowing)
+
+        # Assert
+        self.assertIn("guard failed", reason)
+
+    def test_a_push_is_held_when_a_freeze_holds_pushes(self):
+        # Arrange
+        command = "git push"
+
+        # Act
+        reason = guard.crash_denial(command, RuntimeError("bug"), lambda: [HOLDING_ALL])
+
+        # Assert
+        self.assertIn("guard failed", reason)
 
 
 if __name__ == "__main__":

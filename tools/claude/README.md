@@ -142,7 +142,7 @@ every other agent for the second, and there is one file behind both.
 | `maintain-dotfiles` | Lands changes to this repo pair — judges public vs private, groups by concern, commits, pushes, resyncs |
 | `own` | Runs a standing role on a project, an area's owner or its lead, from notes that outlive the session |
 | `usage-insights` | Reads the skills' run log, the review pass log and the transcripts for what's worth improving |
-| `merge-freeze` | Holds merges into a branch until it's lifted, across every session and merge path, a hook included |
+| `merge-freeze` | Holds merges into a branch until it's lifted, and pushes, CI reruns and rollouts when asked, across every session, a hook included |
 
 **Every one of them self-educates.** Each ends by asking whether the run warranted a durable edit,
 and routes what it finds by portability — repo- or employer-specific facts to `~/.agents/local/`, a
