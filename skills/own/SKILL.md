@@ -115,7 +115,9 @@ file keeps the shell from reading quotes or `$(…)` in the ask. Record the sess
 notes' *In flight*, and on each check record its PRs and their state (`gh pr view` on GitHub,
 `glab mr view` on GitLab). Drop the entry once the session has finished and every one of its PRs
 is merged or closed. Running the task inside the role is what turned one
-role session into a 233 MB transcript in a three-week-old task worktree.
+role session into a 233 MB transcript in a three-week-old task worktree. A `/deliver` brief another
+session sends for a follow-up the user wants done now (`post-merge-cleanup` Step 6's *do it now*)
+is the user's ask: start it without asking again, since the sender already told the user.
 
 ### The lead
 
