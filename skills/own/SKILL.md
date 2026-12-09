@@ -3,12 +3,12 @@ name: own
 description: >-
   Run a standing role on a project: a long-lived session that owns one area of it (its tracking,
   its rollout, a subsystem) or, as its lead, the project as a whole and the questions about it.
-  Also runs the workshop's chief, the one role above the projects. Keeps the role's working notes
-  outside the session, so it survives a restart onto an empty context; answers for its area, routes
-  what isn't its own to the role that owns it, and hands code changes to a deliver session. Use for
-  "/own <project> <role>", "/own <project>" (the lead), "/own workshop" (the chief), "own this
-  area", "adopt this session as the X owner", "who owns X on this project" (--list), or to restart a
-  role fresh.
+  Also runs the flight deck's Air Boss, the one role above the projects. Keeps the role's working
+  notes outside the session, so it survives a restart onto an empty context; answers for its area,
+  routes what isn't its own to the role that owns it, and hands code changes to a deliver session.
+  Use for "/own <project> <role>", "/own <project>" (the lead), "/own flight-deck" (the Air Boss),
+  "own this area", "adopt this session as the X owner", "who owns X on this project" (--list), or to
+  restart a role fresh.
 ---
 
 # own — a standing role on a project
@@ -20,10 +20,10 @@ any one task is done. A role is three things: its entry in local config (what it
 replaceable part. Everything the role needs to come back as itself lives in the other two, so a
 long-lived role never has to keep a long-lived context.
 
-**The workshop** is the system the projects run in: the shared skills and config, and the sessions
-working in them. It isn't a project, and nothing that reads `project_roles` sees it. Its one role,
-the **chief**, keeps the workshop itself current and takes what no project owns. Everything below
-applies to it as to a project's role, except where it says otherwise.
+**The flight deck** is the system the projects run in: the shared skills and config, and the
+sessions launching from it. It isn't a project, and nothing that reads `project_roles` sees it. Its
+one role, the **Air Boss**, keeps the deck itself ready and takes what no project owns. Everything
+below applies to it as to a project's role, except where it says otherwise.
 
 The skill's own folder is the base dir for the relative paths below. Outside Claude Code, sessions
 can't message or start each other: routing becomes telling the user which role to ask, and a fresh
@@ -33,9 +33,9 @@ restart becomes the user starting a new session with `/own <project> <role>`.
 
 - `<project>`: the project's short name, its value in local config `session_name_prefixes`
   (e.g. `billing`). That resolves the project's key (`<tracker>:<project id>`) for the keys below.
-  `workshop` is the workshop instead, so no project takes it as a short name.
+  `flight-deck` is the flight deck instead, so no project takes it as a short name.
 - `<role>`: the role's key under that project in `project_roles`. Omitted → `lead`, or the
-  workshop's `chief`.
+  flight deck's `air_boss`.
 - `--list [<what>]`: show the project's roles, which have a running session, and when each one's
   notes were last written; with `<what>`, the role that owns it. Read-only: this session takes no
   role, so any session can ask "who owns X".
@@ -50,13 +50,13 @@ Local config (`~/.agents/local/config.json`; schema in `~/.agents/local/config.e
 - `project_roles`: the project's roles and what each owns. It's the roster any session reads to
   find who owns something; the schema's `//project_roles` says what an entry holds.
 - `project_context`: the project's page, its brain. `project_areas`: the code the project owns.
-- `workshop`: the chief's entry, shaped like a role's and kept apart from `project_roles`, so a
-  skill working over projects never takes the chief for an area owner.
+- `flight_deck`: the Air Boss's entry, shaped like a role's and kept apart from `project_roles`,
+  so a skill working over projects never takes the Air Boss for an area owner.
 - **Role folder**: `~/.agents/local/state/roles/<project key>/<role>/`, the key with `:` as `-`
-  (a short name can be renamed; the tracker id can't); the chief's is `roles/workshop/chief/`.
-  It holds `notes.md`, an `inbox/` folder and the role's scripts. Never a session's job folder:
-  `claude rm` deletes that, and a handover once pointed at notes in a job folder that no longer
-  existed.
+  (a short name can be renamed; the tracker id can't); the Air Boss's is
+  `roles/flight-deck/air-boss/`. It holds `notes.md`, an `inbox/` folder and the role's scripts.
+  Never a session's job folder: `claude rm` deletes that, and a handover once pointed at notes in a
+  job folder that no longer existed.
 
 ## Step 0 — Resolve the role
 
@@ -82,10 +82,10 @@ that name rather than renaming a session others already message.
    what's open, what it was handed, the latest results, when each duty is next due. No notes yet →
    start them in Step 4's shape, with each of the entry's `duties` due now.
 2. **The project page**, as `../understand-task/refs/project-brain.md` *Reading it* says. The
-   workshop has no page: the chief reads the workshop repo's README instead.
-3. **The roster**: every role in `project_roles` for the project (for the chief, every project's),
-   and which have a running session (`ListAgents`, by `name`), so routing in Step 3 goes to a
-   session that's there.
+   flight deck has no page: the Air Boss reads its repo's README instead.
+3. **The roster**: every role in `project_roles` for the project (for the Air Boss, every
+   project's), and which have a running session (`ListAgents`, by `name`), so routing in Step 3
+   goes to a session that's there.
 4. **Its procedure skills** (`skills`) load when a duty or question needs one, not up front.
 
 Then catch up: run each duty whose due time passed while no session ran the role, have each event
@@ -120,7 +120,7 @@ skill's own gates, and the user's go.
 - **Nobody's**: the lead's. The lead answers, or says it's unowned and offers the user a role for
   it once the same kind of question has come up twice.
 - **No project's, or every session's** (an ask that names no project, a merge freeze, a change to
-  the skills): the chief's. A lead sends it there.
+  the skills): the Air Boss's. A lead sends it there.
 
 **Code work goes to a `deliver` session**, except a one-line fix in the role's own area. Start one
 when the user asked for the change or approved the role's proposal of it: write the ask to a file
@@ -134,10 +134,10 @@ role session into a 233 MB transcript in a three-week-old task worktree. A `/del
 session sends for a follow-up the user wants done now (`post-merge-cleanup` Step 6's *do it now*)
 is the user's ask: start it without asking again, since the sender already told the user.
 
-The workshop's own repos are the exception: they change in place, landed by `maintain-dotfiles`,
-not through a PR. The chief makes a small fix itself. A larger build goes to a background session
-started in that checkout with the ask, told to leave committing to the chief, and sits under *In
-flight* until the chief has landed it.
+The flight deck's own repos are the exception: they change in place, landed by
+`maintain-dotfiles`, not through a PR. The Air Boss makes a small fix itself. A larger build goes to
+a background session started in that checkout with the ask, told to leave committing to the Air
+Boss, and sits under *In flight* until the Air Boss has landed it.
 
 ### The lead
 
@@ -148,12 +148,13 @@ tickets, and running sessions. It doesn't take on area work: that goes to the ar
 writes to the page as `deliver`'s `## Project page` says, and only what the project as a whole
 should know.
 
-### The chief
+### The Air Boss
 
-The chief owns the workshop: its upkeep, through the skills its entry names (`maintain-dotfiles`
-first), and what spans the projects. It doesn't take a project's questions, which are its lead's,
-or a task's work, which is a `deliver` session's. What the skills leave to the user stays theirs:
-setting or lifting a freeze, a skill change consequential enough to need their OK.
+The Air Boss owns the flight deck: its upkeep, through the skills its entry names
+(`maintain-dotfiles` first), and what spans the projects. It doesn't take a project's questions,
+which are its lead's, or a task's work, which is a `deliver` session's. What the skills leave to the
+user stays theirs: setting or lifting a freeze, a skill change consequential enough to need their
+OK.
 
 ## Step 4 — Keep the notes
 
