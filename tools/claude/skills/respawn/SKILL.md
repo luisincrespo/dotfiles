@@ -89,19 +89,24 @@ holds the files it restarts the session from. List:
 
 ## Step 2 — Start the restart and end the turn
 
-Run `bash <skill folder>/respawn.sh` with `run_in_background: true`. It waits 10 seconds,
-restarts the session, waits for the new process to come up, and only then exits.
+**From Claude Code 2.1.340 on, take the waiting route below every time.** That version refuses a
+restart sent from the session's own process, from a trusted launch folder too (Dec 8). The refusal
+comes from the installed binary the helper calls, so read the version with `claude --version`, not
+from the session. Only on an earlier version, from a trusted launch folder, run
+`bash <skill folder>/respawn.sh` with `run_in_background: true`. It waits 10 seconds, restarts the
+session, waits for the new process to come up, and only then exits.
 
 End the turn at once with one line, e.g. `Respawning in ~10s; I'll pick up from the handoff note.`
 Any tool call still running when the restart lands is cut off.
 
-**In an untrusted launch folder**, run `bash <skill folder>/respawn.sh --wait` the same way
-instead. It restarts nothing: it marks the session as waiting and exits once someone else's restart
-has brought up the new process, so its notice still wakes you. End the turn with `needs input: run
-claude-catchup in a terminal to restart this session`. That's `python3 -I <skill folder>/catchup.py`
-(the dotfiles repo's `zsh/README.md` aliases it): it restarts every waiting session from its launch
-folder in the user's terminal, the only place the restart is accepted. A trusted folder elsewhere
-doesn't do: run from `~/code`, it failed (Nov 12).
+**On 2.1.340 or later, or in an untrusted launch folder**, run
+`bash <skill folder>/respawn.sh --wait` the same way instead. It restarts nothing: it marks the
+session as waiting and exits once someone else's restart has brought up the new process, so its
+notice still wakes you. End the turn with `needs input: run claude-catchup in a terminal to restart
+this session`. That's `python3 -I <skill folder>/catchup.py` (the dotfiles repo's `zsh/README.md`
+aliases it): it restarts every waiting session from its launch folder in the user's terminal, the
+only place the restart is accepted. A trusted folder elsewhere doesn't do: run from `~/code`, it
+failed (Nov 12).
 
 ## Step 3 — Pick up in the new process
 
@@ -169,8 +174,9 @@ once it has reported.
    job's `state.json`: `cliVersion` there isn't rewritten by a respawn (still 2.1.323 after a
    confirmed restart onto 2.1.325, Nov 13). `lsof -p <pid> -a -d txt -Fn`, with the row's `pid`,
    names the binary (`…/claude/versions/<version>`).
-2. **Sort out the ones in an untrusted workspace**, read as in Step 0. They take Step 2's waiting
-   route, so the user runs `claude-catchup` once they're ready.
+2. **Sort out the ones that will wait**: all of them when `claude --version` is 2.1.340 or later,
+   else those in an untrusted workspace, read as in Step 0. They take Step 2's waiting route, so
+   the user runs `claude-catchup` once they're ready.
 3. **Show the plan and wait for a go-ahead**: each session to be asked, and whether `claude-catchup`
    will be needed. A restart cuts off whatever each session is doing, so don't send unasked.
 4. **Ask each one**: `SendMessage` to its name from `ListAgents`, with "Run the respawn skill to
