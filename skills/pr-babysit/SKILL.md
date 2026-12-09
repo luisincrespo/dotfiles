@@ -224,6 +224,8 @@ Run the queued items before any other phase, since their usual phases' skip gate
 ### 0.7 Merge freeze
 `~/.claude/skills/merge-freeze/freeze.py check <web_url> <target_branch>`: any non-zero exit means a freeze holds the PR (`held_by_freeze`, with its output). While it does, turn the PR's auto-merge off if it's on (GitHub `autoMergeRequest` set → `gh pr merge <web_url> --disable-auto`; GitLab `merge_when_pipeline_succeeds` → `glab api --hostname <web_url's host> -X POST "projects/<repo_id>/merge_requests/<number>/cancel_merge_when_pipeline_succeeds"`), and once that succeeds record it with `~/.claude/skills/merge-freeze/freeze.py auto-merge-off <web_url>`. Auto-merge fires on the platform's schedule, not this loop's, so it can't wait for Phase 4. The rest of the cycle runs as usual: fixing CI and replying to reviewers merge nothing.
 
+Then `~/.claude/skills/merge-freeze/freeze.py holds <web_url> <source_branch>`, for what else a freeze holds: a line starting `push:` means this cycle pushes nothing (0.5's syncs, CI auto-fixes, review fixes, conflict resolution). `ci:` means it writes nothing to the PR either, since a retry, a title or description edit, a label change and a comment can each start CI (workflows on `edited`, `labeled` or `issue_comment`): no flaky retries, no Phase 2.5 edits, no Phase 4 label toggle or re-review ask, no replies. Don't start that work: it waits for the lift. Say in the report the PR is held by the freeze, with its line; exit 2 holds both.
+
 ## Phase 0.5: Upstream-conflict / out-of-date early exit
 
 Conflicts or a stale base must be fixed first. After resolving, skip Phases 1-2 this cycle and go to Phase 3.
