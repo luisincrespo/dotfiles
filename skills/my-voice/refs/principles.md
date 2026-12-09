@@ -178,10 +178,11 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   change". And watch for names that collide with their context, like "the main list" in a message
   that also discusses `main`; a proposed component whose name blurs with a generic word (the *item
   skill* among skills) is bolded each time it appears. When a message points at something (a PR, a
-  stack, a comment, a doc), link it inline; link a stack through its first PR. A pointer backs the
-  argument, it isn't the argument: pushing back on a decline, say what breaks and why in plain words
-  first, and only then name the commit or thread it came from ("a commit dropped these following
-  your first comment" and "the 400 above" left the reader to rebuild the bug). A monitor or
+  stack, a comment, a doc), link it inline; link a stack through its first PR. A reply to whoever
+  reported a bug says what changed for them and leaves the PR out: they won't read it. A pointer
+  backs the argument, it isn't the argument: pushing back on a decline, say what breaks and why in
+  plain words first, and only then name the commit or thread it came from ("a commit dropped these
+  following your first comment" and "the 400 above" left the reader to rebuild the bug). A monitor or
   dashboard the reader may not know also gets a few words on what it watches and where it alerts
   ("this Datadog monitor on the credits we waive, which posts to #alerts past N an hour"), not a
   bare name. An example from your own work (a test run, a sample you tried) is said as one, with
