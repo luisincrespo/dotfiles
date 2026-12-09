@@ -82,6 +82,9 @@ of unresolved resolvable discussions, and the count of non-system notes by anyon
 the latest `updated_at` among them, since an edited note changes no count. A re-request shows as the
 user's reviewer state going back to `unreviewed`.
 
+A push takes the user's approval back, so an approval ends the watch, when the project's
+`reset_approvals_on_push` is true (`glab api "projects/<pid>/approvals"`).
+
 ## Finding MRs that ask for the user's review (`--next`)
 
 - Reviewer, across every project the user can see on that host:
