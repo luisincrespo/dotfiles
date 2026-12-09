@@ -36,8 +36,10 @@ copy already there.
 
 **Since Nov 25, Claude in Chrome refuses claude.ai's Settings, Customize and Plugins pages under any
 permission setting, so the upload is the user's.** Open the copy's page for them (`open <url>`; a
-first upload's is the upload page below), reveal the ZIP with `open -R <zip>` from the build
-folder, give them the clicks the steps below describe, and wait for them to say the scan passed.
+first upload's is the upload page below), copy the ZIP to the surface's `handoff_folder` when
+local config sets one (readable only by the user), reveal it there with `open -R <zip>`, else in
+the build folder, give them the clicks the steps below describe, and wait for them to say the scan
+passed. A copy in the handoff folder is theirs to delete after the upload.
 The steps stay as the clicks to give, and as the route should the browser tools reach those pages
 again.
 
