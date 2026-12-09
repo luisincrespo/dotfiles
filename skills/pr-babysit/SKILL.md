@@ -146,7 +146,10 @@ thread, so a review count wakes the loop on nothing, while a real finding, from 
 always opens one. Don't drop a bot from the signature to quiet it; that hides its findings too.
 The edit time is the one widening that pays its churn: a bot that adds findings by editing its
 comment in place changes no count, and a review bot's advisory sat unweighed for three days that way
-(Dec 5–8). A bot rewriting its summary after a push costs a wake.
+(Dec 5–8). A bot rewriting its summary after a push costs a wake. A comment that only reports
+status (a preview deploy, test results, a tracker linkback) can be left out, by its marker, not its
+author: one bot account can post an advisory's findings too. A gate's verdict or reasoning isn't
+status: an approval bot edited its risk from medium to high in place on Dec 8.
 Leave out `mergeStateStatus` (the conflict flag is the part of it that matters) and any per-check
 running *count*: both flap on their own (GitHub recomputes merge state unprompted, and a draft is
 permanently `BLOCKED`), each flip burning a wakeup on nothing. Resist widening any of these "so
