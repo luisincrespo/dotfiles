@@ -50,9 +50,12 @@ again.
    + Add, Upload skill) and attach the copy to the page's hidden file input with the file-upload
    tool. Never click the drop zone: it opens the system file picker, which the browser tools
    can't reach. Check the preview's name and description, then Upload.
-3. **A refresh:** open the copy's own page from the skills list (Yours), and use its ⋯ › Replace,
-   which keeps the same skill, instead of removing it and uploading again; the ⋯ on the list row
-   has no Replace. It opens a page like the upload one, with the same hidden file input, and the
+3. **A refresh:** open the copy's Replace page directly,
+   `https://claude.ai/customize/skills/yours/id/<skill_id>/replace`, with the `skill_id` its entry
+   in `~/.agents/local/state/chat-uploads.json` records (the `skill_…` id in the copy's page URL;
+   record it there after a first upload). Without one, it's the ⋯ on the copy's own page, opened
+   from the skills list (Yours), not the ⋯ on the list row, which has no Replace and is the one
+   people find first. Replace keeps the same skill, instead of removing it and uploading again. It opens a page like the upload one, with the same hidden file input, and the
    previous version stays in use until the new one's scan passes. A "Caution" from an earlier scan
    ("may send your files or messages to an outside service", for a skill that drafts messages)
    doesn't block use. Replace refuses a ZIP under another name ("Skill name mismatch"), so a
