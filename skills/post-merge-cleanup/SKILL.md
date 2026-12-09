@@ -175,6 +175,14 @@ This is the pipeline's loop-closer beyond a plain merge + cleanup. Only run when
      finding still holds before picking it up. With none configured, or its connector
      unavailable this session, fall back to a local markdown note with those fields as a short
      header, and say which you used.
+   - **Do it now** (the user wants it acted on right away, as its own task): don't file it, and
+     don't run it in this session. Send the lead role of the task's project (local config
+     `project_roles` → `lead`) one self-contained `/deliver` brief per item: what to change and
+     why, where it came from (a link to the PR or thread), what step 2's check against the target
+     branch found, and any caveat in force (a merge freeze, copy to check with the user). The lead
+     starts and owns those sessions (`own`'s code-work rule). With no lead for the project, start
+     each `deliver` session yourself the way that rule says. Either way, tell the user what went
+     where.
 4. Announce what was filed with links. No follow-up waits in the ledger: one the user neither filed nor dropped, an offered PR they didn't take included, goes to the personal backlog as in step 3, and one they dropped is gone. Say so when proposing the list, so "not now" has a home. Then clear every item from the ledger, deferred items and friction alike.
 
 ## Step 7: Announce + housekeeping
