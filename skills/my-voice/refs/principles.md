@@ -260,8 +260,10 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   unread. When they question a design choice, or suggest a fix you'd rather leave to a later ticket,
   give your view in a clause of why and say you're open to changing it, rather than walking them
   through the mechanism. That holds even when you'd rather keep your way: say you lean towards it,
-  and that you'd change it if they feel strongly. Close the door only when the alternative would
-  make the system behave wrongly. When they're about to change it themselves and you agree, the
+  and that you'd change it if they feel strongly, and stop there. Don't spell out the alternative
+  you'd fall back to ("In that case, I'd rather …"): it's a concession offered before they've asked
+  for one, and it waits until they say they feel strongly. Close the door only when the alternative
+  would make the system behave wrongly. When they're about to change it themselves and you agree, the
   reply is the go-ahead alone, in one line ("Yeah I think we should downgrade it to `edit`"), with
   no account of how it got that way.
 - **A reply after an in-person talk carries what was said there.** When the reader raised a doubt
