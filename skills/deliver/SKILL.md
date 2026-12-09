@@ -296,14 +296,16 @@ so a pending label doesn't hold up a release. `post-merge-cleanup` sets `needs_s
 on the unit; this step clears it. Config comes from the repo's `staging_verification` entry in local
 config.
 
-- **Watch for the deploy from the merge on.** Once `post-merge-cleanup` flags a unit, arm a Monitor
-  that runs the repo's `deploy_state_cmd` against the unit's merge sha every few minutes and emits a
-  line when every track the unit touched (server, client, agent image: read each, not the composite)
-  has reached staging. A Monitor expires after 30 minutes, so pair it with a fallback wakeup and
-  re-arm it while the unit is pending, as `pr-babysit` does for its signals. Record it on the unit
-  as `staging_watch: {sha, tracks, armed_at}`, so `respawn`, `eod` and a resume re-arm it. Still not
-  on staging a few hours after the merge: stop watching, say what deploy-state shows, and end the
-  turn on `needs input:`.
+- **Watch for the deploy from the merge on.** Once `post-merge-cleanup` flags a unit, start a
+  background command (Bash `run_in_background`) that runs the repo's `deploy_state_cmd` against the
+  unit's merge sha every few minutes and exits with one line once every track the unit touched
+  (server, client, agent image: read each, not the composite) has reached staging, or a few hours
+  after the merge with what deploy-state last showed. Its exit wakes the session, so unlike a
+  Monitor (30 minutes at most) it needs no re-arming. Run it from a copy of the command outside the
+  task's worktree, with the main checkout as its directory: the command's path is relative, and
+  cleanup removes the worktree while the watch still runs. Record it on the unit as
+  `staging_watch: {sha, tracks, armed_at}`, so `eod` and a resume re-arm it (a `respawn` carries a
+  background command over). When it gives up, say what deploy-state shows and end the turn on `needs input:`.
 - **Run the rest of this step the moment the watch fires**, for every unit with
   `needs_staging_verification: true` that hasn't passed yet. A unit that failed stays pending, label
   on, until its fix is verified or the user clears it. It's also entered by hand, with
