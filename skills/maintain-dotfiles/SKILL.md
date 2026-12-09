@@ -284,9 +284,9 @@ strengthening, not cutting. A rule that never bites isn't a trim's to cut: the w
 it.
 
 **Check nothing was lost.** Where `second_opinion_review` covers the repo (its own entry, else `*`;
-see `self-review`'s `passes/second-opinion.md`), hand it the old and new text and ask for any
-instruction the old version gives that the new one doesn't. That's a precise question, and a second
-model is better at it than the author of the cut.
+see `self-review`'s `passes/second-opinion.md`, which says which reviewers run), hand it the old
+and new text and ask for any instruction the old version gives that the new one doesn't. That's a
+precise question, and a second model is better at it than the author of the cut.
 
 Then apply it yourself; where the check flags a cut, keep the text rather than ask. One skill per
 commit, subject starting `Trim`, with the before and after word counts in the body — so the next

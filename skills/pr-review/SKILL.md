@@ -260,8 +260,8 @@ Follow `second-opinion.md`, after your own pass and before drafting. Here the pa
 - the PR's title and description, so it can judge the change against what it claims to do.
 
 What comes back are candidates, not comments, checked like your own and deduped against the
-existing threads too. In the Step 4 rounds, name the model that ran, and mark the findings only it
-raised so the user can weigh them; the posted comment never says so. It reviews; it never posts or
+existing threads too. In the Step 4 rounds, name the models that ran, and mark the findings only
+they raised, with which, so the user can weigh them; the posted comment never says so. It reviews; it never posts or
 replies.
 
 On a re-review (Step 6), re-run it only for a push that substantially changes the code, up to the
