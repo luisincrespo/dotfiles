@@ -66,6 +66,7 @@ allowed-tools:
   - Bash(npx prettier --write:*)
   - Bash(pnpm install)
   - Bash(jq:*)
+  - Bash(~/.claude/skills/merge-freeze/freeze.py:*)
   - Bash(curl:*)
   - Bash(mkdir -p:*)
   - Bash(cat:*)
@@ -179,7 +180,7 @@ wrong task's state and blurs which ledger owns it. Give that work its own loop o
 
 ### 0.1 Resolve via CLI; map to unified fields
 - **GitLab**: `glab mr view [<arg>] --output json`
-- **GitHub**: `gh pr view [<arg>] --json number,headRefName,baseRefName,url,title,state,mergedAt,mergedBy,closedAt,headRefOid,isDraft,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,reviewThreads,author`. Derive `repo_id` (`<owner>/<repo>`) from the remote.
+- **GitHub**: `gh pr view [<arg>] --json number,headRefName,baseRefName,url,title,state,mergedAt,mergedBy,closedAt,headRefOid,isDraft,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,reviewThreads,author,autoMergeRequest`. Derive `repo_id` (`<owner>/<repo>`) from the remote.
 
 | Unified | GitLab | GitHub |
 |---|---|---|
@@ -219,6 +220,9 @@ Derive `is_behind`: GitHub `mergeStateStatus == "BEHIND"`; GitLab `git fetch ori
 
 ### 0.6 Queued work (when `checked_out` and `state.needs_checkout` isn't empty)
 Run the queued items before any other phase, since their usual phases' skip gates (a synced head, a pipeline already seen) would pass them over: `fix <job>` (only if it still fails on this head), `address <thread url>` (only if the thread is still open), `resolve conflicts with …` (Phase 0.5a), `capture screenshots` (2.5.2 and 2.6b). Leave `merge (ready)` to Phase 4's normal path, which runs only after this cycle's fresh CI read and comment sweep: a "hold off merging" comment posted since it was queued has to be seen first. Remove each item from `needs_checkout`, and write the state file, as it's done or found obsolete.
+
+### 0.7 Merge freeze
+`~/.claude/skills/merge-freeze/freeze.py check <web_url> <target_branch>`: any non-zero exit means a freeze holds the PR (`held_by_freeze`, with its output). While it does, turn the PR's auto-merge off if it's on (GitHub `autoMergeRequest` set → `gh pr merge <web_url> --disable-auto`; GitLab `merge_when_pipeline_succeeds` → `glab api --hostname <web_url's host> -X POST "projects/<repo_id>/merge_requests/<number>/cancel_merge_when_pipeline_succeeds"`), and once that succeeds record it with `~/.claude/skills/merge-freeze/freeze.py auto-merge-off <web_url>`. Auto-merge fires on the platform's schedule, not this loop's, so it can't wait for Phase 4. The rest of the cycle runs as usual: fixing CI and replying to reviewers merge nothing.
 
 ## Phase 0.5: Upstream-conflict / out-of-date early exit
 
@@ -373,7 +377,7 @@ Runs every cycle. Read `refs/storybook-screenshots.md` (Step 7) for the sizing a
 `pr-merge` owns the full merge gate and the merge itself, so this stage only decides whether it's worth *asking*:
 
 - **First, ask a label-triggered reviewer to review a head it skipped.** When the repo's `auto_approval` entry has a `re_review` and that reviewer hasn't reviewed the current head 15 minutes after this loop first saw it (record `head_seen_at` with the head in the state file), ask it once for that head: its `opt_in` when the label isn't on the PR (it only requests a review, so it needs no ask), else `re_review`. Record it as `re_reviewed_head`, and say so in the report. Some bots never review a push on their own, and re-adding a label that's still on does nothing, so without this the PR waits on a verdict that won't come (`pr-merge` condition 10, or the only approval it has). This runs even when a skip below applies.
-- Skip (keep looping) if any of: `is_draft == true`, `state != opened`, batch non-empty this cycle (Phase 3 already gated), `state.last_pipeline_id` status is not `success`, a question to the user about this PR (reviewers, scope) is still unanswered, or **no approval has landed yet** — GitHub `reviewDecision` ∈ {`REVIEW_REQUIRED`, `CHANGES_REQUESTED`} (already in the 0.1 payload, so free), GitLab an empty `approved_by`. Approval is `pr-merge`'s first gate, so without one the handoff can only load the skill, re-run local pre-merge verification and come back "not ready", every cycle the review sits unclaimed. **Fail open**: no cheap approval signal ⇒ hand off anyway.
+- Skip (keep looping) if any of: `held_by_freeze` (0.7; the report says the PR is held by the freeze, with its reason), `is_draft == true`, `state != opened`, batch non-empty this cycle (Phase 3 already gated), `state.last_pipeline_id` status is not `success`, a question to the user about this PR (reviewers, scope) is still unanswered, or **no approval has landed yet** — GitHub `reviewDecision` ∈ {`REVIEW_REQUIRED`, `CHANGES_REQUESTED`} (already in the 0.1 payload, so free), GitLab an empty `approved_by`. Approval is `pr-merge`'s first gate, so without one the handoff can only load the skill, re-run local pre-merge verification and come back "not ready", every cycle the review sits unclaimed. **Fail open**: no cheap approval signal ⇒ hand off anyway.
 - **Not `checked_out`?** `pr-merge` verifies against the merged state in the files, so it can't run: queue `merge (ready)` in `needs_checkout` and keep looping.
 - Otherwise invoke `Skill(pr-merge)` with `<mr-ref>` (this MR/PR), `--task-slug <slug>` if set and `--lock-token <token>` (the checkout lock you hold), and remove any `merge (ready)` item from `needs_checkout`. It re-verifies every condition and either merges (→ `post-merge-cleanup`) or returns "not ready — keep watching." A "needs the user's call" return (its automated reviewers disagree) goes in this cycle's batch as a question about this PR, asked once; while it's unanswered, the skip above holds. Either way this cycle ends; `/loop` re-checks next cycle (Phase 0.3 catches a successful merge and stops the loop).
 
@@ -385,7 +389,7 @@ What recurs at this stage: a CI failure class that was safely auto-fixable — o
 ## Hard constraints
 
 - Never push to `PROTECTED_BRANCHES`. **Never rebase or force-push by default** — the sole exception is a `REBASE_SYNC_REPOS` repo via the 0.5b / `conflict-resolution.md` rebase path: `--force-with-lease` only, discard-and-batch on a rejected lease.
-- Never approve, close, or comment on human threads. Allowed actions: commit, push (force only as above), reply to AI-reviewer threads, resolve threads. Merging and cleanup are delegated to `pr-merge`/`post-merge-cleanup`.
+- Never approve, close, or comment on human threads. Allowed actions: commit, push (force only as above), reply to AI-reviewer threads, resolve threads, turn auto-merge off under a merge freeze (0.7). Merging and cleanup are delegated to `pr-merge`/`post-merge-cleanup`.
 - Never mark a thread resolved unless the commit actually pushed.
 - Never switch branches (`git checkout <branch>`, `git switch`): only the `deliver` session moves the task worktree's checkout. Change files only when `checked_out`, holding the checkout lock.
 - Never bypass pre-commit hooks except the sanctioned large cross-toolchain sync case (0.5b / `conflict-resolution.md`) where the hook fails only on CI-green files from the target.
