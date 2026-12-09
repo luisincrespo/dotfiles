@@ -123,6 +123,15 @@
       }
     }
   },
+  "//workshop": "The workshop's one standing role, its chief, which the own skill runs with '/own workshop'. The workshop is the system the projects run in (these skills and config, and the sessions working in them), not a project, so it sits apart from project_roles and no skill working over projects finds it. Shaped like a project_roles entry, under the key 'chief', without paths.",
+  "workshop": {
+    "chief": {
+      "name": "workshop-chief",
+      "owns": ["the workshop's upkeep: landing skill and config changes, trims, stale session copies", "what every session must hear, such as a merge freeze", "asks that name no project"],
+      "skills": ["maintain-dotfiles", "merge-freeze", "usage-insights"],
+      "duties": ["the maintain-dotfiles watch", "while a merge freeze is in force, its announcement thread, for the lift"]
+    }
+  },
   "//risk_reviewers": "Per-repo, keyed by 'github/<owner>/<repo>'. The automated reviewers that each rate a PR's risk or approve it, so pr-merge can tell when they disagree (its condition 10) and ask the user instead of merging. Each entry: name, and verdict (where its rating and its approval are read for the head commit: an approving review by its login, a label it sets, a check's summary). With fewer than two for a repo the condition doesn't apply.",
   "risk_reviewers": {
     "github/acme/web": [
