@@ -294,7 +294,10 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   a partner reads it for us"). And give the reason itself, what the thing lets us catch or do ("it's
   how we'd notice a spike in what we give away"), not who asked for it ("which Alex asked for"), who
   sent you to the channel (tag them in a thread reply instead) or the gate it's due for ("needs to
-  be in place before the pilot goes past internal users").
+  be in place before the pilot goes past internal users"). A breakage that likely falls inside work
+  the team is already on (a rotation, an incident) is raised as a check that it's covered ("I expect
+  this is already part of …, but just wanted to raise it to make sure it's covered") and ends on
+  the evidence, not on asking where to get a fix, which reads as if nobody's on it.
 - **An ask that gets in the way of someone's goal names your fallback**, as what you'll do if
   they say no ("If that's a hard no, I'll look into … instead"), not as a second option to choose
   between: the ask stays the ask, so it closes without "Would either work for you?".
