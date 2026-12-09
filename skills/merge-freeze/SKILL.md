@@ -31,7 +31,12 @@ A freeze can hold more than merges, when the user asks (`--holds`): `push`, any 
 a merge into any of their branches included (pr-babysit stops pushing, and the hook refuses `git
 push` and the forge's push API); `ci`, rerunning or dispatching their CI; and `rollout`, ramp-ups,
 experiments, migrations and LaunchDarkly changes, which no repo scopes (the hook refuses
-LaunchDarkly's write tools; a migration is on each session).
+LaunchDarkly's write tools; a migration is on each session). The CI hold covers every branch, or
+only those `--hold-branches` names: `main,prod` holds CI there and lets a PR's own CI through. Under
+a scoped hold the hook lets through a rerun of a `pull_request` run outside the scope, and a
+dispatch with no inputs whose ref is spelled `refs/heads/<branch>`; anything it can't place is
+held, since a `pull_request_target` run, a short ref (a tag's, maybe) or an input can run what the
+scope covers.
 
 `freeze.py` below is `~/.claude/skills/merge-freeze/freeze.py`, which does every read and write of
 the record; its docstring has the usage.
@@ -50,12 +55,12 @@ about it. None means `status`.
 1. **Read the scope from what the user says**, and ask only what it leaves open: which repos
    (`github/<org>/*` for the org's), which branches (the ones they name, as named; none for every
    branch), the reason, the link to the announcement, when it began (the announcement's time,
-   else now), what else it holds (pushes, CI reruns, rollouts) and what it lets through as
-   announced ("incident work"). That last is a note: nothing enforces it, so a PR it covers is
-   cleared one by one with `allow`, and a branch with `allow-push`. Widening a freeze already in
-   force is a `set` over the same repos, which keeps what it cleared.
+   else now), what else it holds (pushes, CI reruns, rollouts; CI on which branches), and what it
+   lets through as announced ("incident work"). That last is a note: nothing enforces it, so a PR
+   it covers is cleared one by one with `allow`, and a branch with `allow-push`. Widening a freeze
+   already in force is a `set` over the same repos, which keeps what it cleared.
 2. `freeze.py set --repos <glob> [--branches <b>,...] --reason <text> [--link <url>]
-   [--since <iso time>] [--except <text>] [--holds push,ci,rollout]`.
+   [--since <iso time>] [--except <text>] [--holds push,ci,rollout] [--hold-branches <b>,...]`.
 3. **Turn off auto-merge on the user's open PRs it covers**, since auto-merge fires on the
    platform's schedule, before any session's next cycle. GitHub: `gh search prs --author @me
    --state open --owner <org>` (or `--repo <owner>/<repo>`) `--limit 1000 --json url`, with

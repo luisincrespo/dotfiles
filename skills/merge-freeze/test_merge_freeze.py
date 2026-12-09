@@ -3,6 +3,7 @@
 
 import io
 import json
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -16,6 +17,10 @@ FROZEN_MAIN = {"repos": "github/acme-org/*", "branches": ["main"], "reason": "se
               "since": "2026-12-09T10:58:14-08:00"}
 PR = "https://github.com/acme-org/web/pull/12"
 HOLDING_ALL = {**FROZEN_MAIN, "holds": ["push", "ci", "rollout"]}
+HOLDING_MAIN_PROD = {**HOLDING_ALL, "hold_branches": ["main", "prod"]}
+RUN_5 = ("gh run view 5 -R acme-org/web --json event,headBranch --jq "
+         + guard.PR_EVENT.format("headBranch"))
+"""The lookup of run 5's branch, which prints it only for a PR's own CI."""
 ON_FIX = {"git symbolic-ref --short -q HEAD": "fix", "git config --get branch.fix.remote": "origin",
           "git remote get-url --push --all origin": "git@github.com:acme-org/web.git"}
 """Git's answers in a checkout of acme-org/web on branch `fix`, tracking origin."""
@@ -620,6 +625,47 @@ class HoldingTest(unittest.TestCase):
         # Assert
         self.assertIs(held, freezes[0])
 
+    def test_a_scoped_ci_hold_lets_a_pr_branch_through(self):
+        # Arrange
+        freezes = [HOLDING_MAIN_PROD]
+
+        # Act
+        held = freeze.holding(freezes, "ci", "github/acme-org/web", ["fix"])
+
+        # Assert
+        self.assertIsNone(held)
+
+    def test_a_scoped_ci_hold_holds_its_branch(self):
+        # Arrange
+        freezes = [HOLDING_MAIN_PROD]
+
+        # Act
+        held = freeze.holding(freezes, "ci", "github/acme-org/web", ["prod"])
+
+        # Assert
+        self.assertIs(held, HOLDING_MAIN_PROD)
+
+    def test_a_scoped_hold_holds_what_it_cant_place(self):
+        # Arrange
+        freezes = [HOLDING_MAIN_PROD]
+
+        # Act
+        held = freeze.holding(freezes, "ci", "github/acme-org/web", None)
+
+        # Assert
+        self.assertIs(held, HOLDING_MAIN_PROD)
+
+    def test_hold_branches_leave_a_push_hold_on_every_branch(self):
+        # Arrange
+        freezes = [HOLDING_MAIN_PROD]
+
+        # Act
+        merge = freeze.holding_freeze(freezes, PR, "feature/base")
+        push = freeze.holding(freezes, "push", "github/acme-org/web", ["fix"])
+
+        # Assert
+        self.assertIs(merge, HOLDING_MAIN_PROD)
+        self.assertIs(push, HOLDING_MAIN_PROD)
     def test_rollouts_are_held_whatever_the_repo(self):
         # Arrange
         freezes = [HOLDING_ALL]
@@ -653,6 +699,38 @@ class HoldsRecordTest(unittest.TestCase):
         [kept] = freeze.load(self.path)
         self.assertEqual(kept["holds"], ["push", "rollout"])
         self.assertIn("also pushes to any branch; also ramp-ups", out.getvalue())
+
+    def test_hold_branches_scope_the_description(self):
+        # Arrange
+        args = ["set", "--repos", "github/acme-org/*", "--branches", "main", "--reason", "incident",
+                "--holds", "push,ci", "--hold-branches", "main,prod"]
+
+        # Act
+        with redirect_stdout(io.StringIO()) as out:
+            freeze.main(args)
+
+        # Assert
+        self.assertIn("also pushes to any branch; also CI reruns on main, prod", out.getvalue())
+    def test_hold_branches_without_a_ci_hold_is_refused(self):
+        # Arrange
+        args = ["set", "--repos", "github/acme-org/*", "--reason", "incident",
+                "--holds", "push,rollout", "--hold-branches", "main"]
+
+        # Act
+        result = freeze.main(args)
+
+        # Assert
+        self.assertEqual(result, 1)
+    def test_holds_check_skips_a_pr_branch_outside_the_scope(self):
+        # Arrange
+        freeze.main(["set", "--repos", "github/acme-org/*", "--reason", "incident",
+                     "--holds", "ci", "--hold-branches", "main,prod"])
+
+        # Act
+        result = freeze.main(["holds", PR, "fix"])
+
+        # Assert
+        self.assertEqual(result, 0)
 
     def test_an_unknown_hold_is_refused(self):
         # Arrange
@@ -1137,6 +1215,136 @@ class HoldDenialTest(unittest.TestCase):
 
         # Assert
         self.assertIsNone(reason)
+
+    def test_a_scoped_rerun_of_a_prs_ci_goes_through(self):
+        # Arrange
+        run = scripted({RUN_5: "fix"})
+
+        # Act
+        reason = guard.denial("gh run rerun 5 -R acme-org/web", "/repo",
+                              lambda: [HOLDING_MAIN_PROD], run)
+
+        # Assert
+        self.assertIsNone(reason)
+    def test_a_scoped_rerun_on_main_is_held(self):
+        # Arrange
+        run = scripted({RUN_5: "main"})
+
+        # Act
+        reason = guard.denial("gh run rerun 5 -R acme-org/web", "/repo",
+                              lambda: [HOLDING_MAIN_PROD], run)
+
+        # Assert
+        self.assertIn("would rerun CI in github/acme-org/web", reason)
+    def test_a_scoped_rerun_whose_branch_cant_be_found_is_held(self):
+        # Arrange
+        failing = scripted({})
+        not_a_pr_run = scripted({RUN_5: ""})  # e.g. pull_request_target, which runs main
+
+        # Act
+        reasons = [guard.denial("gh run rerun 5 -R acme-org/web", "/repo",
+                                lambda: [HOLDING_MAIN_PROD], run)
+                   for run in (failing, not_a_pr_run)]
+
+        # Assert
+        self.assertTrue(all(r and "would rerun CI in" in r for r in reasons), reasons)
+
+    def test_a_scoped_job_rerun_is_held_unlooked(self):
+        # Arrange
+        commands = ["gh run rerun 5 --job 9 -R acme-org/web",
+                    "gh api -X POST repos/acme-org/web/actions/jobs/9/rerun"]
+        run = scripted({})
+
+        # Act
+        reasons = [guard.denial(c, "/repo", lambda: [HOLDING_MAIN_PROD], run) for c in commands]
+
+        # Assert
+        self.assertTrue(all(r and "would rerun CI in" in r for r in reasons), reasons)
+        self.assertEqual(run.seen, [])
+    def test_an_api_rerun_looks_up_its_runs_branch(self):
+        # Arrange
+        lookup = ("gh api repos/acme-org/web/actions/runs/5 --jq "
+                  + guard.PR_EVENT.format("head_branch"))
+        run = scripted({lookup: "fix"})
+
+        # Act
+        reason = guard.denial("gh api -X POST repos/acme-org/web/actions/runs/5/rerun-failed-jobs",
+                              "/repo", lambda: [HOLDING_MAIN_PROD], run)
+
+        # Assert
+        self.assertIsNone(reason)
+        self.assertIn(lookup, run.seen)
+    def test_a_dispatch_runs_on_the_ref_it_names(self):
+        # Arrange
+        with_ref = "gh workflow run deploy.yml -R acme-org/web --ref refs/heads/fix"
+        without = "gh workflow run deploy.yml -R acme-org/web"
+
+        # Act
+        on_fix = guard.denial(with_ref, "/repo", lambda: [HOLDING_MAIN_PROD], scripted({}))
+        on_default = guard.denial(without, "/repo", lambda: [HOLDING_MAIN_PROD], scripted({}))
+
+        # Assert
+        self.assertIsNone(on_fix)
+        self.assertIn("would rerun CI in", on_default)
+    def test_a_dispatch_on_a_ref_that_isnt_surely_a_branch_is_held(self):
+        # Arrange
+        refs = ["fix", "v1", "refs/tags/v1", "refs/heads/{branch}", "$REF"]
+        commands = [f"gh workflow run deploy.yml -R acme-org/web --ref '{ref}'" for ref in refs]
+        commands.append("gh workflow run deploy.yml -R acme-org/web -r refs/heads/fix --ref "
+                        "refs/heads/main")  # the last one wins
+        commands.append("gh workflow run deploy.yml -R acme-org/web --ref refs/heads/fix "
+                        "-f checkout_ref=refs/heads/main")  # an input can pick another ref
+
+        # Act
+        reasons = [guard.denial(c, "/repo", lambda: [HOLDING_MAIN_PROD], scripted({}))
+                   for c in commands]
+
+        # Assert
+        self.assertTrue(all(r and "would rerun CI in" in r for r in reasons), reasons)
+    def test_an_api_dispatch_runs_on_its_ref_field(self):
+        # Arrange
+        endpoint = "repos/acme-org/web/actions/workflows/deploy.yml/dispatches"
+        command = f"gh api -X POST {endpoint} -f ref=refs/heads/fix"
+
+        # Act
+        reason = guard.denial(command, "/repo", lambda: [HOLDING_MAIN_PROD], scripted({}))
+
+        # Assert
+        self.assertIsNone(reason)
+    def test_an_api_dispatch_it_cant_place_is_held(self):
+        # Arrange
+        dispatch = "gh api -X POST repos/acme-org/web/actions/workflows/deploy.yml/dispatches"
+        commands = [f"{dispatch} -F ref=@ref.txt", f"{dispatch} -f ref=fix",
+                    f"{dispatch} --input body.json -f ref=refs/heads/fix",
+                    f"{dispatch} -f ref=refs/heads/fix -f=ref=refs/heads/main",
+                    f"{dispatch} -f ref=refs/heads/fix -f inputs[env]=production",
+                    "gh api -X POST repos/acme-org/web/dispatches -f ref=refs/heads/fix"]
+
+        # Act
+        reasons = [guard.denial(c, "/repo", lambda: [HOLDING_MAIN_PROD], scripted({}))
+                   for c in commands]
+
+        # Assert
+        self.assertTrue(all(r and "would rerun CI in" in r for r in reasons), reasons)
+    def test_a_lookup_runs_this_machines_tools(self):
+        # Arrange
+        command = [sys.executable, "-c", "import os; print(os.environ['PATH'])"]
+
+        # Act
+        printed = guard.run_cli(command, "/", {"PATH": "/planted", "GH_HOST": "ghe.example"})
+
+        # Assert
+        self.assertNotIn("/planted", printed)
+    def test_an_unscoped_rerun_looks_up_no_branch(self):
+        # Arrange
+        run = scripted({})
+
+        # Act
+        reason = guard.denial("gh run rerun 5 -R acme-org/web", "/repo", lambda: [HOLDING_ALL], run)
+
+        # Assert
+        self.assertIn("would rerun CI in", reason)
+        self.assertEqual(run.seen, [])
 
     def test_unparseable_push_is_held(self):
         # Arrange

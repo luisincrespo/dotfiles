@@ -2,10 +2,11 @@
 """Keep this machine's merge freezes, and say whether one holds a PR or another action.
 
 A freeze stops merges into the branches it names, in the repos it names, until it's lifted. It can
-also hold more (`--holds`): `push`, any push or merge to those repos, whatever the branch; `ci`,
-rerunning or dispatching their CI; and `rollout`, ramp-ups, experiments, migrations and
-LaunchDarkly changes, which no repo scopes. Every merge path reads the same record at the moment it acts, so a session
-started or resumed during a freeze needs no message to respect it.
+also hold more (`--holds`): `push`, any push or merge to those repos; `ci`, rerunning or
+dispatching their CI; and `rollout`, ramp-ups, experiments, migrations and LaunchDarkly changes,
+which no repo scopes. The CI hold covers every branch, or only those `--hold-branches` names
+(`main,prod` holds them there and lets PRs' CI through). Every merge path reads the same record at
+the moment it acts, so a session started or resumed during a freeze needs no message to respect it.
 
 A repo is named `<platform>/<path>`, as in `github/acme-org/web` or `gitlab/group/sub/project`.
 In `--repos` and `--branches`, `*` matches any run of characters, `/` included, so
@@ -15,6 +16,7 @@ treat them; branches match exactly.
 Usage:
     freeze.py set --repos <glob> --reason <text> [--branches <glob>,...] [--link <url>]
                   [--since <iso time>] [--except <text>] [--holds push,ci,rollout]
+                  [--hold-branches <glob>,...]
     freeze.py lift [--repos <glob>]
     freeze.py allow <pr url>
     freeze.py allow-push <repo or pr url> <branch>
@@ -134,14 +136,16 @@ def holding(freezes: list[dict], kind: str, repo: Optional[str] = None,
     @param kind: what the action is, one of HOLDS.
     @param repo: the repo it acts on, as `<platform>/<path>`. None for an action that no repo scopes
         or whose repo can't be told, which every freeze holding that kind covers.
-    @param branches: for a push, the branches it writes. None when they can't be told, which no
-        cleared branch lets through.
+    @param branches: for a push, the branches it writes; for a CI run, the branch it runs on. None
+        when they can't be told, which no cleared branch and no `hold_branches` scope lets through.
     @returns the first freeze holding it, else None.
     """
     for freeze in freezes:
         if kind not in freeze.get("holds", []):
             continue
         if repo is not None and not fnmatchcase(repo.lower(), freeze["repos"].lower()):
+            continue
+        if kind == "ci" and branches and not any(in_hold_scope(freeze, b) for b in branches):
             continue
         cleared = freeze.get("allow_pushes", [])
         if kind == "push" and repo and branches and all(
@@ -151,6 +155,30 @@ def holding(freezes: list[dict], kind: str, repo: Optional[str] = None,
     return None
 
 
+def in_hold_scope(freeze: dict, branch: str) -> bool:
+    """Tell whether a freeze's CI hold covers a branch.
+
+    @param freeze: a freeze record.
+    @param branch: the branch.
+    @returns whether `hold_branches` names it, or names none, which covers every branch.
+    """
+    scope = freeze.get("hold_branches")
+    return not scope or any(fnmatchcase(branch, glob) for glob in scope)
+
+
+def hold_phrase(freeze: dict, kind: str) -> str:
+    """Name one of a freeze's holds, with the branches it covers.
+
+    @param freeze: a freeze record.
+    @param kind: one of its holds.
+    @returns how its description names that hold.
+    """
+    scope = ", ".join(freeze.get("hold_branches") or [])
+    if kind == "ci" and scope:
+        return f"CI reruns on {scope}"
+    return HOLDS.get(kind, kind)
+
+
 def describe(freeze: dict) -> str:
     """Say in one line what a freeze covers and why.
 
@@ -158,7 +186,7 @@ def describe(freeze: dict) -> str:
     @returns its scope, what else it holds, its reason, start and link.
     """
     branches = ", ".join(freeze.get("branches") or ["every branch"])
-    held = "".join(f"; also {HOLDS.get(kind, kind)}" for kind in freeze.get("holds", []))
+    held = "".join(f"; also {hold_phrase(freeze, kind)}" for kind in freeze.get("holds", []))
     since = f"since {freeze['since']}"
     link = f", {freeze['link']}" if freeze.get("link") else ""
     allowed = f"; it lets through {freeze['except']}" if freeze.get("except") else ""
@@ -201,7 +229,7 @@ def well_formed(freeze: object) -> bool:
         and isinstance(freeze.get("reason"), str)
         and isinstance(freeze.get("since"), str)
         and (freeze.get("branches") is None or texts(freeze["branches"]))
-        and all(texts(freeze[k]) for k in ("holds", *_KEPT) if k in freeze)
+        and all(texts(freeze[k]) for k in ("holds", "hold_branches", *_KEPT) if k in freeze)
     )
 
 
@@ -303,6 +331,9 @@ def run_set(args: argparse.Namespace, path: Path) -> int:
     unknown = sorted(set(holds) - HOLDS.keys())
     if unknown:
         raise FreezeError(f"--holds takes {', '.join(HOLDS)}, not {', '.join(unknown)}")
+    scope = [b.strip() for b in (args.hold_branches or "").split(",") if b.strip()]
+    if scope and "ci" not in holds:
+        raise FreezeError("--hold-branches scopes the ci hold: give it in --holds")
     fields = {
         "repos": args.repos,
         "branches": [b.strip() for b in args.branches.split(",") if b.strip()]
@@ -313,6 +344,7 @@ def run_set(args: argparse.Namespace, path: Path) -> int:
         "since": since,
         "except": " ".join(args.except_.split()) if args.except_ else None,
         "holds": [kind for kind in HOLDS if kind in holds] or None,
+        "hold_branches": scope or None,
     }
     freeze = {k: v for k, v in fields.items() if v is not None}
     index = next((i for i, f in enumerate(freezes) if same_repos(f, args.repos)), None)
@@ -392,6 +424,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     set_.add_argument("--since")
     set_.add_argument("--except", dest="except_")
     set_.add_argument("--holds")
+    set_.add_argument("--hold-branches")
     lift = commands.add_parser("lift")
     lift.add_argument("--repos")
     for name in ("allow", "auto-merge-off"):

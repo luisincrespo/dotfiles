@@ -22,9 +22,9 @@ import re
 import shlex
 import subprocess
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Callable, ClassVar, Optional, Union
+from typing import Callable, ClassVar, Iterator, Optional, Union
 from urllib.parse import urlsplit
 
 sys.dont_write_bytecode = True  # runs from the repo on every shell command during a freeze
@@ -65,6 +65,16 @@ _LOOKS_HELD = {
 }
 """What a command looks like when it does what a freeze may hold, for one this can't parse."""
 _REMOTE_URL = re.compile(r"^(?:[a-z][a-z0-9+.-]*://|[^/:]+:|[/.~])", re.I)
+_GITHUB_RUN = re.compile(r"/actions/runs/(\d+)/rerun")
+"""A run's rerun route, with the run it reruns."""
+_GITHUB_DISPATCH = re.compile(r"/actions/workflows/[^/]+/dispatches/?$")
+"""A workflow dispatch route, the one CI call whose body names the branch it runs on."""
+_BRANCH_REF = re.compile(r"^refs/heads/([\w.-]+(?:/[\w.-]+)*)$")
+"""A ref that can only be a branch: spelled in full, with no placeholder, file or variable."""
+PR_EVENT = 'if .event == "pull_request" then .{} else empty end'
+"""A jq filter printing a run's branch only for a PR's own CI, which runs that branch's code. Other
+events can run another ref than the branch they report: `pull_request_target` and `workflow_run`
+run the default branch's code, and a tag push reports the tag."""
 _GITHUB_REPO_PATH = re.compile(r"^/?(?:api/v3/)?repos/([^/]+)/([^/]+)(/.*)$")
 _GITHUB_ROUTES = {
     "ci": re.compile(r"/actions/(?:runs/[^/]+/rerun(?:-failed-jobs)?|jobs/[^/]+/rerun"
@@ -87,6 +97,8 @@ _GLAB_MR_MERGE_VALUES = {"-m", "--message", "--sha", "--squash-message", "-R", "
 _API_VALUES = {"-X", "--method", "-f", "--raw-field", "-F", "--field", "-H", "--header", "--input",
                "-q", "--jq", "-t", "--template", "--hostname", "--cache", "-p", "--preview"}
 _API_FIELDS = {"-f", "--raw-field", "-F", "--field", "--input"}
+_INPUTS = {"-f", "--raw-field", "-F", "--field", "--json"}
+"""The options that give a dispatch its inputs."""
 _GH_HOLD_VALUES = {"-R", "--repo", "-j", "--job", "-r", "--ref", "-f", "--raw-field", "-F",
                    "--field", "-b", "--branch", "-s", "--source"}
 _GIT_GLOBAL_VALUES = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
@@ -151,6 +163,11 @@ class ForgeHold:
     tell, as for a repo given by a shell variable."""
     env: dict[str, str] = field(default_factory=dict)
     """Variables the command sets for the call, such as `GH_HOST`."""
+    branch: Optional[str] = None
+    """For a CI call, the branch it runs on, when the call names it."""
+    branch_lookup: Optional[list[str]] = None
+    """When it doesn't: the forge CLI command that prints that branch. Neither means it can't be
+    told, as for a rerun the call gives no run for."""
 
 
 @dataclass(frozen=True)
@@ -178,23 +195,37 @@ def split_options(args: list[str], takes_value: set[str]) -> tuple[dict[str, str
     """
     options: dict[str, str] = {}
     positionals: list[str] = []
+    for name, value in option_pairs(args, takes_value):
+        if name is None:
+            positionals.append(value)
+        else:
+            options.pop(name, None)  # keep the dict in order of each option's last use
+            options[name] = value
+    return options, positionals
+
+
+def option_pairs(args: list[str], takes_value: set[str]) -> Iterator[tuple[Optional[str], str]]:
+    """Read a command's arguments as options and positionals, in order, repeats kept.
+
+    @param args: the arguments after the subcommand.
+    @param takes_value: the options that take a value.
+    @returns each option with its value (empty for a flag), and each positional under None.
+    """
     pending: Optional[str] = None
     for arg in args:
         if pending is not None:
-            options[pending] = arg
+            yield pending, arg
             pending = None
         elif arg.startswith("--") and "=" in arg:
-            name, value = arg.split("=", 1)
-            options[name] = value
+            yield tuple(arg.split("=", 1))  # type: ignore[misc]
         elif arg in takes_value:
             pending = arg
         elif arg.startswith("-") and len(arg) > 2 and arg[:2] in takes_value:
-            options[arg[:2]] = arg[2:]
+            yield arg[:2], arg[2:].removeprefix("=")  # `-f=x`, as the CLIs read it, is `x`
         elif arg.startswith("-"):
-            options[arg] = ""
+            yield arg, ""
         else:
-            positionals.append(arg)
-    return options, positionals
+            yield None, arg
 
 
 def option(options: dict[str, str], *names: str) -> Optional[str]:
@@ -202,9 +233,9 @@ def option(options: dict[str, str], *names: str) -> Optional[str]:
 
     @param options: options as `split_options` returns them.
     @param names: the option's short and long names.
-    @returns its value, or None when it wasn't given.
+    @returns its value, the last given under any name, or None when it wasn't given.
     """
-    return next((options[n] for n in names if n in options), None)
+    return next((options[n] for n in reversed(options) if n in names), None)
 
 
 def api_method(options: dict[str, str]) -> str:
@@ -346,7 +377,18 @@ def gh_hold(args: list[str], shown: str, cwd: str, env: dict[str, str],
             return forge_hold(kind, shown, cwd, env, positionals[0]) if positionals else None
         url = next((arg for arg in positionals if "://" in arg), None)  # a PR named by its URL
         named = url or option(options, "-R", "--repo") or env.get("GH_REPO")
-        return forge_hold(kind, shown, cwd, env, named)
+        call = forge_hold(kind, shown, cwd, env, named)
+        if args[:2] == ["workflow", "run"]:  # without --ref it runs on the default branch
+            ref = option(options, "-r", "--ref")
+            inputs = _INPUTS & options.keys()  # an input can pick another ref or environment
+            return replace(call, branch=None if inputs else branch_ref(ref))
+        rerun = positionals[0] if args[:2] == ["run", "rerun"] and positionals else ""
+        if rerun.isdigit() and option(options, "-j", "--job") is None:  # `--job` wins over the run
+            repo = ["-R", named] if named else []
+            lookup = ["gh", "run", "view", rerun, *repo, "--json", "event,headBranch", "--jq",
+                      PR_EVENT.format("headBranch")]
+            return replace(call, branch_lookup=lookup)
+        return call
     if args[:1] == ["api"]:
         options, positionals = split_options(args[1:], _API_VALUES)
         if asks_for_help(options):
@@ -374,8 +416,47 @@ def gh_hold(args: list[str], shown: str, cwd: str, env: dict[str, str],
             return forge_hold(kind, shown, cwd, env, None)
         if any(placeholders) or unresolved(*parts):
             return ForgeHold(kind, shown, cwd, None, None, env)
-        return forge_hold(kind, shown, cwd, env, "/".join(parts))
+        call = forge_hold(kind, shown, cwd, env, "/".join(parts))
+        if kind == "ci":
+            return replace(call, **ci_branch("/".join(parts), route, args[1:]))
+        return call
     return None
+
+
+def ci_branch(repo: str, route: str, args: list[str]) -> dict:
+    """Find the branch a CI call through the API runs on, or the call that prints it.
+
+    @param repo: the repo it calls, as `<owner>/<name>`.
+    @param route: its REST path after the repo.
+    @param args: the arguments after `gh api`.
+    @returns `branch` when a dispatch's body plainly names it, `branch_lookup` when a rerun names
+        its run, else nothing.
+    """
+    route = route.split("?", 1)[0]
+    rerun = _GITHUB_RUN.search(route)
+    if rerun:
+        return {"branch_lookup": ["gh", "api", f"repos/{repo}/actions/runs/{rerun.group(1)}",
+                                  "--jq", PR_EVENT.format("head_branch")]}
+    pairs = list(option_pairs(args, _API_VALUES))
+    if not _GITHUB_DISPATCH.search(route) or any(name == "--input" for name, _ in pairs):
+        return {}  # with --input the body comes from a file, and the fields go to the query
+    fields = [value for name, value in pairs if name in _INPUTS]
+    if any(not value.startswith("ref=") for value in fields):
+        return {}  # an input can pick another ref or environment
+    refs = {value.split("=", 1)[1] for value in fields}
+    branch = branch_ref(refs.pop()) if len(refs) == 1 else None
+    return {"branch": branch} if branch else {}
+
+
+def branch_ref(ref: Optional[str]) -> Optional[str]:
+    """Read the branch a ref names, when it can only name a branch.
+
+    @param ref: a ref as a command gives it, like `refs/heads/fix`.
+    @returns the branch; None for no ref, a short name (a tag's, maybe), a tag, a placeholder, a
+        file or a variable.
+    """
+    found = _BRANCH_REF.match(ref or "")
+    return found.group(1) if found else None
 
 
 def asks_for_help(options: dict[str, str]) -> bool:
@@ -577,7 +658,8 @@ def run_cli(command: list[str], cwd: str, env: dict[str, str]) -> str:
     @raises RuntimeError: when it fails or runs past LOOKUP_TIMEOUT.
     """
     try:
-        done = subprocess.run(command, cwd=cwd, env={**os.environ, **env}, capture_output=True,
+        own = {k: v for k, v in env.items() if k != "PATH"}  # a lookup runs this machine's tools
+        done = subprocess.run(command, cwd=cwd, env={**os.environ, **own}, capture_output=True,
                               text=True, timeout=LOOKUP_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise RuntimeError(f"`{' '.join(command)}` failed: {error}") from error
@@ -692,6 +774,31 @@ def forge_repo(call: ForgeHold, run: Runner) -> str:
     return freeze.repo_identity(url)
 
 
+def ci_scoped(freezes: list[dict]) -> bool:
+    """Tell whether any freeze holds CI only on some branches.
+
+    @param freezes: the freezes in force.
+    @returns whether one holding CI names `hold_branches`, so a CI call's branch decides it.
+    """
+    return any(f.get("hold_branches") for f in freezes if "ci" in f.get("holds", []))
+
+
+def run_branch(call: ForgeHold, run: Runner) -> Optional[list[str]]:
+    """Find the branch a CI call runs on.
+
+    @param call: the call.
+    @param run: runs the lookup, when the call doesn't name the branch.
+    @returns the branch; None when it can't be told, which a branch-scoped hold still holds.
+    """
+    if call.branch:
+        return [call.branch]
+    try:
+        found = run(call.branch_lookup, call.cwd, call.env).strip() if call.branch_lookup else ""
+    except RuntimeError:
+        return None
+    return [found] if found and found != "null" else None
+
+
 _HELD_ACTION = {"push": "push to", "ci": "rerun CI in"}
 _HELD_ADVICE = {
     "push": "Keep the work local (local commits are fine), and report it as held by the freeze. "
@@ -744,6 +851,8 @@ def denial(command: str, cwd: str, read_freezes: Callable[[], list[dict]],
         try:
             repos, branches = (push_target(call, run) if isinstance(call, GitPush)
                                else ([forge_repo(call, run)], None))
+            if isinstance(call, ForgeHold) and call.kind == "ci" and ci_scoped(freezes):
+                branches = run_branch(call, run)
             repo, held = next(((r, h) for r in repos
                                if (h := freeze.holding(freezes, call.kind, r, branches))),
                               (repos[0], None))
