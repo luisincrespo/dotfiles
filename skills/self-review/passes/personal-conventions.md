@@ -16,6 +16,13 @@
 - **Naming**: use the design-system and domain vocabulary already in the codebase (prefer the UI
   kit's existing noun), and watch for a new name colliding with a domain type name.
 
+## Product copy
+
+- **Say what happened**: "couldn't" for a failed action, not "can't" or "not available".
+- **The user's things are theirs**: "your brand", not "a brand".
+- **Don't presume what the user gave you**: describe what's there, not what it probably is (an
+  upload isn't necessarily a brand guide).
+
 ## TypeScript
 
 - **Strict equality**: `!== undefined`, not `!= null`.
