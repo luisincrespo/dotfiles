@@ -44,6 +44,10 @@ redesign it shouldn't carry is a deferred item or a question for the user, never
 exception. Building it differently from the approved plan (a new command where the plan had a
 flag) is the same: say so in the report when you make the change, not when review finds it.
 
+A problem the user flags is fixed everywhere it appears in the change's reach, not only where they
+pointed. Leaving some of it out is a question for them, asked in the plan or before opening, not a
+deferred item: one they'd only find in the follow-up list is a silent deferral.
+
 ## Learn from every correction
 
 When the user corrects code you wrote, or a review fixes something a principle should have
