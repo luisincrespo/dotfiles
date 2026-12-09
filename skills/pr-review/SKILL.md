@@ -451,7 +451,7 @@ that doesn't compile costs the author a CI round and the comment its credibility
 
 ### 7. Approve (when asked, or once Step 6's loop clears every comment)
 `gh pr review <N> --repo <repo> --approve`, with `--body` only when `refs/style.md` wants a
-review body.
+review body. Never on a merged or closed PR, and don't offer it there: nothing is left to approve.
 
 A permission check can refuse an approval that rests on a conditional go-ahead. Don't work around
 it: ask the user for a direct instruction, or give them the command to run. What lands
