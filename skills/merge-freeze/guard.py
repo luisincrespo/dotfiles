@@ -13,7 +13,8 @@ frozen repo. A command that does none of these always goes through.
 What it can't see: a program or script that merges, pushes or reruns by itself; a push an
 `insteadOf` rule sends elsewhere, or one to a fork whose PR runs CI in a frozen repo; a submodule a
 push recurses into; and a `cd` the shell skips (`false && cd`). It reads what a command does from
-its words, so an odd one (a tag named like a cleared branch, an option given twice) can mislead it.
+its words, so an odd one (a tag only the remote has, named like a cleared branch; an option given
+twice) can mislead it.
 """
 
 import json
@@ -103,8 +104,20 @@ _GH_HOLD_VALUES = {"-R", "--repo", "-j", "--job", "-r", "--ref", "-f", "--raw-fi
                    "--field", "-b", "--branch", "-s", "--source"}
 _GIT_GLOBAL_VALUES = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
 _GIT_PUSH_VALUES = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
+_GIT_PUSH_LONG = ("all", "atomic", "branches", "delete", "dry-run", "exec", "follow-tags", "force",
+                  "force-if-includes", "force-with-lease", "ipv4", "ipv6", "mirror", "no-verify",
+                  "porcelain", "progress", "prune", "push-option", "quiet", "receive-pack",
+                  "recurse-submodules", "repo", "set-upstream", "signed", "tags", "thin", "verbose",
+                  "verify")
+"""git push's long options, which git also takes by any prefix naming only one (`--mir`)."""
 _GIT_PUSH_EVERY = {"--all", "--branches", "--mirror", "--tags", "--follow-tags"}
 """Push options that write refs no refspec names."""
+_HEAD = {"HEAD", "@"}
+_OTHER_REFS = ("refs/", "heads/", "tags/", "remotes/")
+"""How a destination starts when git may resolve it to another ref than the branch of that name:
+`heads/main` is `refs/heads/main`, and `tags/v1` a tag."""
+_SHELL_PATTERN = re.compile(r"[{*?\[]")
+"""A character that lets the shell expand a word into others: a brace, or a glob's."""
 _WRAPPER_VALUES = {"-u", "--unset", "-C", "--chdir", "-S", "--split-string", "-a"}
 """Options of a wrapper like `env` that take a value, so the value isn't read as the command."""
 
@@ -144,6 +157,19 @@ class GitPush:
     """Whether it also writes refs no refspec names, as `--all` and `--tags` do."""
     env: dict[str, str] = field(default_factory=dict)
     """Variables the command sets for the push."""
+
+
+@dataclass(frozen=True)
+class Destinations:
+    """The branches a push's words say it writes, and what can make it write others."""
+
+    branches: list[str]
+    """The branches it writes, as its refspecs name them."""
+    alone: list[str]
+    """Those given with no destination (`fix`, or no refspec at all), which git config can send to
+    another branch."""
+    names: list[str]
+    """The short names it gives, as `fix` in `HEAD:fix`, any of which a tag may have instead."""
 
 
 @dataclass(frozen=True)
@@ -508,15 +534,54 @@ def git_push(args: list[str], shown: str, cwd: str, env: dict[str, str]) -> Opti
         before, args = before + args[:width], args[width:]
     if args[:1] != ["push"]:
         return None
-    options, positionals = split_options(args[1:], _GIT_PUSH_VALUES)
-    bundled = [name[1:] for name, value in options.items()
-               if not name.startswith("--") and not value]  # `-nv` is `-n -v`
-    dry = "--dry-run" in options or any("n" in flags for flags in bundled)
+    options, positionals = split_options(spelled_out(args[1:]), _GIT_PUSH_VALUES)
+    dry = "--dry-run" in options or "-n" in options
     if (dry and "--no-dry-run" not in options) or asks_for_help(options):
         return None
     remote = positionals[0] if positionals else option(options, "--repo")
     return GitPush(shown, cwd, ("git", *before), remote, tuple(positionals[1:]),
                    bool(_GIT_PUSH_EVERY & options.keys()), env)
+
+
+def spelled_out(args: list[str]) -> list[str]:
+    """Spell a push's options out as git reads them: an abbreviated long one (`--mir`) in full, and
+    a bundle of short ones (`-fo x`) one by one. Option values stay as given.
+
+    @param args: the arguments after `push`.
+    @returns the same arguments, with each option spelled out.
+    """
+    spelled: list[str] = []
+    value_next = False
+    for at, arg in enumerate(args):
+        if value_next or not arg.startswith("-") or arg == "-":
+            spelled.append(arg)
+            value_next = False
+        elif arg == "--":
+            return spelled + args[at:]
+        elif arg.startswith("--"):
+            name, equals, value = arg[2:].partition("=")
+            spelled.append(f"--{long_option(name)}{equals}{value}")
+            value_next = not equals and spelled[-1] in _GIT_PUSH_VALUES
+        else:  # a short option taking a value takes the rest of its bundle, or else the next word
+            flags = arg[1:]
+            cut = next((i + 1 for i, flag in enumerate(flags) if f"-{flag}" in _GIT_PUSH_VALUES),
+                       len(flags))
+            spelled += [f"-{flag}" for flag in flags[:cut]] + ([flags[cut:]] if flags[cut:] else [])
+            value_next = spelled[-1] in _GIT_PUSH_VALUES and not flags[cut:]
+    return spelled
+
+
+def long_option(name: str) -> str:
+    """Name the git push option a long option's spelling picks, as git does: in full or by a prefix
+    naming only one, either negated with `no-`.
+
+    @param name: the option as given, without its dashes or value.
+    @returns its full name; the name as given when it names no option, or several.
+    """
+    negated = name.startswith("no-") and name not in _GIT_PUSH_LONG  # `--no-verify` is its own
+    base = name[3:] if negated else name
+    found = [base] if base in _GIT_PUSH_LONG else [o for o in _GIT_PUSH_LONG if o.startswith(base)]
+    return f"{'no-' if negated else ''}{found[0]}" if len(found) == 1 else name
 
 
 def segments(command: str) -> list[Union[list[str], str]]:
@@ -708,13 +773,15 @@ def push_target(push: GitPush, run: Runner) -> tuple[list[str], Optional[list[st
     """Find the repos a push writes to, and the branches it writes there.
 
     @param push: the push.
-    @param run: runs the git commands that find its remote.
+    @param run: runs the git commands that find its remote, its config and the repo's tags.
     @returns the repos, as `<platform>/<path>` (a remote can push to several), and the branches;
-        None when they can't be told.
+        None when they can't be told, as when git config or a tag can make it write others.
     @raises RuntimeError: when its remote has no URL.
     @raises freeze.FreezeError: when a URL isn't a GitHub or GitLab repo's.
     """
-    current = git_output(push, run, "symbolic-ref", "--short", "-q", "HEAD")
+    # Read in full: with a tag `main` too, `--short` names the branch `heads/main`.
+    head = git_output(push, run, "symbolic-ref", "-q", "HEAD") or ""
+    current = head.removeprefix("refs/heads/") if head.startswith("refs/heads/") else None
     remote = push.remote
     if remote is None:  # git's own order for the remote a bare push goes to
         keys = [f"branch.{current}.pushRemote", "remote.pushDefault", f"branch.{current}.remote"]
@@ -730,33 +797,108 @@ def push_target(push: GitPush, run: Runner) -> tuple[list[str], Optional[list[st
         if named else [remote]
     if not urls:
         raise RuntimeError(f"the remote {remote!r} has no URL")
-    upstream = current and git_output(push, run, "config", "--get", f"branch.{current}.merge")
-    renamed = upstream not in {None, f"refs/heads/{current}"}  # `push.default=upstream` writes it
-    configured = named and not push.refspecs and (renamed or git_output(
-        push, run, "config", "--get-all", f"remote.{remote}.push"))
-    follows = git_output(push, run, "config", "--type=bool", "--get", "push.followTags") == "true"
-    branches = None if configured or follows else destinations(push, current)
-    return [freeze.repo_identity(url) for url in urls], branches
+    found = destinations(push, current)
+    moved = (found is None or config_moves(push, run, remote, named, found.alone)
+             or names_a_tag(push, run, found.names))
+    return [freeze.repo_identity(url) for url in urls], None if moved else found.branches
 
 
-def destinations(push: GitPush, current: Optional[str]) -> Optional[list[str]]:
-    """Name the branches a push writes.
+def destinations(push: GitPush, current: Optional[str]) -> Optional[Destinations]:
+    """Name the branches a push writes, as its words say.
 
     @param push: the push.
     @param current: the branch checked out where it runs, if any.
-    @returns the branches; None when they can't all be told, as for `--all`, a tag or a glob.
+    @returns the branches, with what git config or a tag can change; None when they can't all be
+        told, as for `--all`, `tag v1`, a ref outside `refs/heads/` or a name the shell expands.
     """
-    if push.every:
+    if push.every or "tag" in push.refspecs:  # `tag v1` pushes refs/tags/v1
         return None
+    if not push.refspecs:  # push.default decides, from the current branch
+        return Destinations([current], [current], []) if current else None
     branches: list[str] = []
-    for spec in push.refspecs or ("HEAD",):  # a bare push writes the current branch
-        target = spec.lstrip("+").rpartition(":")[2]
-        target = (current or "") if target in {"HEAD", "@"} else target
-        target = target.removeprefix("refs/heads/")
-        if not target or target.startswith("refs/") or "*" in target or unresolved(target):
+    alone: list[str] = []
+    names: list[str] = []
+    for spec in push.refspecs:
+        source, colon, target = spec.lstrip("+").rpartition(":")
+        if not colon and target in _HEAD:  # the current branch, by its name: config doesn't map it
+            if not current:
+                return None
+            branches.append(current)
+            continue
+        branch = branch_named(target)
+        if branch is None:
             return None
-        branches.append(target)
-    return branches
+        branches.append(branch)
+        if not colon:
+            alone.append(branch)
+        if branch == target:  # a short name, which a tag can have too
+            if unresolved(source) or source.startswith(("refs/tags/", "tags/")):
+                return None  # a destination the remote lacks takes its source's kind
+            names.append(target)
+            if source and source not in _HEAD and not source.startswith("refs/"):
+                names.append(source)
+    return Destinations(branches, alone, names)
+
+
+def branch_named(name: str) -> Optional[str]:
+    """Read the branch a refspec's destination writes, when its words alone tell.
+
+    @param name: the destination, like `fix` or `refs/heads/fix`.
+    @returns the branch; None for nothing, HEAD, another ref (`refs/tags/v1`), a name git may
+        resolve elsewhere (`heads/main`), or one the shell expands or hasn't yet.
+    """
+    branch = name.removeprefix("refs/heads/")
+    if (not branch or branch in _HEAD or branch.startswith(_OTHER_REFS)
+            or _SHELL_PATTERN.search(branch) or unresolved(branch)):
+        return None
+    return branch
+
+
+def config_moves(push: GitPush, run: Runner, remote: str, named: bool, alone: list[str]) -> bool:
+    """Tell whether git config can make a push write refs its refspecs don't name.
+
+    @param push: the push.
+    @param run: runs git.
+    @param remote: the remote it goes to, by name or URL.
+    @param named: whether the remote is named, so its own config applies.
+    @param alone: the branches it gives with no destination.
+    @returns whether it can: a mirror remote, `push.followTags`, `remote.<name>.push`,
+        `push.default=matching` for a push with no refspec, or an upstream of another name.
+    """
+    def config(*args: str) -> Optional[str]:
+        return git_output(push, run, "config", *args)
+
+    bare = not push.refspecs
+    if ((named and config("--type=bool", "--get", f"remote.{remote}.mirror") == "true")
+            or config("--type=bool", "--get", "push.followTags") == "true"
+            or (named and alone and config("--get-all", f"remote.{remote}.push"))):
+        return True
+    default = config("--get", "push.default")
+    if bare and default == "matching":
+        return True
+    if not bare and default not in {"upstream", "tracking"}:
+        return False  # only these send a branch given alone to its upstream
+    return any(config("--get", f"branch.{branch}.merge") not in {None, f"refs/heads/{branch}"}
+               for branch in alone)
+
+
+def names_a_tag(push: GitPush, run: Runner, names: list[str]) -> bool:
+    """Tell whether a short name a push gives is also a tag's here, so git may push the tag.
+
+    @param push: the push.
+    @param run: runs git.
+    @param names: the short names it gives.
+    @returns whether one is, or the repo's tags can't be read. A tag only the remote has goes
+        unseen.
+    """
+    if not names:
+        return False
+    tags = [f"refs/tags/{name}" for name in names]
+    try:
+        return bool(run([*push.git, "for-each-ref", "--format=%(refname)", *tags], push.cwd,
+                        push.env).strip())
+    except RuntimeError:
+        return True
 
 
 def forge_repo(call: ForgeHold, run: Runner) -> str:
