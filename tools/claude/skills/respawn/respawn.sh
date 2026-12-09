@@ -15,8 +15,7 @@
 #   respawn.sh [delay-seconds]  wait this long first (default 10) so the current turn can end,
 #                               then restart the session
 #   respawn.sh --wait [hours]   restart nothing: mark the session as waiting and wait up to this
-#                               long (default 24) for someone else to restart it, as catchup.py
-#                               does for a session whose launch folder isn't trusted
+#                               long (default 24) for another session or catchup.py to restart it
 
 set -uo pipefail
 
@@ -74,8 +73,10 @@ else
   sleep "${1:-10}"
   if ! out="$(claude respawn "${id}" 2>&1)"; then
     case "$out" in
-      # "inside itself": 2.1.340 refuses a restart sent from the session's own process (Dec 8).
-      *"not trusted"*|*"inside itself"*) echo "RESPAWN FAILED: ${out}. Run this helper again with --wait, then ask the user to run claude-catchup in a terminal" ;;
+      *"not trusted"*) echo "RESPAWN FAILED: ${out}. Run this helper again with --wait, then ask the user to run claude-catchup in a terminal" ;;
+      # "inside itself": 2.1.340 refuses a restart sent from the session's own process, and
+      # accepts one sent from another session (Dec 8).
+      *"inside itself"*) echo "RESPAWN FAILED: ${out}. Run this helper again with --wait, then ask another session to send the restart (Step 2)" ;;
       *) echo "RESPAWN FAILED: ${out}" ;;
     esac
     exit 1

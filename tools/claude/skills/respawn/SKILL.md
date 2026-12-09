@@ -5,10 +5,10 @@ description: >-
   and pick its long-running work back up in the new process. Writes what a restart drops
   (monitors, a self-paced /loop wakeup, workflows, the task in progress) into a handoff note,
   restarts the session from a background command that outlives the restart (or, where Claude Code
-  won't let it restart itself, waits for the user to run claude-catchup), and re-arms everything
-  from the note when that command's completion wakes the new process. Use for
-  "respawn", "restart this session", "get this session onto the latest version". Background
-  sessions only; with --all, asks every other background session to respawn itself.
+  won't let it restart itself, waits for another session or the user's claude-catchup to send the
+  restart), and re-arms everything from the note when that command's completion wakes the new
+  process. Use for "respawn", "restart this session", "get this session onto the latest version".
+  Background sessions only; with --all, asks every other background session to respawn itself.
 ---
 
 # respawn — restart this session without dropping its watches
@@ -56,18 +56,18 @@ interactive Claude Code session, say that exiting and running `claude --continue
 installed version; in any other agent, say that respawn only applies to Claude Code. Then stop.
 
 Then check where the session was launched: the trust check uses that directory, which the job's
-`state.json` records as `cwd`. The `cwd` in `claude agents --json` follows an `EnterWorktree`, so
-it isn't the one (a session launched in home and moved into a repo worktree was still refused, Oct
-30). Sent from a background command, `claude respawn` refuses a session in a workspace Claude Code
+`state.json` records as `cwd`. The `cwd` in `claude agents --json` follows an `EnterWorktree`, so it
+isn't the one (a session launched in home and moved into a repo worktree was still refused, Oct 30).
+Sent from a background command, `claude respawn` refuses a session in a workspace Claude Code
 doesn't trust ("Workspace not trusted", seen Oct 26 for a home-launched session). Read whether it's
 trusted from `~/.claude.json`, `projects["<launch dir>"].hasTrustDialogAccepted`, rather than
 assuming. Home never is: Claude Code doesn't save trust for it (accepted Nov 12, still false after
 the session exited), so don't suggest accepting it. A restart keeps the launch folder, so an
-untrusted session takes Step 2's waiting route every time; only one started from a trusted folder
-avoids it. To move one for good, write the handoff note, stop it (`claude stop <id>`), and run
-`cd <trusted folder> && claude --bg --resume <its sessionId> --fork-session`: that continues the
-conversation there as a new session with a new ID, idle until a message tells it to pick up from
-the note (2.1.323, Nov 12). Without `--fork-session`, run from a background command, it tries to
+untrusted session takes Step 2's `claude-catchup` route every time; only one started from a trusted
+folder avoids it. To move one for good, write the handoff note, stop it (`claude stop <id>`), and
+run `cd <trusted folder> && claude --bg --resume <its sessionId> --fork-session`: that continues the
+conversation there as a new session with a new ID, idle until a message tells it to pick up from the
+note (2.1.323, Nov 12). Without `--fork-session`, run from a background command, it tries to
 continue the old session in home and is refused. Nothing it had running comes along, background
 commands included. `claude rm <old id>` clears the old entry and deletes its job folder, note and
 `tmp/` scripts with it, so run it only once the copy has picked up and copied what it still needs.
@@ -89,24 +89,32 @@ holds the files it restarts the session from. List:
 
 ## Step 2 — Start the restart and end the turn
 
-**From Claude Code 2.1.340 on, take the waiting route below every time.** That version refuses a
-restart sent from the session's own process, from a trusted launch folder too (Dec 8). The refusal
-comes from the installed binary the helper calls, so read the version with `claude --version`, not
-from the session. Only on an earlier version, from a trusted launch folder, run
-`bash <skill folder>/respawn.sh` with `run_in_background: true`. It waits 10 seconds, restarts the
-session, waits for the new process to come up, and only then exits.
+**Before Claude Code 2.1.340, from a trusted launch folder**, run `bash <skill folder>/respawn.sh`
+with `run_in_background: true`. It waits 10 seconds, restarts the session, waits for the new
+process to come up, and only then exits. End the turn at once with one line, e.g. `Respawning in
+~10s; I'll pick up from the handoff note.` Any tool call still running when the restart lands is
+cut off.
 
-End the turn at once with one line, e.g. `Respawning in ~10s; I'll pick up from the handoff note.`
-Any tool call still running when the restart lands is cut off.
+**From 2.1.340 on, another session sends the restart.** That version refuses a restart sent from
+the session's own process, from a trusted launch folder too, and accepts one sent from a different
+session (both Dec 8). The refusal comes from the installed binary the helper calls, so read the
+version with `claude --version`, not from the session. Run `bash <skill folder>/respawn.sh --wait`
+the same way: it restarts nothing, marks the session as waiting, and exits once someone else's
+restart has brought up the new process, so its notice still wakes you. Then, unless the message
+that asked for this respawn says its sender sends the restart (fleet mode does), `SendMessage` one
+other live background session from `claude agents --json`, an idle one if there is one: "Restart
+request: please run `sleep 15; claude respawn <this session's id>` as a background command, so it
+lands after my turn ends. Claude Code won't let a session restart itself. Reply only if it fails,
+with its output." If the delivery notice says the message is held, ask another. End the turn with
+`needs input: <peer> is restarting this session; if it hasn't within five minutes, run
+claude-catchup in a terminal`.
 
-**On 2.1.340 or later, or in an untrusted launch folder**, run
-`bash <skill folder>/respawn.sh --wait` the same way instead. It restarts nothing: it marks the
-session as waiting and exits once someone else's restart has brought up the new process, so its
-notice still wakes you. End the turn with `needs input: run claude-catchup in a terminal to restart
-this session`. That's `python3 -I <skill folder>/catchup.py` (the dotfiles repo's `zsh/README.md`
-aliases it): it restarts every waiting session from its launch folder in the user's terminal, the
-only place the restart is accepted. A trusted folder elsewhere doesn't do: run from `~/code`, it
-failed (Nov 12).
+**In an untrusted launch folder**, on any version, run `respawn.sh --wait` the same way and ask no
+peer: a restart sent from a background command is refused there, and a peer's would be one. End
+the turn with `needs input: run claude-catchup in a terminal to restart this session`. That's
+`python3 -I <skill folder>/catchup.py` (the dotfiles repo's `zsh/README.md` aliases it): it
+restarts every waiting session from its launch folder in the user's terminal, the only place the
+restart is accepted. A trusted folder elsewhere doesn't do: run from `~/code`, it failed (Nov 12).
 
 ## Step 3 — Pick up in the new process
 
@@ -138,7 +146,7 @@ detached (2.1.326, Nov 16):
 - **`RESPAWN FAILED` or `RESPAWN UNCONFIRMED`**: you're still the old process, and everything
   you had running still is. Re-arm nothing. Quote the line, keep the note for a retry, and stop;
   for a "not trusted" refusal, or "can't be restarted from inside itself" (2.1.340, Dec 8, from a
-  trusted folder), take Step 2's waiting route instead.
+  trusted folder), take Step 2's route for that case instead.
 
 ## Step 4 — Capture learnings (self-educate)
 
@@ -174,23 +182,27 @@ once it has reported.
    job's `state.json`: `cliVersion` there isn't rewritten by a respawn (still 2.1.323 after a
    confirmed restart onto 2.1.325, Nov 13). `lsof -p <pid> -a -d txt -Fn`, with the row's `pid`,
    names the binary (`…/claude/versions/<version>`).
-2. **Sort out the ones that will wait**: all of them when `claude --version` is 2.1.340 or later,
-   else those in an untrusted workspace, read as in Step 0. They take Step 2's waiting route, so
-   the user runs `claude-catchup` once they're ready.
+2. **Sort out who sends each restart.** One in an untrusted workspace, read as in Step 0, waits
+   for the user's `claude-catchup`. Of the rest, each restarts itself before 2.1.340 (by
+   `claude --version`); from 2.1.340, this session sends their restarts.
 3. **Show the plan and wait for a go-ahead**: each session to be asked, and whether `claude-catchup`
    will be needed. A restart cuts off whatever each session is doing, so don't send unasked.
 4. **Ask each one**: `SendMessage` to its name from `ListAgents`, with "Run the respawn skill to
-   restart this session onto the installed Claude Code version." Each then runs Steps 0–4 itself,
-   so every restart gets its own handoff note and pickup.
-5. **Report once the untrusted ones are ready.** `python3 -I <skill folder>/catchup.py --list`
-   shows each as `would restart … it wakes itself once back` when its note is written and its
-   waiting helper runs; watch for that with a Monitor on an until-loop, for up to 10 minutes. Say
-   who was asked. With untrusted ones, end on `needs input: run claude-catchup in a terminal`,
-   naming any not ready by then; with none, end on `result:`. This session isn't among them; if it
-   needs restarting too, run `/respawn` here afterwards.
+   restart this session onto the installed Claude Code version." To one this session restarts, add
+   "Take Step 2's waiting route; I'll send the restart once you're waiting." Each then runs Steps
+   0–4 itself, so every restart gets its own handoff note and pickup.
+5. **Restart the ones waiting on this session, then report.** `python3 -I <skill
+   folder>/catchup.py --list` shows each as `would restart … it wakes itself once back` when its
+   note is written and its waiting helper runs; watch for that with a Monitor on an until-loop, for
+   up to 10 minutes. Give each 15 seconds after it shows ready, so its turn has ended, then run
+   `claude respawn <id>` for it and check its `pid` changed in `claude agents --json`. Say who was
+   asked and who was restarted. With untrusted ones, end on `needs input: run claude-catchup in a
+   terminal`, naming any not ready by then; with none, end on `result:`. This session isn't among
+   them; if it needs restarting too, run `/respawn` here afterwards, which asks one of them.
 
 ## Hard constraints
 
 - **Never restart a background command or subagent** after a respawn. They're still running.
-- **Never run `claude respawn` yourself.** Run the helper, which outlives the restart. Running
-  `claude respawn` directly from a tool call cuts off that call, and nothing wakes the new process.
+- **Never run `claude respawn` on this session yourself.** Run the helper, which outlives the
+  restart. Running it on this session from a tool call cuts off that call, and nothing wakes the new
+  process. Restarting another session that's waiting, in fleet mode or on its request, is fine.
