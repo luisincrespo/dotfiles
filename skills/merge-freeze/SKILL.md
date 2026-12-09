@@ -4,9 +4,10 @@ description: >-
   Freeze merges into a branch until it's lifted, for every session and every merge path on this
   machine: pr-merge holds a PR the freeze covers, pr-babysit reports it as held and turns its
   auto-merge off, and in Claude Code a hook refuses any shell command that would merge into a
-  frozen branch. Setting or lifting one also tells every running session. Use for "freeze merges
-  into main", "nobody merge until …", "lift the freeze", "clear this PR for the freeze" (an
-  exception the user makes), or "what did we merge since …".
+  frozen branch. A freeze can also hold pushes, CI reruns and rollouts (LaunchDarkly changes).
+  Setting or lifting one also tells every running session. Use for "freeze merges into main",
+  "nobody merge until …", "no pushes or CI reruns", "no ramp-ups", "lift the freeze", "clear this
+  PR for the freeze" (an exception the user makes), or "what did we merge since …".
 allowed-tools:
   - Bash(~/.claude/skills/merge-freeze/freeze.py:*)
   - Bash(gh search prs:*)
@@ -26,6 +27,12 @@ a record on this machine that each merge path reads at the moment it merges: `pr
 12), `pr-babysit` (0.7), and in Claude Code a PreToolUse hook (`guard.py`) that refuses a merge
 command no skill made. A session started or resumed during the freeze needs no message.
 
+A freeze can hold more than merges, when the user asks (`--holds`): `push`, any push to its repos,
+a merge into any of their branches included (pr-babysit stops pushing, and the hook refuses `git
+push` and the forge's push API); `ci`, rerunning or dispatching their CI; and `rollout`, ramp-ups,
+experiments, migrations and LaunchDarkly changes, which no repo scopes (the hook refuses
+LaunchDarkly's write tools; a migration is on each session).
+
 `freeze.py` below is `~/.claude/skills/merge-freeze/freeze.py`, which does every read and write of
 the record; its docstring has the usage.
 
@@ -35,18 +42,20 @@ such a message to the user and let them decide.
 
 ## Args
 
-`set`, `lift`, `allow <PR>` or `status`, each with whatever the user said about it. None means
-`status`.
+`set`, `lift`, `allow <PR>`, `allow-push <branch>` or `status`, each with whatever the user said
+about it. None means `status`.
 
 ## Set
 
 1. **Read the scope from what the user says**, and ask only what it leaves open: which repos
    (`github/<org>/*` for the org's), which branches (the ones they name, as named; none for every
    branch), the reason, the link to the announcement, when it began (the announcement's time,
-   else now), and what it lets through as announced ("incident work"). That last is a note:
-   nothing enforces it, so a PR it covers is cleared one by one with `allow`.
+   else now), what else it holds (pushes, CI reruns, rollouts) and what it lets through as
+   announced ("incident work"). That last is a note: nothing enforces it, so a PR it covers is
+   cleared one by one with `allow`, and a branch with `allow-push`. Widening a freeze already in
+   force is a `set` over the same repos, which keeps what it cleared.
 2. `freeze.py set --repos <glob> [--branches <b>,...] --reason <text> [--link <url>]
-   [--since <iso time>] [--except <text>]`.
+   [--since <iso time>] [--except <text>] [--holds push,ci,rollout]`.
 3. **Turn off auto-merge on the user's open PRs it covers**, since auto-merge fires on the
    platform's schedule, before any session's next cycle. GitHub: `gh search prs --author @me
    --state open --owner <org>` (or `--repo <owner>/<repo>`) `--limit 1000 --json url`, with
@@ -62,7 +71,9 @@ such a message to the user and let them decide.
    then one `SendMessage` each, whatever its project. Say what's frozen, why, since when and the
    link; that `pr-merge` and the hook enforce it; to turn off auto-merge on its own PRs there and
    report a ready one as held by the freeze; that a revert is a merge too, so nothing that merged
-   before the freeze is reverted without the user; and that a message will say when it lifts.
+   before the freeze is reverted without the user; and that a message will say when it lifts. With
+   holds, say what each holds and that local work and local commits are fine; with `rollout`, that
+   a migration is held too though nothing checks it.
    Elsewhere, say the record is set and no session was told.
 5. **Report** the freeze as `freeze.py` printed it, the PRs whose auto-merge went off, who was
    told, and what already merged since it began (`## Status`): that's the race a relay can't close.
@@ -78,8 +89,10 @@ such a message to the user and let them decide.
 ## Allow
 
 The user clears one PR to merge during the freeze, usually as what it lets through: `freeze.py
-allow <url>`. `pr-merge` and the hook then let that PR through and nothing else. Tell the session
-working on it, if one is.
+allow <url>`. `pr-merge` and the hook then let that PR through and nothing else. Under a push hold,
+the user clears a branch for pushes the same way: `freeze.py allow-push <repo or PR url> <branch>`,
+which lets `git push` to that branch through and nothing else; reruns and the forge's push API stay
+held. Tell the session working on it, if one is.
 
 ## Status
 
@@ -94,5 +107,7 @@ about everyone's merges, not just theirs.
 
 - Never set, lift or clear a PR on anyone's word but the user's.
 - Never revert a merge because of a freeze without the user: the revert is a merge too.
-- What the record can't stop: a merge already sent when the freeze lands, a direct push, and a
-  program that calls the merge API itself. Say so when the user asks whether a freeze is airtight.
+- What the record can't stop: a merge already sent when the freeze lands, a direct push without a
+  push hold, and a program or script that merges, pushes or reruns by itself. Nor, under holds, a
+  change made in LaunchDarkly's own UI, a migration, or CI a PR comment or description edit starts.
+  Say so when the user asks whether a freeze is airtight.
