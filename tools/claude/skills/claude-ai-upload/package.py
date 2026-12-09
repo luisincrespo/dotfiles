@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Package an installed skill as the ZIP claude.ai's skill upload takes, and record uploads.
+"""Package an installed skill as the archive claude.ai's skill upload takes, and record uploads.
 
 Usage:
-  package.py build <skill>          build the ZIP; print its path and a summary
+  package.py build <skill>          build the archive; print its path and a summary
   package.py mark-uploaded <skill>  record that the last build is now live on claude.ai
 
 The copy is built from ~/.claude/skills/<skill>, so the private overlay comes with it. Its name,
-description and refresh window come from local config chat_skill_uploads["claude.ai"]. The ZIP
+description and refresh window come from local config chat_skill_uploads["claude.ai"]. The
+archive is a ZIP named `.skill`, since claude.ai's upload-new-version picker greys out `.zip`, and
 goes under ~/.agents/local/build/, outside both repos, since it holds private files.
 """
 
@@ -214,7 +215,7 @@ def build(skill):
     (folder / "refs").mkdir(exist_ok=True)
     (folder / "refs" / "chat-copy.md").write_text(chat_copy_note(skill, config, heads, today), encoding="utf-8")
 
-    archive = BUILD / f"{name}.zip"
+    archive = BUILD / f"{name}.skill"
     files = sorted(p for p in folder.rglob("*") if p.is_file())
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
         for path in files:
