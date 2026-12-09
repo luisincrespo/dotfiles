@@ -276,9 +276,10 @@ For each unit:
   merge, run `Skill(post-merge-cleanup)` for it as `pr-merge` would have (dependents, ledger,
   branch); for a close, mark the unit `closed` and ask the user what becomes of its work. Either
   way, drop its Monitor only.
-- **`pr-merge` does not confirm before merging.** If the user adds a merge precondition the platform
-  can't see (an RC cut, a freeze) and then steps away, pause the task rather than let the condition
-  lift unattended: set the ledger's `paused` to the reason, stop the loop **and** every Monitor of
+- **`pr-merge` does not confirm before merging.** A merge freeze the user announces goes in
+  `merge-freeze`'s record, which `pr-merge` enforces. If the user adds another merge precondition
+  the platform can't see (an RC cut) and then steps away, pause the task rather than let the
+  condition lift unattended: set the ledger's `paused` to the reason, stop the loop **and** every Monitor of
   the task (a Monitor event would otherwise still run a cycle), and resume with `--resume`, which
   clears it. A firing that finds `paused` set does nothing.
 - `post-merge-cleanup` marks the unit `merged`, advances any stacked dependents, and — on the
