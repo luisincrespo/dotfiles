@@ -140,7 +140,7 @@ every other agent for the second, and there is one file behind both.
 | `pr-review` | Reviews someone else's PR, inline, in your voice, never posting without approval |
 | `my-voice` | Drafts outward-facing writing (Slack, PR comments, descriptions) in your voice |
 | `maintain-dotfiles` | Lands changes to this repo pair — judges public vs private, groups by concern, commits, pushes, resyncs |
-| `own` | Runs a standing role on a project, an area's owner or its lead, from notes that outlive the session |
+| `own` | Runs a standing role: a project area's owner, a project's lead, or the workshop's chief, from notes that outlive the session |
 | `usage-insights` | Reads the skills' run log, the review pass log and the transcripts for what's worth improving |
 | `merge-freeze` | Holds merges into a branch until it's lifted, and pushes, CI reruns and rollouts when asked, across every session, a hook included |
 

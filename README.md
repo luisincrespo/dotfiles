@@ -96,6 +96,21 @@ Three of those placements aren't preferences. A Devin plugin's always-on rule mu
 path can't traverse `..` — so the root-level layout is forced, and it happens to be the neutral
 standard anyway.
 
+## The workshop
+
+The skills and config here, and the sessions working in them, make up **the workshop**. Most of
+those sessions are tasks, which close when their work merges (`deliver`, `pr-review`). Some hold a
+standing role on a project, such as its rollout or its tracking, with a lead for the project as a
+whole (`own`). One role sits above the projects: the **chief**, which keeps the workshop itself
+current, landing the skill changes sessions make and telling running sessions when their copy is
+stale (`maintain-dotfiles`), and takes what no project owns or every session must hear, such as a
+merge freeze.
+
+The workshop isn't a project: no tracker holds its tickets, and nothing that works over projects
+sees the chief. It's optional, too. Every skill runs without a chief, which only does on one
+schedule what you'd otherwise run by hand. What the skills leave to you stays yours: setting or
+lifting a freeze, a skill change consequential enough to need your OK, anything sent or published.
+
 ## Make it yours
 
 This setup is opinionated on purpose, and built to be shared. The skills, the review passes and
