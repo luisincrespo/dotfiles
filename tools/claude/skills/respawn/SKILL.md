@@ -110,7 +110,8 @@ with its output." If the delivery notice says the message is held, ask another. 
 claude-catchup in a terminal`. A peer in auto mode can have the restart refused by its classifier
 ("[Destructive or Unwanted Actions]", 2.1.341, Dec 9): ask no other peer, since that's working
 around a safety check, and end with the terminal line, naming `cd <launch folder> && claude
-respawn <id>`; the `--wait` helper still wakes you.
+respawn <id>` in a terminal of its own: typed as `!` in this session it runs inside it and is
+refused ("can't be restarted from inside itself", Dec 9). The `--wait` helper still wakes you.
 
 **In an untrusted launch folder**, on any version, run `respawn.sh --wait` the same way and ask no
 peer: a restart sent from a background command is refused there, and a peer's would be one. End
