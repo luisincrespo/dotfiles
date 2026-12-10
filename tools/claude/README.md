@@ -143,6 +143,7 @@ every other agent for the second, and there is one file behind both.
 | `own` | Runs a standing role: a project area's owner, a project's lead, or the flight deck's Air Boss, from notes that outlive the session |
 | `usage-insights` | Reads the skills' run log, the review pass log and the transcripts for what's worth improving |
 | `merge-freeze` | Holds merges into a branch until it's lifted, and pushes, CI reruns and rollouts when asked, across every session, a hook included |
+| `shared-state` | Carries config, the freeze record, roles' notes and project skills to other machines and cloud sessions, through a backend the user picks |
 
 **Every one of them self-educates.** Each ends by asking whether the run warranted a durable edit,
 and routes what it finds by portability — repo- or employer-specific facts to `~/.agents/local/`, a
@@ -168,6 +169,34 @@ Chrome once you approve it. Three things follow:
   `maintain-dotfiles` folds it into the corpus; with no inbox, the chat hands it back to paste.
 
 The copy holds the private examples, so it stays in your account, shared with no one.
+
+## Cloud sessions
+
+A Claude Code cloud session (claude.ai/code) starts from the repos it's given: nothing under
+`~/.claude` on your machine reaches it, so neither the rules nor these skills do. Two ways in:
+
+- **The environment's setup script**, which runs as root before Claude starts and can fetch a
+  public repo, so it can run the installer as a machine would:
+
+  ```shell
+  git clone --depth 1 https://github.com/<you>/dotfiles ~/code/dotfiles
+  [ -d dotfiles-private ] && export DOTFILES_PRIVATE="$PWD/dotfiles-private"
+  ~/code/dotfiles/tools/claude/install.sh
+  ```
+
+  The script can't use the environment's secrets or fetch a private repo, but a private repo
+  attached to the environment is already cloned when it runs, which is what the second line
+  catches. A cloud session loads `~/.claude/skills` at start the way a local one does: confirm with
+  `/skills` in the first session after adding the script. The desktop preferences it merges
+  (fullscreen, the notification channel) do nothing there.
+- **Account skills**: `claude-ai-upload` puts a skill in your claude.ai account, and cloud
+  sessions get those. A snapshot, as for chats.
+
+The flight deck's state reaches a cloud session only through a `shared-state` backend: set
+`AGENTS_STATE` as an environment variable on the environment, and attach the store's repo for a git
+backend. A session here may be allowed to push only its own branch: then it reads shared state but
+can't change it, and `freeze.py` says `NOT SHARED` for a freeze set there. Cloud scheduled tasks
+start a fresh session each run, so a role's duties carry over through its notes in the backend.
 
 ## Also read by Devin
 

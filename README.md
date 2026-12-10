@@ -37,8 +37,10 @@ Roughly in order — each step has something later that depends on it.
    machine-local files and install plugins: [`tools/claude/README.md`](./tools/claude/README.md).
 8. **Forge CLIs** — `gh auth login`, plus `glab auth login` if the job uses GitLab. Both
    need a real terminal for the browser handshake.
-9. **Devin**, if you use it — one key in `~/.config/devin/config.json` points it at the Claude
-   config, so the same rules and skills serve both: [`tools/devin/README.md`](./tools/devin/README.md).
+9. **Other harnesses**, the ones you use. Codex, Gemini CLI and Cursor read the skills from
+   `~/.agents/skills/`, which `./tools/agents/install.sh` fills from what step 7 assembled, along
+   with the rules for Codex and Gemini: then each one's README under `tools/` for its hook and what
+   it lacks. Devin needs no step: [`tools/devin/README.md`](./tools/devin/README.md).
 
 Anything that prompts for `sudo` or opens a browser needs a TTY, so run it in a terminal
 window rather than through a pipe or an agent's shell.
@@ -73,8 +75,10 @@ links every directory there as a skill.
 | Path | | |
 |---|---|---|
 | `AGENTS.md` | the rules | **portable** — the cross-tool standard for agent instructions |
-| `skills/` | the skills | **portable** — `SKILL.md` is one format shared by Devin, Claude Code, Copilot and Windsurf |
+| `skills/` | the skills | **portable** — `SKILL.md` is the Agent Skills format, read by Claude Code, Codex, Gemini CLI, Cursor, Devin, Copilot and Windsurf |
 | `tools/claude/` | adapter | installer, settings, machine-local schemas, and the skills only Claude Code can run |
+| `tools/agents/` | adapter | links the assembled skills into `~/.agents/skills/`, read by Codex, Gemini CLI and Cursor, and the rules where those look |
+| `tools/codex/`, `tools/gemini/`, `tools/cursor/` | adapter | each harness's hook, rules and cloud notes; Gemini's settings |
 | `tools/devin/` | adapter | plugin packaging, config |
 | `.devin-plugin/` | adapter | plugin manifest — must sit at the repo root, not under `tools/` |
 | `.githooks/` | repo hygiene | leak guard; vendor-neutral |
@@ -88,8 +92,10 @@ file-by-file. Neither checkout ever holds the other's files, so publishing this 
 private half by accident. Without it, everything still installs; only `my-voice` runs thinner.
 
 Adding a tool means adding one directory under `tools/` that points it at `AGENTS.md` and
-`skills/`. Nothing in either needs to change, and nothing about them is Claude-specific despite
-Claude Code being the tool they were first written for.
+`skills/`. Nothing in either needs to change. The skills name Claude Code's tools, the harness they
+were first written for, but each stands for a capability:
+[`skills/deliver/refs/harness.md`](./skills/deliver/refs/harness.md) says which, and what a skill
+does on a harness without it.
 
 Three of those placements aren't preferences. A Devin plugin's always-on rule must be an
 `AGENTS.md` at the plugin root, its manifest must be at `.devin-plugin/plugin.json`, and its skills
@@ -105,6 +111,12 @@ or its tracking, with a lead for the project as a whole (`own`). One role sits a
 the **Air Boss**, which keeps the deck itself ready, landing the skill changes sessions make and
 telling running sessions when their copy is stale (`maintain-dotfiles`), and takes what no project
 owns or every session must hear, such as a hold on launches (a merge freeze).
+
+It runs on any harness that reads `AGENTS.md` and Agent Skills (Claude Code, Codex, Gemini CLI,
+Cursor, Devin), locally or in the cloud. A harness with fewer features flies it by hand in places:
+one cycle per turn where there are no wakeups, a role's inbox where sessions can't message each
+other. Its state is files on one machine, so it reaches another machine or a cloud session only
+through a backend you choose with `shared-state`, weighed for who can read and write it.
 
 The flight deck isn't a project: no tracker holds its tickets, and nothing that works over projects
 sees the Air Boss. It's optional, too. Every skill runs without an Air Boss, which only does on one

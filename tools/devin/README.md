@@ -74,7 +74,8 @@ Two ways to actually get them there:
 - **A plugin** — a bundle of skills, rules, hooks, MCP servers and subagents installed
   from a git repo or subfolder, and the one mechanism documented to work across cloud
   sessions, the CLI and Desktop alike. Needs a `.devin-plugin/plugin.json` and the skills
-  under `skills/`, which is where ours live. **Closed beta** — request access from Cognition support.
+  under `skills/`, which is where ours live. **Beta**, opt-in for enterprises as of Dec 2026 —
+  request access from Cognition support.
 - **Commit them into the work repo** under `.claude/skills/`. Simple, and works today —
   but it publishes personal skills into an employer's repo, which is the thing this repo
   is arranged to avoid. Only reasonable for a skill the team should have anyway.
@@ -143,10 +144,10 @@ would fix that — and it's one boolean governing every Claude import, so it wou
 Devin reading a **work repo's** own `.claude/` directory. On the monorepo here that's 48
 skills, 6 commands and 5 rules the team maintains.
 
-De-duplicating nine entries isn't worth losing forty-eight. Leave it on.
+De-duplicating our own entries isn't worth losing forty-eight. Leave it on.
 
 Cloud is unaffected either way: a cloud VM has no `~/.claude` to import from, so it sees the
-nine from the plugin and nothing doubled. That was the whole reason the import couldn't reach
+the plugin's skills and nothing doubled. That was the whole reason the import couldn't reach
 cloud in the first place.
 
 ### What does not work, so nobody re-investigates
@@ -172,7 +173,7 @@ Not needed while the source is public. It's the way in if the repo ever goes pri
 since a zip bypasses git entirely and needs no admin.
 
 `./tools/devin/package-plugin.sh` builds the bundle into `dist/` — the manifest, `AGENTS.md`
-and the nine skills — then verifies it, because a bundle that unpacks wrong fails silently in
+and every skill under `skills/` — then verifies it, because a bundle that unpacks wrong fails silently in
 the web UI.
 
 ```shell
@@ -196,12 +197,12 @@ in Devin's web editor — it's allowed, and it silently forks that copy from thi
 
 ```shell
 devin rules list      # expect: CLAUDE [Claude] and AGENTS [Standard], both always-on
-devin skills list     # expect: nine bare names, plus nine as /dotfiles:*
+devin skills list     # expect: each skill under skills/ twice, bare and as /dotfiles:*
 devin plugins list    # expect: dotfiles, installed at Personal scope
 ```
 
 Two rules and doubled skills is the **correct** result here, not a fault — see *Why the
-Claude import stays on*. A cloud session shows nine and one, since it has no `~/.claude`.
+Claude import stays on*. A cloud session shows each skill once, and one rule, since it has no `~/.claude`.
 
 Run `devin skills list` from **outside this repo**. Inside it, the skills resolve as
 project files via `./skills/`, which proves nothing about the user-level wiring —
