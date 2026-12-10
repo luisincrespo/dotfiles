@@ -87,7 +87,7 @@ Merges one open MR/PR **only when every condition holds**, after a local verific
 ## Phase 1: Merge conditions (ALL must hold; else return "not ready")
 
 1. `state == opened`.
-2. **Approved**: GitLab `glab api "projects/<repo_id>/merge_requests/<number>/approvals"` → `approved: true` and `approvals_required` met; GitHub `reviewDecision == "APPROVED"`.
+2. **Approved**: GitLab `glab api "projects/<repo_id>/merge_requests/<number>/approvals"` → `approved: true` and `approvals_required` met; GitHub `reviewDecision == "APPROVED"`. A repo that keeps approvals across pushes reads APPROVED on a review of an earlier commit: when commits have landed since, say which commit each human approval is on and what came after, whenever you tell the user where the PR stands (a user who learned at merge time that the only approval predated a scope change asked "who approved it?", Dec 9).
 3. **All threads resolved**: GitLab every `resolvable` discussion resolved; GitHub every review thread `isResolved == true` (issue-comment pseudo-threads don't count, but each new one must be in `state.addressed_thread_ids` — `pr-babysit` records replies there).
 4. `state.last_pipeline_id` status == `success`, counting a failing check as green only when it is in `NONBLOCKING_CHECKS` for this repo.
 5. **Platform mergeable**: GitLab `merge_status == "can_be_merged"` AND `!has_conflicts` AND `blocking_discussions_resolved`; GitHub `mergeable == "MERGEABLE"` AND `mergeStateStatus ∈ ["CLEAN", "HAS_HOOKS"]`. `UNSTABLE` passes only when every failing check is in `NONBLOCKING_CHECKS` for this repo; `BLOCKED`/`BEHIND`/`DIRTY` always fail.
