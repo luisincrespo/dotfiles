@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+"""Tests for flight-deck's pull, drift and resume logic. Run: `python3 <this file>`."""
+
+import json
+import os
+import subprocess
+import tempfile
+import time
+import unittest
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+from unittest import mock
+
+_loader = SourceFileLoader("flight_deck", str(Path(__file__).with_name("flight-deck")))
+fd = module_from_spec(spec_from_loader("flight_deck", _loader))
+_loader.exec_module(fd)
+
+IDENTITY = {"GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
+            "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com"}
+
+
+def sh(cwd: Path, *args: str, when: int = 0) -> str:
+    """Run git in a repo, optionally dating the commit `when` seconds from now."""
+    env = {**os.environ, **IDENTITY}
+    if when:
+        stamp = f"@{int(time.time()) + when} +0000"
+        env.update(GIT_AUTHOR_DATE=stamp, GIT_COMMITTER_DATE=stamp)
+    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True,
+                          check=True, env=env).stdout
+
+
+def write(repo: Path, path: str, text: str) -> None:
+    file = repo / path
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(text, encoding="utf-8")
+
+
+def commit(repo: Path, message: str, when: int = 0) -> None:
+    sh(repo, "add", "--all")
+    sh(repo, "commit", "--quiet", "-m", message, when=when)
+
+
+class PullTest(unittest.TestCase):
+    """A checkout behind its upstream, which another clone moves ahead."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        upstream = root / "upstream.git"
+        subprocess.run(["git", "init", "--quiet", "--bare", "-b", "main", str(upstream)], check=True)
+        self.mine, self.theirs = root / "mine", root / "theirs"
+        subprocess.run(["git", "clone", "--quiet", str(upstream), str(self.theirs)], check=True)
+        write(self.theirs, "skills/a/SKILL.md", "a")
+        write(self.theirs, "AGENTS.md", "rules")
+        commit(self.theirs, "first")
+        sh(self.theirs, "push", "--quiet", "origin", "HEAD:main")
+        subprocess.run(["git", "clone", "--quiet", str(upstream), str(self.mine)], check=True)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def advance(self, path: str, text: str) -> None:
+        write(self.theirs, path, text)
+        commit(self.theirs, f"change {path}")
+        sh(self.theirs, "push", "--quiet", "origin", "HEAD:main")
+
+    def test_a_local_edit_upstream_also_changed_stops_the_pull(self) -> None:
+        # Arrange
+        self.advance("AGENTS.md", "rules, upstream")
+        write(self.mine, "AGENTS.md", "rules, mine")
+        report = fd.Report()
+
+        # Act
+        fd.pull(self.mine, "dotfiles", False, report)
+
+        # Assert
+        self.assertIn("AGENTS.md", report.needs_you[0])
+        self.assertEqual((self.mine / "AGENTS.md").read_text(), "rules, mine")
+
+    def test_a_local_edit_elsewhere_is_kept_through_the_pull(self) -> None:
+        # Arrange
+        self.advance("skills/b/SKILL.md", "b")
+        write(self.mine, "AGENTS.md", "rules, mine")
+        report = fd.Report()
+
+        # Act
+        fd.pull(self.mine, "dotfiles", False, report)
+
+        # Assert
+        self.assertEqual(report.needs_you, [])
+        self.assertIn("new skill(s): b", report.done[0])
+        self.assertTrue((self.mine / "skills/b/SKILL.md").exists())
+        self.assertEqual((self.mine / "AGENTS.md").read_text(), "rules, mine")
+
+    def test_a_dry_run_pulls_nothing(self) -> None:
+        # Arrange
+        self.advance("skills/b/SKILL.md", "b")
+        report = fd.Report()
+
+        # Act
+        fd.pull(self.mine, "dotfiles", True, report)
+
+        # Assert
+        self.assertIn("would pull 1", report.done[0])
+        self.assertFalse((self.mine / "skills/b/SKILL.md").exists())
+
+
+class DriftTest(unittest.TestCase):
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.public, self.private, self.local = root / "public", root / "private", root / "local"
+        for repo in (self.public, self.private):
+            subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_an_override_older_than_upstreams_change_is_reported_with_the_count(self) -> None:
+        # Arrange
+        write(self.public, "skills/pr-review/refs/style.md", "v1")
+        commit(self.public, "v1", when=-300)
+        write(self.private, "skills/pr-review/refs/style.md", "mine")
+        commit(self.private, "override", when=-200)
+        for n in (2, 3):
+            write(self.public, "skills/pr-review/refs/style.md", f"v{n}")
+            commit(self.public, f"v{n}", when=-200 + n * 10)
+
+        # Act
+        found = fd.shadowed(self.public, self.private)
+
+        # Assert
+        self.assertEqual(found, [("skills/pr-review/refs/style.md", 2)])
+
+    def test_an_override_newer_than_upstream_is_quiet(self) -> None:
+        # Arrange
+        write(self.public, "AGENTS.md", "rules")
+        commit(self.public, "rules", when=-300)
+        write(self.private, "AGENTS.md", "my rules")
+        commit(self.private, "mine", when=-100)
+
+        # Act
+        found = fd.shadowed(self.public, self.private)
+
+        # Assert
+        self.assertEqual(found, [])
+
+    def test_a_new_setting_is_reported_once(self) -> None:
+        # Arrange
+        self.local.mkdir()
+        (self.local / "config.example.json").write_text(json.dumps({"//a": "", "a": 1, "b": 2}))
+        (self.local / "config.json").write_text(json.dumps({"a": 1}))
+
+        # Act
+        first = fd.new_config_keys(self.local, dry=False)
+        second = fd.new_config_keys(self.local, dry=False)
+
+        # Assert
+        self.assertEqual((first, second), (["b"], []))
+
+    def test_a_private_rules_file_missing_a_cited_rule_is_named(self) -> None:
+        # Arrange
+        write(self.private, "AGENTS.md", "\n".join(f"{n}. rule" for n in range(1, 13)))
+
+        # Act
+        missing = fd.missing_cited_rules(self.private)
+
+        # Assert
+        self.assertEqual(missing, [13])
+
+
+class ResumeTest(unittest.TestCase):
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.local = Path(self.tmp.name)
+        self.config = {
+            "flight_deck": {"air_boss": {"name": "air-boss"}},
+            "session_name_prefixes": {"linear:p1": "brand"},
+            "project_roles": {"linear:p1": {"lead": {"name": "brand-lead"},
+                                            "tracking": {"name": "brand-tracking"}}},
+        }
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def notes(self, *parts: str) -> None:
+        write(self.local, "/".join(("state", "roles", *parts, "notes.md")), "notes")
+
+    def test_only_roles_that_ran_here_before_are_resumed(self) -> None:
+        # Arrange
+        self.notes("flight-deck", "air-boss")
+        self.notes("linear-p1", "lead")
+
+        # Act
+        found = fd.roles(self.config, self.local)
+
+        # Assert
+        self.assertEqual([(r.name, r.command) for r in found],
+                         [("air-boss", "/own flight-deck"), ("brand-lead", "/own brand")])
+
+    def test_a_role_already_running_isnt_started_again(self) -> None:
+        # Arrange
+        self.notes("flight-deck", "air-boss")
+        (self.local / "config.json").write_text(json.dumps(self.config))
+        report = fd.Report()
+
+        # Act
+        with mock.patch.object(fd, "local_dir", return_value=self.local), \
+                mock.patch.object(fd.shutil, "which", return_value="/usr/bin/claude"), \
+                mock.patch.object(fd, "running_names", return_value={"air-boss"}), \
+                mock.patch.object(fd.subprocess, "run") as run:
+            fd.resume(False, report, start=True)
+
+        # Assert
+        run.assert_not_called()
+        self.assertEqual(report.running, ["air-boss: already running"])
+
+
+class AdoptTest(unittest.TestCase):
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.public, self.private = root / "public", root / "private"
+        for repo in (self.public, self.private):
+            subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
+        write(self.public, "skills/pr-review/refs/style.md", "upstream's")
+        commit(self.public, "first")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_an_edited_taste_file_moves_to_the_companion_and_the_public_one_is_restored(self) -> None:
+        # Arrange
+        write(self.public, "skills/pr-review/refs/style.md", "mine")
+
+        real_run = subprocess.run
+
+        def run(cmd, **kw):
+            """Run git for real, and stand in for the installer."""
+            if str(cmd[0]).endswith("install.sh"):
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+            return real_run(cmd, **kw)
+
+        # Act
+        with mock.patch.object(fd, "PUBLIC", self.public), \
+                mock.patch.dict(os.environ, {"DOTFILES_PRIVATE": str(self.private)}), \
+                mock.patch.object(fd.subprocess, "run", side_effect=run), \
+                mock.patch("builtins.print"):
+            code = fd.adopt(["skills/pr-review/refs/style.md"])
+
+        # Assert
+        self.assertEqual(code, 0)
+        self.assertEqual((self.private / "skills/pr-review/refs/style.md").read_text(), "mine")
+        self.assertEqual((self.public / "skills/pr-review/refs/style.md").read_text(), "upstream's")
+
+
+if __name__ == "__main__":
+    unittest.main()
