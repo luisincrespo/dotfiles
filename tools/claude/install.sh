@@ -24,9 +24,14 @@ CLAUDE_DIR="${HOME}/.claude"
 # and only this installer happens to sit in the Claude adapter.
 LOCAL_DIR="${HOME}/.agents/local"
 # A companion repo mirroring this one's layout, holding content that must not be
-# published. Sibling by convention; override with DOTFILES_PRIVATE. Absent is fine —
-# everything still installs, just without the private half.
-PRIVATE_ROOT="${DOTFILES_PRIVATE:-$(cd "${REPO_ROOT}/.." && pwd)/dotfiles-private}"
+# published. Sibling by convention, of the main checkout, so a worktree finds the same one;
+# override with DOTFILES_PRIVATE. Absent is fine — everything still installs, just without the
+# private half.
+MAIN_ROOT="$REPO_ROOT"
+if common="$(git -C "$REPO_ROOT" rev-parse --git-common-dir 2>/dev/null)"; then
+  MAIN_ROOT="$(cd "$REPO_ROOT" && cd "${common}/.." && pwd)"
+fi
+PRIVATE_ROOT="${DOTFILES_PRIVATE:-$(cd "${MAIN_ROOT}/.." && pwd)/dotfiles-private}"
 # Links are made from ~/.claude, so a relative DOTFILES_PRIVATE would resolve from there, not from
 # where install.sh ran: make it absolute when it exists.
 [[ -d "$PRIVATE_ROOT" ]] && PRIVATE_ROOT="$(cd "$PRIVATE_ROOT" && pwd)"
