@@ -176,12 +176,12 @@ This is the pipeline's loop-closer beyond a plain merge + cleanup. Only run when
    - **No ticket warranted** (too small, or the user says so), in a task whose project has no
      lead: write it to the configured personal backlog (local config `personal_backlog`) as one
      self-contained, pickup-ready page, placed where its `layout` says new entries go — that
-     destination is the source of truth, so don't also leave a local copy to drift. Whatever the destination, an entry
-     carries where it came from (a link to the PR, thread or ticket), a priority, and its area
-     when the backlog groups entries by one: the link is what lets a later session check the
-     finding still holds before picking it up. With none configured, or its connector
-     unavailable this session, fall back to a local markdown note with those fields as a short
-     header, and say which you used.
+     destination is the source of truth, so don't also leave a local copy to drift. Whatever the
+     destination, an entry carries where it came from (a link to the PR, thread or ticket), a
+     priority, and its area when the backlog groups entries by one: the link is what lets a later
+     session check the finding still holds before picking it up. With none configured, or its
+     connector unavailable this session, fall back to a local markdown note with those fields as
+     a short header, and say which you used.
    - **Do it now** (the user wants it acted on right away, as its own task): don't file it, and
      don't run it in this session. Send the lead role of the task's project (local config
      `project_roles` → `lead`) one self-contained `/deliver` brief per item: what to change and
