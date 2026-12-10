@@ -100,7 +100,9 @@
 
 **Inline comments only.** No review body, no top-level summary comment, unless a point genuinely
 can't attach to a specific line (rare). Cross-cutting points (e.g. a naming scheme) get anchored on
-the most relevant single declaration line.
+the most relevant single declaration line. No Request changes review either, even for a blocking
+comment: it reads as pedantic. The comment's wording carries the weight, and the approval waits
+until it's addressed.
 
 ## How drafts are shown to the user
 
