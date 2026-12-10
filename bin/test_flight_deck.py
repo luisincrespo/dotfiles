@@ -488,7 +488,6 @@ class MigrateTest(unittest.TestCase):
         self.assertEqual(sh(self.private, "status", "--short"), "")
         self.assertIn("0001-fd-prefix", self.ran())
 
-
     def test_a_session_paused_for_the_day_is_named_and_its_note_renamed(self) -> None:
         # Arrange
         note = self.home / ".claude" / "jobs" / "abc-123" / "tmp" / "eod-resume.md"
@@ -507,6 +506,106 @@ class MigrateTest(unittest.TestCase):
         told = "\n".join(report.next_steps)
         self.assertIn("still call the old names: area-a", told)
         self.assertIn("paused for the day and come back knowing the old names: lead-b", told)
+
+
+class MainTest(unittest.TestCase):
+    """Which runs main lets through to a command, and from where."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.public, self.other = root / "public", root / "other"
+        for repo in (self.public, self.other):
+            subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
+        self.claude = root / ".claude"
+        (self.claude / "skills").mkdir(parents=True)
+        self.patches = [mock.patch.object(fd, "PUBLIC", self.public),
+                        mock.patch.object(fd, "CLAUDE_DIR", self.claude),
+                        mock.patch.object(fd, "HOME", root),
+                        mock.patch.dict(os.environ, {"DOTFILES_PRIVATE": str(root / "private"),
+                                                     "AGENTS_LOCAL": str(root / "local")})]
+        for name in ("pull", "migrate", "resync", "sync", "settle_mode", "drift", "resume",
+                     "first_run_steps", "adopt", "changes"):
+            stub = [] if name == "migrate" else 0
+            self.patches.append(mock.patch.object(fd, name, return_value=stub))
+        for patch in self.patches:
+            patch.start()
+
+    def tearDown(self) -> None:
+        mock.patch.stopall()
+        self.tmp.cleanup()
+
+    def install_from(self, repo: Path) -> None:
+        (self.claude / "skills" / "fd-own").symlink_to(repo / "skills" / "fd-own")
+
+    def test_help_shows_the_usage_and_runs_nothing_for_every_command(self) -> None:
+        # Arrange
+        runs = [[command, flag] for command in fd.COMMANDS for flag in ("--help", "-h")]
+
+        # Act
+        with mock.patch("builtins.print") as printed:
+            codes = [fd.main(argv) for argv in runs]
+
+        # Assert
+        self.assertEqual(set(codes), {0})
+        self.assertEqual(printed.call_count, len(runs))
+        for name in ("migrate", "resync", "sync", "adopt", "changes", "drift"):
+            getattr(fd, name).assert_not_called()
+
+    def test_an_unknown_option_or_argument_is_refused_before_anything_runs(self) -> None:
+        # Arrange
+        runs = [["migrate", "--hlep"], ["start", "--dryrun"], ["status", "extra"],
+                ["sync", "--no-pull"], ["changes", "--all"], ["reconcile", "-x"], ["nope"]]
+
+        # Act
+        with mock.patch("builtins.print"):
+            codes = [fd.main(argv) for argv in runs]
+
+        # Assert
+        self.assertEqual(set(codes), {2})
+        for name in ("migrate", "resync", "sync", "drift", "changes"):
+            getattr(fd, name).assert_not_called()
+
+    def test_a_checkout_the_skills_dont_come_from_changes_nothing_on_the_machine(self) -> None:
+        # Arrange
+        self.install_from(self.other)
+
+        # Act
+        with mock.patch("builtins.print") as printed:
+            refused = [fd.main([command]) for command in ("migrate", "sync", "start")]
+            checked = fd.main(["migrate", "--check"])
+
+        # Assert
+        self.assertEqual((refused, checked), ([1, 1, 1], 0))
+        self.assertIn(str(self.other.resolve()), printed.call_args_list[0].args[0])
+        fd.resync.assert_not_called()
+        fd.sync.assert_not_called()
+
+    def test_the_installed_checkout_runs_as_before(self) -> None:
+        # Arrange
+        self.install_from(self.public)
+
+        # Act
+        with mock.patch("builtins.print"):
+            code = fd.main(["sync", "--dry-run"])
+
+        # Assert
+        self.assertEqual(code, 0)
+        fd.sync.assert_called_once_with([], True, mock.ANY)
+
+    def test_a_worktree_finds_the_companion_beside_its_main_checkout(self) -> None:
+        # Arrange
+        sh(self.public, "commit", "--quiet", "--allow-empty", "-m", "first")
+        tree = self.public / ".claude" / "worktrees" / "w"
+        sh(self.public, "worktree", "add", "--quiet", str(tree))
+        del os.environ["DOTFILES_PRIVATE"]
+
+        # Act
+        with mock.patch.object(fd, "PUBLIC", tree):
+            found = fd.private_root()
+
+        # Assert
+        self.assertEqual(found, self.public.resolve().parent / "dotfiles-private")
 
 
 class SyncTest(unittest.TestCase):

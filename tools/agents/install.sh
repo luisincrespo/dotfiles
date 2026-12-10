@@ -19,7 +19,12 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-PRIVATE_ROOT="${DOTFILES_PRIVATE:-$(cd "${REPO_ROOT}/.." && pwd)/dotfiles-private}"
+# The companion sits beside the main checkout, so a worktree finds the same one.
+MAIN_ROOT="$REPO_ROOT"
+if common="$(git -C "$REPO_ROOT" rev-parse --git-common-dir 2>/dev/null)"; then
+  MAIN_ROOT="$(cd "$REPO_ROOT" && cd "${common}/.." && pwd)"
+fi
+PRIVATE_ROOT="${DOTFILES_PRIVATE:-$(cd "${MAIN_ROOT}/.." && pwd)/dotfiles-private}"
 [[ -d "$PRIVATE_ROOT" ]] && PRIVATE_ROOT="$(cd "$PRIVATE_ROOT" && pwd)"
 CLAUDE_DIR="${HOME}/.claude"
 AGENTS_DIR="${HOME}/.agents"

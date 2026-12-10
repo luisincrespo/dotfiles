@@ -80,8 +80,20 @@ OVERLAID = ("skills/", "AGENTS.md")
 FETCH_TIMEOUT = 60
 
 
+def main_checkout(repo: Path) -> Path:
+    """@returns the repo's main checkout: the repo, or for a worktree, the one it was added from."""
+    common = out(repo, "rev-parse", "--git-common-dir")
+    if not common:
+        return repo
+    path = Path(common) if Path(common).is_absolute() else repo / common
+    return path.resolve().parent
+
+
 def private_root() -> Path:
-    return Path(os.environ.get("DOTFILES_PRIVATE") or PUBLIC.parent / "dotfiles-private").expanduser()
+    """@returns the companion: `$DOTFILES_PRIVATE`, else `dotfiles-private` beside the main
+    checkout, so a worktree's run finds the same one."""
+    return Path(os.environ.get("DOTFILES_PRIVATE")
+                or main_checkout(PUBLIC).parent / "dotfiles-private").expanduser()
 
 
 def local_dir() -> Path:
@@ -515,6 +527,31 @@ def link_self(dry: bool, report: Report) -> None:
         report.done.append(f"linked {BIN_LINK}")
     if str(BIN_LINK.parent) not in os.environ.get("PATH", "").split(os.pathsep):
         report.next_steps.append(f"add {BIN_LINK.parent} to your PATH, so `flight-deck` runs from anywhere")
+
+
+def installed_checkout() -> Optional[Path]:
+    """@returns the checkout the installed skills link into, when one does and it's still there.
+
+    The skills each harness loads come from that checkout, and what `start`, `migrate`, `sync` and
+    `adopt` change is this machine's (its config, rc files, hooks and links), so they run from it.
+    """
+    counts: dict[Path, int] = {}
+    for folder in (CLAUDE_DIR / "skills", HOME / ".agents" / "skills"):
+        if not folder.is_dir():
+            continue
+        for link in folder.iterdir():
+            if not link.is_symlink():
+                continue  # a private overlay's folder, or a project skill copied in
+            target = Path(os.readlink(link))
+            target = target if target.is_absolute() else link.parent / target
+            found = re.match(r"(.+?)/(?:tools/claude/)?skills/[^/]+/?$", target.as_posix())
+            if found:
+                counts[Path(found[1])] = counts.get(Path(found[1]), 0) + 1
+    private, local = private_root().resolve(), local_dir().resolve()
+    roots = {root.resolve(): n for root, n in counts.items() if is_repo(root)}
+    roots = {root: n for root, n in roots.items()
+             if root != private and not root.is_relative_to(local)}
+    return max(roots, key=roots.get) if roots else None
 
 
 def refresh_devin(dry: bool, report: Report) -> None:
@@ -1006,14 +1043,44 @@ def add_to_yours(file: Path, skill: str, rel: str, diff: str) -> None:
             f"once the platform rewords those lines.\n\n{fence}diff\n{diff.rstrip()}\n{fence}\n")
 
 
+COMMANDS = {
+    "start": ({"--no-pull", "--dry-run", "--start"}, False),
+    "status": (set(), False),
+    "sync": ({"--dry-run"}, True),
+    "migrate": ({"--dry-run", "--check"}, False),
+    "changes": (set(), False),
+    "reconcile": (set(), False),
+    "adopt": (set(), True),
+}
+"""Each command's options, and whether it takes paths."""
+
+
 def main(argv: list[str]) -> int:
-    args = [a for a in argv if not a.startswith("--")]
-    flags = {a for a in argv if a.startswith("--")}
+    args = [a for a in argv if not a.startswith("-")]
+    flags = {a for a in argv if a.startswith("-")}
     command = args[0] if args else ("start" if "--start" in flags else "")
-    dry = "--dry-run" in flags
-    if command not in {"start", "status", "reconcile", "adopt", "migrate", "changes", "sync"}:
+    if flags & {"-h", "--help"}:
         print(__doc__)
+        return 0
+    options, takes_paths = COMMANDS.get(command, (None, False))
+    wrong = [] if options is None else sorted(flags - options) + ([] if takes_paths else args[1:])
+    if options is None or wrong:
+        # A typo'd option dropped silently would run the real command: `migrate --help` once did.
+        if wrong:
+            print(f"flight-deck {command}: not an option here: {' '.join(wrong)}", file=sys.stderr)
+        print(__doc__, file=sys.stderr)
         return 2
+    dry = "--dry-run" in flags
+    changes_machine = command in {"start", "sync", "adopt"} or (command == "migrate"
+                                                                 and "--check" not in flags)
+    installed = installed_checkout() if changes_machine else None
+    if installed and installed != PUBLIC.resolve():
+        print(f"flight-deck: the installed skills come from {installed}, not this checkout "
+              f"({PUBLIC}), and `{command}` changes this machine for them. Run it from there: "
+              f"{installed / 'bin' / 'flight-deck'} {command}. To switch to this checkout, catch "
+              f"up there first, then run {PUBLIC / 'tools' / 'claude' / 'install.sh'}.",
+              file=sys.stderr)
+        return 1
     if command == "adopt":
         return adopt(args[1:]) if args[1:] else (print("adopt <path>...", file=sys.stderr) or 2)
     if command == "changes":

@@ -58,7 +58,8 @@ Two repos, split by what can be published, not by what a thing is:
 Find both the way `install.sh` does, since neither has a fixed location: this repo is the checkout
 this skill's folder resolves into (`git -C "$(dirname "$(readlink -f <skill folder>)")" rev-parse
 --show-toplevel`), and the companion is `$DOTFILES_PRIVATE` when it's set, else `dotfiles-private`
-beside this repo. Run every command below in those two, not wherever the session started.
+beside this repo's main checkout (the folder holding `git rev-parse --git-common-dir`, for a
+worktree). Run every command below in those two, not wherever the session started.
 
 `tools/claude/install.sh` overlays them into `~/.claude` **at install time**. Neither checkout
 ever holds the other's files — that is deliberate, and Step 3 below is why.
