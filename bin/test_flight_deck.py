@@ -468,5 +468,107 @@ class MigrateTest(unittest.TestCase):
         self.assertEqual((stuck, report.done), ([], []))
 
 
+class SyncTest(unittest.TestCase):
+    """What sync brings up to date after a push or pull, and what it names for someone else."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.public, self.private, self.local = root / "public", root / "private", root / "local"
+        for repo in (self.public, self.private):
+            subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
+        write(self.public, "skills/fd-my-voice/SKILL.md", "v1")
+        commit(self.public, "v1")
+        self.uploaded = sh(self.public, "rev-parse", "HEAD").strip()
+        write(self.local, "config.json", json.dumps({"chat_skill_uploads": {"claude.ai": {
+            "uploader": "fd-claude-ai-upload",
+            "skills": {"fd-my-voice": {"refresh_after_days": 7}}}}}))
+        self.now = fd.datetime(2026, 12, 10, 12, 0)
+        self.patches = [mock.patch.object(fd, "PUBLIC", self.public),
+                        mock.patch.dict(os.environ, {"DOTFILES_PRIVATE": str(self.private)})]
+        for patch in self.patches:
+            patch.start()
+
+    def tearDown(self) -> None:
+        for patch in reversed(self.patches):
+            patch.stop()
+        self.tmp.cleanup()
+
+    def uploaded_days_ago(self, days: int) -> None:
+        when = (self.now - fd.timedelta(days=days)).isoformat(timespec="seconds")
+        write(self.local, "state/chat-uploads.json", json.dumps({"claude.ai": {"fd-my-voice": {
+            "uploaded_at": when, "uploaded_commits": {"public": self.uploaded}}}}))
+
+    def test_a_copy_past_its_window_and_behind_its_skill_is_named_with_its_uploader(self) -> None:
+        # Arrange
+        self.uploaded_days_ago(10)
+        write(self.public, "skills/fd-my-voice/SKILL.md", "v2")
+        commit(self.public, "v2")
+
+        # Act
+        behind = fd.uploads_behind(self.local, self.now)
+
+        # Assert
+        self.assertEqual(behind, ["claude.ai's copy of fd-my-voice, uploaded 10 days ago, is 1 "
+                                  "commit(s) behind it: `/fd-claude-ai-upload` uploads a new one"])
+
+    def test_a_copy_inside_its_window_or_still_current_is_quiet(self) -> None:
+        # Arrange
+        write(self.public, "README.md", "a change elsewhere")
+        commit(self.public, "elsewhere")
+
+        # Act
+        self.uploaded_days_ago(10)
+        current = fd.uploads_behind(self.local, self.now)
+        write(self.public, "skills/fd-my-voice/SKILL.md", "v2")
+        commit(self.public, "v2")
+        self.uploaded_days_ago(3)
+        recent = fd.uploads_behind(self.local, self.now)
+
+        # Assert
+        self.assertEqual((current, recent), ([], []))
+
+    def test_a_changed_rules_file_stands_for_the_rules_sessions_read(self) -> None:
+        # Arrange
+        joined = self.local / "AGENTS.md"
+        write(self.local, "AGENTS.md", "joined")
+        claude = Path(self.tmp.name) / ".claude"
+        claude.mkdir()
+        (claude / "CLAUDE.md").symlink_to(joined)
+        write(self.private, "AGENTS.yours.md", "mine")
+        calls = []
+
+        def run(cmd, **kw):
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, "air-boss\tAGENTS.md\n", "")
+
+        report = fd.Report()
+
+        # Act
+        with mock.patch.object(fd, "CLAUDE_DIR", claude), \
+                mock.patch.object(fd.shutil, "which", return_value="/usr/bin/claude"), \
+                mock.patch.object(fd.subprocess, "run", side_effect=run):
+            fd.stale_sessions([str(self.private / "AGENTS.yours.md")], report)
+
+        # Assert
+        self.assertEqual(calls[0][2:], [str((self.private / "AGENTS.yours.md").resolve()),
+                                        str(joined.resolve())])
+        self.assertEqual(report.next_steps, ["session air-boss works from an old copy of "
+                                             "AGENTS.md: tell it to re-read them"])
+
+    def test_sync_waits_for_a_pending_migration_and_installs_nothing(self) -> None:
+        # Arrange
+        report = fd.Report()
+
+        # Act
+        with mock.patch.object(fd, "migrate", return_value=["0001-fd-prefix"]), \
+                mock.patch.object(fd, "resync") as resync:
+            fd.sync([], False, report)
+
+        # Assert
+        resync.assert_not_called()
+        self.assertIn("flight-deck migrate", report.needs_you[0])
+
+
 if __name__ == "__main__":
     unittest.main()

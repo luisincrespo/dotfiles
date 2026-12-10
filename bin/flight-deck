@@ -11,7 +11,8 @@ that needs a decision, listing it under "Needs you" instead. In order, it:
    `migrations/` that hasn't run here, so renames and moves upstream reach your companion, your
    config and the files outside the repos that name them;
 4. runs the installers: Claude Code's, which assembles the skills and rules, then the one for
-   Codex, Gemini CLI and Cursor where any of them is installed;
+   Codex, Gemini CLI and Cursor where any of them is installed; and refreshes the local Devin
+   plugin, a cached copy;
 5. records once whether you maintain this platform or run someone else's (`flight_deck.mode`), and
    reports drift (`reconcile`): edits here that upstream has moved past, private overrides that
    shadow a file upstream changed since, settings upstream added, rules the skills cite that a
@@ -22,7 +23,12 @@ that needs a decision, listing it under "Needs you" instead. In order, it:
 
 Usage:
     flight-deck start [--no-pull] [--dry-run]   set up or resume (`flight-deck --start` too)
-    flight-deck status                          what's installed, running and drifting; changes nothing
+    flight-deck status                          what's installed, running, drifting and behind;
+                                                changes nothing
+    flight-deck sync [<changed file>...]        after a push or pull: the installers and Devin's
+                                                copy, then what can't catch up on its own: running
+                                                sessions on an old copy of those files, and chat
+                                                app copies behind their skill
     flight-deck migrate [--dry-run]             catch up with the breaking changes pulled, alone
     flight-deck changes                         every breaking change, and whether it's run here
     flight-deck reconcile                       the drift, each item with its fix
@@ -39,7 +45,7 @@ import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
@@ -52,6 +58,7 @@ HOME = Path.home()
 CLAUDE_DIR = HOME / ".claude"
 BIN_LINK = HOME / ".local" / "bin" / "flight-deck"
 MIGRATIONS = PUBLIC / "migrations"
+SKILL_ROOTS = ("skills", "tools/claude/skills")
 
 PERSONAL_LAYER = (
     "AGENTS.md",
@@ -431,7 +438,7 @@ def changes() -> int:
     return 0
 
 
-# --- 4. install ---------------------------------------------------------------------------------------
+# --- 4. install and sync ------------------------------------------------------------------------------
 
 def harnesses() -> dict[str, bool]:
     """@returns which harnesses this machine has, by their command or their config folder."""
@@ -480,6 +487,134 @@ def link_self(dry: bool, report: Report) -> None:
         report.done.append(f"linked {BIN_LINK}")
     if str(BIN_LINK.parent) not in os.environ.get("PATH", "").split(os.pathsep):
         report.next_steps.append(f"add {BIN_LINK.parent} to your PATH, so `flight-deck` runs from anywhere")
+
+
+def refresh_devin(dry: bool, report: Report) -> None:
+    """Refresh the local Devin plugin, a cached copy that stays as it was until then."""
+    if not shutil.which("devin"):
+        return
+    if dry:
+        report.done.append("would refresh the local Devin plugin")
+        return
+    run = subprocess.run([str(PUBLIC / "tools" / "devin" / "sync-plugin.sh"), "--no-push"],
+                         capture_output=True, text=True)
+    if run.returncode != 0:
+        report.needs_you.append(f"refreshing the local Devin plugin failed: "
+                                f"{(run.stderr or run.stdout).strip()[-300:]}")
+    elif "Refreshing" in run.stdout:
+        report.done.append("refreshed the local Devin plugin")
+
+
+def resync(dry: bool, report: Report) -> None:
+    """Bring this machine's surfaces up to the checkouts: the installers, then Devin's copy."""
+    install(dry, report)
+    refresh_devin(dry, report)
+
+
+def uploads_behind(local: Path, now: Optional[datetime] = None) -> list[str]:
+    """Name each copy uploaded to a chat app that's past its refresh window and behind its skill.
+
+    A chat app keeps the copy it was given, so nothing else notices when the skill changes after.
+
+    @param now: the time to measure from; the clock when None.
+    @returns one line per copy, saying how far behind it is and what uploads a new one.
+    """
+    try:
+        uploads = json.loads((local / "state" / "chat-uploads.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    try:
+        config = json.loads((local / "config.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        config = {}
+    now = now or datetime.now()
+    repos = {"public": PUBLIC, "private": private_root()}
+    found = []
+    for surface, skills in uploads.items() if isinstance(uploads, dict) else ():
+        surfaces = config.get("chat_skill_uploads") if isinstance(config, dict) else None
+        conf = (surfaces or {}).get(surface) or {}
+        for skill, entry in (skills.items() if isinstance(skills, dict) else ()):
+            if not isinstance(entry, dict) or not entry.get("uploaded_at"):
+                continue
+            days = ((conf.get("skills") or {}).get(skill) or {}).get("refresh_after_days", 7)
+            try:
+                uploaded = datetime.fromisoformat(entry["uploaded_at"]).replace(tzinfo=None)
+            except ValueError:
+                continue
+            if now - uploaded <= timedelta(days=days):
+                continue
+            behind = 0
+            for role, sha in (entry.get("uploaded_commits") or {}).items():
+                repo = repos.get(role)
+                if not sha or repo is None or not is_repo(repo):
+                    continue
+                run = git(repo, "rev-list", "--count", f"{sha}..HEAD", "--",
+                          *(f"{root}/{skill}" for root in SKILL_ROOTS))
+                behind += int(run.stdout.strip() or 0) if run.returncode == 0 else 0
+            if behind:
+                uploader = conf.get("uploader")
+                how = f"`/{uploader}` uploads a new one" if uploader else "upload a new one"
+                age = (now - uploaded).days
+                found.append(f"{surface}'s copy of {skill}, uploaded {age} days ago, is {behind} "
+                             f"commit(s) behind it: {how}")
+    return found
+
+
+def rules_files() -> set[Path]:
+    """@returns the files the rules sessions start with are built from, in both repos."""
+    private = private_root()
+    return {(PUBLIC / "AGENTS.md").resolve(), (private / "AGENTS.md").resolve(),
+            (private / "AGENTS.yours.md").resolve()}
+
+
+def stale_sessions(files: list[str], report: Report) -> None:
+    """Name each running session that works from an older copy of one of the files.
+
+    @param files: the changed files that alter what a skill does, or the rules.
+    """
+    if not files:
+        return
+    if not shutil.which("claude"):
+        report.next_steps.append("sessions on an old copy of the changed files can't be listed "
+                                 "here: only Claude Code's can")
+        return
+    paths = [Path(f).expanduser().resolve() for f in files]
+    rules = CLAUDE_DIR / "CLAUDE.md"
+    if rules.exists() and any(p in rules_files() for p in paths):
+        # Sessions read the rules through ~/.claude/CLAUDE.md, which may be a file joined from
+        # two others at install: the installer just rebuilt it, so it stands for them.
+        paths.append(rules.resolve())
+    script = PUBLIC / "skills" / "fd-usage-insights" / "stale_sessions.py"
+    run = subprocess.run([sys.executable, str(script), *map(str, dict.fromkeys(paths))],
+                         capture_output=True, text=True)
+    if run.returncode != 0:
+        report.needs_you.append(f"couldn't list the sessions on an old copy: "
+                                f"{(run.stderr or run.stdout).strip()[-300:]}")
+        return
+    for line in run.stdout.splitlines():
+        name, _, stale = line.partition("\t")
+        report.next_steps.append(f"session {name} works from an old copy of "
+                                 f"{stale.replace(',', ', ')}: tell it to re-read them")
+
+
+def sync(files: list[str], dry: bool, report: Report) -> None:
+    """After a push or a pull: bring this machine's surfaces up to date, and name what can't be.
+
+    @param files: the files the push or pull changed that alter what a skill does, for the sessions
+        that need telling.
+    """
+    pending = migrate(True, report, check=True)
+    if pending:
+        report.needs_you.append(f"not caught up with migration {', '.join(pending)}: run "
+                                "`flight-deck migrate` first, which the installers wait for")
+        return
+    resync(dry, report)
+    stale_sessions(files, report)
+    report.next_steps += uploads_behind(local_dir())
+    keys = new_config_keys(local_dir(), dry)
+    if keys:
+        report.next_steps.append(f"new settings you haven't set (defaults apply until you do): "
+                                 f"{', '.join(keys)}. See ~/.agents/local/config.example.json")
 
 
 # --- 5. drift -----------------------------------------------------------------------------------------
@@ -848,7 +983,7 @@ def main(argv: list[str]) -> int:
     flags = {a for a in argv if a.startswith("--")}
     command = args[0] if args else ("start" if "--start" in flags else "")
     dry = "--dry-run" in flags
-    if command not in {"start", "status", "reconcile", "adopt", "migrate", "changes"}:
+    if command not in {"start", "status", "reconcile", "adopt", "migrate", "changes", "sync"}:
         print(__doc__)
         return 2
     if command == "adopt":
@@ -884,7 +1019,9 @@ def main(argv: list[str]) -> int:
             report.needs_you.append("the installer waits for those migrations, since it would leave "
                                     "out your files under names the platform no longer has")
     if command == "start" and not (stuck and not dry):
-        install(dry, report)
+        resync(dry, report)
+    if command == "sync":
+        sync(args[1:], dry, report)
     if command == "start":
         settle_mode(dry, report)
     if command in {"start", "reconcile", "status"}:
@@ -893,6 +1030,7 @@ def main(argv: list[str]) -> int:
         for mid in migrate(True, report, check=True):
             report.needs_you.append(f"not caught up with migration {mid}: `flight-deck changes` says "
                                     "what it does, `flight-deck start` runs it")
+        report.next_steps += uploads_behind(local_dir())
     if command in {"start", "status"}:
         resume(dry, report, start=command == "start")
         found = [name for name, has in harnesses().items() if has]
