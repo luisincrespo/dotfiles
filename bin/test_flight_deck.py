@@ -469,6 +469,24 @@ class MigrateTest(unittest.TestCase):
         # Assert
         self.assertEqual((stuck, report.done), ([], []))
 
+    def test_a_run_whose_commit_failed_is_finished_by_the_next(self) -> None:
+        # Arrange
+        with mock.patch.object(fd.Context, "commit", side_effect=RuntimeError("no git identity")):
+            first = fd.migrate(False, fd.Report())
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual((first, stuck), (["0001-fd-prefix"], []))
+        self.assertIn("0001-fd-prefix: companion: committed the renames an earlier run left "
+                      "uncommitted (not pushed)", report.done)
+        committed = sh(self.private, "ls-tree", "-r", "--name-only", "HEAD").split()
+        self.assertEqual(sorted(committed), ["README.md", "skills/fd-my-voice/refs/examples-slack.md"])
+        self.assertEqual(sh(self.private, "status", "--short"), "")
+        self.assertIn("0001-fd-prefix", self.ran())
+
 
 class SyncTest(unittest.TestCase):
     """What sync brings up to date after a push or pull, and what it names for someone else."""
