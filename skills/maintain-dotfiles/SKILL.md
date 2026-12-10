@@ -1,0 +1,249 @@
+---
+name: maintain-dotfiles
+description: >-
+  Land changes to the dotfiles repo pair — review what's pending, judge whether it belongs in
+  the public repo or the private one, group it by concern, commit, push, then bring this machine
+  and the sessions running on it up to date. Use when changes are sitting uncommitted in the
+  dotfiles repo or its private companion, or when a skill has just amended itself and it should
+  land now. Covers the whole repo, the flight deck's skills and rules and everything else in it.
+  One pass: the Air Boss's fd-maintain watch runs it every round. Knows the public/private split,
+  the leak guard's three entry points, and which surfaces go stale. Only for this repo pair; for
+  any other repo use fd-deliver.
+allowed-tools:
+  - Read
+  - Grep
+  - Glob
+  - Edit
+  - Write
+  - Bash(git status:*)
+  - Bash(git diff:*)
+  - Bash(git log:*)
+  - Bash(git add:*)
+  - Bash(git commit:*)
+  - Bash(git push)
+  - Bash(git pull)
+  - Bash(git fetch:*)
+  - Bash(git rev-parse:*)
+  - Bash(git ls-files:*)
+  - Bash(git -C:*)
+  - Bash(stat:*)
+  - Bash(date:*)
+  - Bash(./.githooks/leak-audit:*)
+  - Bash(./bin/flight-deck:*)
+  - Bash(./skills/fd-usage-insights/log_run.py:*)
+  - SendMessage
+---
+
+# maintain-dotfiles
+
+**Yours first.** If this skill's folder holds `refs/yours.md`, read it once you've read this file:
+it's the user's own addition to the skill, kept in their private companion, and it wins where the
+two disagree.
+
+Lands what's pending in the dotfiles repo pair: the flight deck's skills and rules and the rest of
+the dotfiles (`zsh/`, `cmux/`) alike. It isn't part of the flight deck, so it has no `fd-` prefix,
+but the repo holds the flight deck, so landing here ends by bringing it up to date. One pass:
+keeping the pair current is the Air Boss's `fd-maintain` watch, which runs this every round. Run
+alone, it lands what's pending now and stops.
+
+## The repo pair
+
+Two repos, split by what can be published, not by what a thing is:
+
+| | | |
+|---|---|---|
+| this repo | **public** | `AGENTS.md`, `skills/`, `local/` schemas, `tools/<vendor>/` adapters, the shell and terminal setup |
+| its companion | **private** | mirrors the public layout; today the `fd-my-voice` example corpus |
+
+Find both the way `install.sh` does, since neither has a fixed location: this repo is the checkout
+this skill's folder resolves into (`git -C "$(dirname "$(readlink -f <skill folder>)")" rev-parse
+--show-toplevel`), and the companion is `$DOTFILES_PRIVATE` when it's set, else `dotfiles-private`
+beside this repo. Run every command below in those two, not wherever the session started.
+
+`tools/claude/install.sh` overlays them into `~/.claude` **at install time**. Neither checkout
+ever holds the other's files — that is deliberate, and Step 3 below is why.
+
+**Whose platform it is.** Local config `flight_deck.mode` says (`flight-deck start` sets it from
+whether the user can push to the public repo's origin; unset counts as `maintainer`). A
+`maintainer` lands in both repos, as below. A `user` runs someone else's public repo and owns only
+the companion, so this skill commits and pushes the companion alone, and nothing goes upstream. Any
+change found in their public checkout goes into the companion first: `bin/flight-deck reconcile`
+says how for each file, and `bin/flight-deck adopt <path>` moves it (a taste file as their own copy,
+an edit to a skill as an addition in its `refs/yours.md`).
+
+Concepts live in the READMEs, not here: [`README.md`](../../README.md) for the layout and what's
+forced vs chosen, [`tools/claude/README.md`](../../tools/claude/README.md) for the overlay and
+leak guard, [`tools/devin/README.md`](../../tools/devin/README.md) for the plugin and the
+freshness rules. Read the relevant one rather than re-deriving it.
+
+## Args
+
+Paths, when given, are the caller's own finished writes (`fd-maintain` passes the voice entries it
+just folded in): Step 2's hold doesn't apply to them. `--once` and `--watch` are accepted and
+ignored: this is always one pass, and the watch is `fd-maintain`'s.
+
+## Step 1 — Survey
+
+Note each repo's `HEAD` first: Steps 6 and 7 act on what the round brought in or sent, from there.
+
+`git status --porcelain` in both repos, and `git fetch` to see if either is behind. Behind →
+`git pull` (merge, never rebase — global rule 10) before anything else, then `bin/flight-deck
+migrate` in the public repo: a pull can bring a breaking change (a skill renamed), and that catches
+this machine's own files up with it, saying what it did. It stops on what needs the user; pass that
+on, and don't run Step 6 until it's done.
+
+Clean, nothing to push, and nothing pulled → stop: nothing to land. That is the common outcome. A
+pull with nothing else → Step 6.
+
+## Step 2 — Is anything still being written?
+
+**Other sessions edit these files while working** — normal here, not a fault. Check the mtime
+of everything modified: committing half a skill is worse than committing nothing.
+
+**Hold per file, not per round.** A file touched in the last ~10 minutes waits; the rest
+proceed. Backlogs here run to nine files spanning seven hours, and parking the settled ones
+behind one active edit means they sit until the editing stops — which may be days.
+
+Two things the clock alone won't tell you, so check both before acting on the settled ones:
+
+- **Is the fresh file part of the same change?** A multi-file edit in progress can leave one
+  file stale and another current. If the settled files only make sense alongside the fresh one,
+  hold them together.
+- **Right at the boundary, read the diff instead.** The mtime is a proxy for "is it finished";
+  the content is the evidence. A complete, self-contained edit at exactly ten minutes is safe,
+  and a truncated one at thirty is not.
+
+Say what you held, so a caller knows the round wasn't idle.
+
+## Step 3 — Judge where each change belongs
+
+Read every diff in full, then ask of each: **should this be world-readable?** A push publishes
+immediately.
+
+The leak guard is mechanical. It catches credentials, real addresses, internal hostnames,
+ticket ids, denylisted employer terms, and commit identities. It cannot catch a change that is
+merely *private* — and the `fd-my-voice` corpus is the proof: anonymized by design, so it passes
+every rule we have, which is exactly why it lives in the other repo.
+
+So flag, don't assume, when a change:
+
+- reads like a personal note, an unresolved opinion about a person, or something written to
+  think rather than to publish;
+- names a colleague, even a placeholder, outside `skills/fd-my-voice/refs/`;
+- records a workplace situation rather than a portable lesson — the lesson belongs in the
+  public skill, the anecdote may not;
+- describes a private codebase's internals concretely enough to be recognisable, even without
+  a denylisted word in it;
+- would embarrass anyone if a stranger read it.
+
+**Flagging is the job, not deciding.** Say what you'd move to `dotfiles-private` and why, and
+let the user choose. If they say publish, publish.
+
+Machine-specific values are a separate question with a settled answer: they go in
+`~/.agents/local/`, never in either repo. See the local-overrides section of the Claude README.
+
+So is the user's own taste, which global rule 13 routes to a personal-layer file rather than the
+shared skill, so that someone who replaces those files gets their way and none of the user's. A
+self-educate edit that puts one in a shared skill is a small fix: move it there before committing.
+
+A `skills/fd-my-voice/refs/examples-*` file in the public checkout is a voice example saved to the
+wrong repo. The pre-commit hook refuses it, so there's no rush: once the companion's copy of that
+file is quiet, append the entries there, commit them in the companion, and delete the public file.
+It happened three times in one day, all from one long-running session that had started writing to
+the public path, which no skill fix reaches once it's in a session's context. When one recurs, find
+the writer (grep recent transcripts under `~/.claude/projects/` for the public path) and message it
+the companion's path.
+
+## Step 4 — Check the change is finished
+
+Twice now a skill has landed referencing something that did not exist. Before committing:
+
+- a new config key the skill reads → is it in `local/config.example.json`?
+- a referenced path, script or sibling skill → does it exist at that path?
+- a renamed heading or moved file → did every link and doc reference follow?
+- a change that breaks what lives outside the repo (a skill renamed or moved, a file the personal
+  layer overrides moved, a config key renamed, a path a user's own files name) → does a migration
+  in `migrations/` come with it, so `flight-deck` catches every machine up? Its README says when one
+  is needed and how to write it. Writing one is consequential (global rule 13): ask first.
+- a changed review pass, or a changed `fd-write-code` principle → does the other one still say the
+  same thing? Each principle cites its pass, so the two drift apart quietly.
+- a new list item → does it start where the item before it ends? Twice an edit cut an existing
+  item in two, leaving that item's last sentence under the new item's heading: move it back.
+
+Complete it, or say why you left it.
+
+## Step 5 — Commit, one concern at a time
+
+- **Group by concern.** Unrelated changes get separate commits, even in the same file: one body
+  cannot carry the real rationale for two unrelated things.
+- **Stage explicitly by path.** Never `git add -A` — it sweeps in whatever another session
+  touched thirty seconds ago, and the message will not mention it.
+- **Message style:** imperative subject, then a body saying what was wrong and why the fix
+  takes the shape it does.
+
+## Step 6 — Push, then bring this machine up to date
+
+`git push` in each repo with commits to send. Then, after any round that pushed or pulled, first
+list the files the round's commits changed (`git diff --name-only <Step 1's HEAD>..HEAD` in each
+repo) that alter what a skill does: not a `Trim`, a rewrap or a wording fix, nor `fd-my-voice`'s
+principles or examples, which it re-reads before every draft and which change most rounds. Then
+run `bin/flight-deck sync` with their absolute paths, or with none when there are none.
+
+It re-runs the installers (a skill added, renamed or removed has no link until then, and the
+private overlay and joined rules are assembled at install), refreshes the local Devin plugin, and
+lists what it can't bring up to date itself: running sessions on an old copy of those files
+(Step 7), and the copies uploaded to a chat app that are now behind. Pass the second on in one line
+of the summary; offering an upload is `fd-maintain`'s, once a day.
+
+The surfaces don't stay current the same way, which is why it's one command:
+
+| Surface | Current when |
+|---|---|
+| Claude Code | a new session immediately, since `~/.claude` symlinks into the repo; a running one only once it re-reads (Step 7) |
+| Devin, cloud | next session — fetched from the git source |
+| Devin, local | **only after** `devin plugins update`, which `sync` runs |
+| A chat app's uploaded copy (`chat_skill_uploads`) | **only after** the user approves a new upload |
+
+## Step 7 — Tell the sessions working from an old copy
+
+A session reads a skill when it loads it and works from that copy until it ends, days later for
+some. A change landed here never reaches it: a review session started six minutes before
+`fd-pr-review` gained a step, and ran that step only because the user asked and this session
+messaged it (Dec 7). So send each session `sync` lists one message (`SendMessage`, by its name),
+whatever the number of commits: per skill, the commit subjects and the file to re-read before its
+next step that uses it; and that a finished step the new text would change is redone if its result
+hasn't reached anyone yet, or raised with the user if it has. `AGENTS.md` counts for every session
+started before it changed. Claude Code only: elsewhere `sync` says it can't list them.
+
+## Step 8 — Capture learnings (self-educate)
+
+Ask once whether the round warranted a durable edit. "Nothing to capture" is the usual answer. Route
+by portability: repo- or employer-specific facts → `~/.agents/local/`; a procedure that recurs on
+one project → a project skill (global rule 13); a lesson that holds anywhere → the relevant skill; a
+durable one-off → a memory. Make the edit yourself unless it needs the user (see `## Deciding
+without asking`). Then log the round as `../fd-usage-insights/refs/run-log.md` says when it landed
+something.
+
+## Deciding without asking
+
+Small fixes are yours to make. Apply them, commit, and name each in the round's summary, so they're
+reviewed after the fact rather than approved in advance: a wording or formatting fix, a stale
+reference or wrong rule number, finishing a half-done edit (Step 4), and a lesson whose fix is
+local and plainly what the user would want. The user asked for this after a week of approving every
+trim and small fix one by one.
+
+Bring a change to the user first only when it's big, or consequential as global rule 13 defines
+it. Step 3 already flags anything that should stay private.
+
+## Hard constraints
+
+- **Never `--no-verify`.** If the guard blocks, fix the content: a false positive is a bug in
+  the check worth fixing in `.githooks/`, not a reason to bypass it. Never edit the allowlist to
+  silence a finding you have not understood — a pinned blob id is a reviewed exception; a path
+  prefix is a hole.
+- **Never move private content into the public checkout**, even behind `.gitignore`. One
+  missed entry publishes it and no check here would notice.
+- **Stop and ask** on: a guard block you cannot cleanly fix, a change that looks private, a
+  merge conflict, or a diff that looks truncated despite Step 2.
+- Publishing is one-way. A force-push does **not** remove data from GitHub — the old tip stays
+  fetchable by sha. Deleting and recreating the repo is what actually removes it.
