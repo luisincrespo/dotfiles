@@ -23,7 +23,7 @@ this file (Step 8).
 | The MR | `gh pr view <N> --json …` | `glab mr view <iid> -R <path> --output json`: `title`, `description`, `author.username`, `source_branch`, `target_branch`, `state` (`opened`/`merged`/`closed`), `draft`, `sha`, `diff_refs`, `web_url`, `source_project_id` vs `target_project_id` (they differ for a fork) |
 | Changed files | `--json files` | `glab api "projects/<pid>/merge_requests/<iid>/diffs" --paginate` (`new_path`, `old_path`, `new_file`, `deleted_file`) |
 | The diff | `gh pr diff` | `glab mr diff <iid> -R <path> --raw` (or the ref diff, as on GitHub) |
-| The head as a local ref | `git fetch origin pull/<N>/head:refs/fd-pr-review/<N> --force` | `git fetch origin merge-requests/<iid>/head:refs/fd-pr-review/<iid> --force`, a fork's MR included |
+| The head as a local ref | `git fetch origin pull/<N>/head:refs/pr-review/<N> --force` | `git fetch origin merge-requests/<iid>/head:refs/pr-review/<iid> --force`, a fork's MR included |
 | `REVIEW.md` | `gh api repos/<repo>/contents/REVIEW.md` | `glab api "projects/<pid>/repository/files/REVIEW.md/raw?ref=<target_branch>"` (404: none) |
 | Existing threads | `gh api …/pulls/<N>/comments` | `glab api "projects/<pid>/merge_requests/<iid>/discussions" --paginate`: each discussion's `notes`, with `position` for a line comment, and `resolvable`/`resolved` |
 | Reviewers and their state | requested reviewers | `glab api "projects/<pid>/merge_requests/<iid>/reviewers"`: each `user` and `state` (`unreviewed`, `reviewed`, `requested_changes`, `approved`) |

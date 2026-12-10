@@ -45,6 +45,8 @@ class RenameTextTest(unittest.TestCase):
             "claude --session-name x",
             "and/or own it",
             "~/.claude/cache/deliver/task.json",
+            "rm -f ~/.claude/cache/pr-review/github-acme-web-12.json",
+            "git show refs/pr-review/12:README.md",
         ]
 
         # Act
