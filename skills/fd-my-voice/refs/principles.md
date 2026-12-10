@@ -86,7 +86,11 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   request opens with someone's @-mention only when the message is to them alone. A request posted as
   a reply under a related PR's request opens by tying itself to it ("Related to this one: here's the
   PR that…") and points back at what that one introduced ("that form"); a bare "Here's another PR
-  for…" reads as a new, unrelated ask. A heads-up there about a PR that extends that one opens the
+  for…" reads as a new, unrelated ask. When it goes to the same team, already requested on the
+  PRs, that one sentence says what the PRs do together and is the whole message: the links follow
+  as bullets (their previews show each PR's title), then a bare cc of the team; what's broken today
+  and what each PR covers stay in the PRs. A heads-up there about a PR that extends that one
+  opens the
   same way, as a follow-up to it ("Here's a follow-up to this one that also …"), not with a line
   about the topic ("One more X we'd …"). When the request needs the data behind a decision, the ask
   comes first, with the link and any cc, and the why follows in its own paragraph ("For context on
@@ -125,7 +129,8 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   bolded lead-in, written as full conversational sentences, beats a paragraph they have to parse
   serially to find the one they care about. A sentence about one bullet goes in that bullet: after
   the list, it reads as following from the last one. That exception is for a new post: a follow-up
-  in a thread they're already in stays casual prose, links inline, with no opener, not even "Heads
+  in a thread they're already in stays casual prose, links inline (a review request's PR links can
+  go as bullets), with no opener, not even "Heads
   up", and no @-mention of anyone its parent already tagged. A reply to one message in a busy thread
   opens by quoting it (a `>` line with the part being answered), so it reads against that message;
   answering two of its points, quote and answer each in its own reply.
