@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Refuse a tool call that does what a merge freeze holds.
 
-A Claude Code PreToolUse hook, so it catches what no skill does as well. On Bash it refuses a merge
+A hook run before each tool call (Claude Code's PreToolUse, and Codex's, Gemini CLI's and Cursor's
+equivalents with `--dialect`), so it catches what no skill does as well. On Bash it refuses a merge
 into a frozen branch (a bare `gh pr merge`, turning auto-merge on, the merge API), and, where a
 freeze holds them, a push to a frozen repo (`git push`, or the forge's API) and a CI rerun or
 dispatch there. On a LaunchDarkly MCP tool it refuses any change while a freeze holds rollouts. For
@@ -1131,15 +1132,64 @@ def crash_denial(command: str, error: Exception,
             "Ask the user before going on.")
 
 
-def main() -> int:
+SHELL_TOOLS = {"Bash", "shell", "local_shell", "exec_command", "run_shell_command"}
+"""What each harness calls its shell tool: Claude Code's, Codex's and Gemini CLI's."""
+
+
+def shell_command(payload: dict, dialect: str) -> Optional[str]:
+    """Find the shell command a hook payload is about to run.
+
+    @param payload: the hook's input.
+    @param dialect: the harness that sent it.
+    @returns the command line, or None when the call isn't a shell command.
+    """
+    if dialect == "cursor":
+        command = payload.get("command")
+    elif (payload.get("tool_name") or "") in SHELL_TOOLS:
+        command = (payload.get("tool_input") or {}).get("command")
+    else:
+        return None
+    if isinstance(command, list):  # an argv, as Codex can send
+        command = shlex.join(str(word) for word in command)
+    return command if isinstance(command, str) else ""
+
+
+def verdict(reason: str, dialect: str) -> tuple[dict, int]:
+    """Say no in the form the harness reads.
+
+    @param reason: why the call is held.
+    @param dialect: the harness to answer.
+    @returns the JSON to print and the exit code. Cursor also gets exit 2, which it reads as a
+        denial whatever the JSON says.
+    """
+    if dialect == "gemini":
+        return {"decision": "deny", "reason": reason}, 0
+    if dialect == "cursor":
+        return {"permission": "deny", "userMessage": reason, "agentMessage": reason}, 2
+    return {"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "deny",
+        "permissionDecisionReason": reason,
+    }}, 0
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    """Read one hook call from stdin and refuse it when a freeze holds it.
+
+    @param argv: `--dialect claude|codex|gemini|cursor`, the harness calling; Claude Code's by
+        default. Codex reads Claude Code's answer.
+    @returns the exit code.
+    """
+    args = (sys.argv[1:] if argv is None else argv)
+    dialect = args[args.index("--dialect") + 1] if "--dialect" in args[:-1] else "claude"
     try:
         payload = json.load(sys.stdin)
     except ValueError:
         return 0
     tool = payload.get("tool_name") or ""
     read_freezes = lambda: freeze.load(freeze.FREEZE_FILE)  # noqa: E731
-    if tool == "Bash":
-        command = (payload.get("tool_input") or {}).get("command") or ""
+    command = shell_command(payload, dialect)
+    if command is not None:
         cwd = payload.get("cwd") or os.getcwd()
         try:
             reason = denial(command, cwd, read_freezes, run_cli)
@@ -1151,13 +1201,11 @@ def main() -> int:
         except Exception as error:  # a fault here must not let a change through
             reason = (f"Merge freeze: the freeze guard failed on `{tool}` ({error!r}), so it's "
                       "held. Ask the user before changing LaunchDarkly.")
-    if reason:
-        print(json.dumps({"hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": reason,
-        }}))
-    return 0
+    if not reason:
+        return 0
+    answer, code = verdict(reason, dialect)
+    print(json.dumps(answer))
+    return code
 
 
 if __name__ == "__main__":

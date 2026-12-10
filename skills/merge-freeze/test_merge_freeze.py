@@ -1854,6 +1854,68 @@ class CrashDenialTest(unittest.TestCase):
         self.assertIn("guard failed", reason)
 
 
+class DialectTest(unittest.TestCase):
+    """The hook reads and answers each harness in its own form."""
+
+    def setUp(self) -> None:
+        self.path = Path(tempfile.mkdtemp()) / "merge-freeze.json"
+        self.path.write_text(json.dumps({"freezes": [HOLDING_ALL]}), encoding="utf-8")
+
+    def call(self, payload: dict, dialect: str) -> tuple[int, dict]:
+        """Run the hook on a payload, returning its exit code and the JSON it printed."""
+        with mock.patch.object(freeze, "FREEZE_FILE", self.path), \
+                mock.patch.object(guard, "run_cli", lambda *a: ""), \
+                mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), \
+                redirect_stdout(io.StringIO()) as out:
+            code = guard.main(["--dialect", dialect])
+        return code, json.loads(out.getvalue() or "{}")
+
+    def test_gemini_gets_a_deny_decision_for_its_shell_tool(self):
+        # Arrange
+        payload = {"tool_name": "run_shell_command", "tool_input": {"command": "git push"},
+                   "cwd": "/repo"}
+
+        # Act
+        with mock.patch.object(guard, "push_target", lambda call, run: (["github/acme-org/web"], ["main"])):
+            code, answer = self.call(payload, "gemini")
+
+        # Assert
+        self.assertEqual((code, answer.get("decision")), (0, "deny"))
+
+    def test_cursor_gets_a_deny_permission_and_exit_2(self):
+        # Arrange
+        payload = {"command": "git push", "cwd": "/repo"}
+
+        # Act
+        with mock.patch.object(guard, "push_target", lambda call, run: (["github/acme-org/web"], ["main"])):
+            code, answer = self.call(payload, "cursor")
+
+        # Assert
+        self.assertEqual((code, answer.get("permission")), (2, "deny"))
+
+    def test_codex_argv_commands_are_read_as_one_line(self):
+        # Arrange
+        payload = {"tool_name": "shell", "tool_input": {"command": ["bash", "-lc", "git push"]},
+                   "cwd": "/repo"}
+
+        # Act
+        with mock.patch.object(guard, "push_target", lambda call, run: (["github/acme-org/web"], ["main"])):
+            code, answer = self.call(payload, "codex")
+
+        # Assert
+        self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_a_call_nothing_holds_prints_nothing(self):
+        # Arrange
+        payload = {"tool_name": "run_shell_command", "tool_input": {"command": "ls"}}
+
+        # Act
+        code, answer = self.call(payload, "gemini")
+
+        # Assert
+        self.assertEqual((code, answer), (0, {}))
+
+
 class SharedRecordTest(unittest.TestCase):
     """A freeze carried between machines by a shared-state backend (a bare repo here)."""
 
