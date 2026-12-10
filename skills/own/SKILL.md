@@ -54,9 +54,9 @@ Local config (`~/.agents/local/config.json`; schema in `~/.agents/local/config.e
   so a skill working over projects never takes the Air Boss for an area owner.
 - **Role folder**: `~/.agents/local/state/roles/<project key>/<role>/`, the key with `:` as `-`
   (a short name can be renamed; the tracker id can't); the Air Boss's is
-  `roles/flight-deck/air-boss/`. It holds `notes.md`, an `inbox/` folder and the role's scripts.
-  Never a session's job folder: `claude rm` deletes that, and a handover once pointed at notes in a
-  job folder that no longer existed.
+  `roles/flight-deck/air-boss/`. It holds `notes.md`, an `inbox/` folder and the role's scripts,
+  and a lead's `punted.md` (*The lead*). Never a session's job folder: `claude rm` deletes that,
+  and a handover once pointed at notes in a job folder that no longer existed.
 
 ## Step 0 — Resolve the role
 
@@ -103,7 +103,8 @@ replaces the first, so a `/loop` per duty silently drops all but the last. Keep 
 due time in the notes, arm one wakeup for the earliest, and on each wake run what's due, write the
 new due times, and re-arm for the next. A Monitor for an event duty expires after 30 minutes at
 most: re-arm it on each expiry notice. While the notes' *In flight* has entries, checking them is
-a duty too, every few hours, so a role with no other duty still gets woken for it.
+a duty too, every few hours, so a role with no other duty still gets woken for it; so is a lead's
+punted list, weekly (*The lead*).
 
 A duty that changes production state (a flag flip, a rollout step) goes through its procedure
 skill's own gates, and the user's go.
@@ -147,6 +148,17 @@ sessions), then what's recently active: commits in `project_areas`, the project'
 tickets, and running sessions. It doesn't take on area work: that goes to the area's role. It
 writes to the page as `deliver`'s `## Project page` says, and only what the project as a whole
 should know.
+
+**Punted follow-ups.** A follow-up the user won't decide on yet arrives as an inbox note
+(`post-merge-cleanup` Step 6's *punt*). Keep them in `punted.md` in the role folder, not the notes,
+since the list grows and every start reads the notes whole: per item, its draft, source link, the
+date it was punted and the date it was last raised. While it has entries, raising them is a duty,
+weekly. Re-check each against the target branch first and drop one a merge has fixed, with the
+evidence. Then put the rest to the user in one `needs input:` turn, each with its four choices: do
+it now (a `deliver` session, by the code-work rule), file a ticket (drafted as `post-merge-cleanup`
+Step 6 drafts one, filed on the user's OK), drop it, or punt it again. Act on each answer and
+remove the entry once it's done. A personal backlog fills with project follow-ups nobody
+gets to; a list the lead brings back gets decided.
 
 ### The Air Boss
 

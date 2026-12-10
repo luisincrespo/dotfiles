@@ -155,7 +155,7 @@ This is the pipeline's loop-closer beyond a plain merge + cleanup. Only run when
    - a change to the codebase → the personal backlog as a devex task, written as step 3's no-ticket
      entry without waiting for the list, and named in step 4's announcement (global rule 11). Never
      offer it as a PR or ticket on this ledger: that keeps the task from closing.
-2. **Before drafting, search the tracker for an existing ticket covering the item; if one exists, report it instead of proposing a new one.** A note proposed for that ticket says what the item means for the ticket's own goal (whether a refund reaches every invoice, say), and drops what only mattered to the change it came from. **Then re-check each item against the current target branch** — a finding logged days ago may already be fixed by someone else's merge; drop it, with the evidence, if so. For a behavior bug, also check that current code can still produce the input it needs (who writes it, which flow reaches it) before stating what users would see. A reviewer's finding on code the change didn't touch needs two more checks: whether it's deliberate (a doc that records the behavior as intended, or evidence the team relies on it) and how much it affects the user's own area (how often it fires, what reads it); a deliberate or near-zero item is a one-line mention, not a proposal. Then, for each item that survives, draft a concise follow-up (title + one-line why + risk + suggested owner + **a proposed priority and status, per the rule below**). **Propose the full list to the user and ask which to file** — filing tickets/issues is outward-facing and often cross-team, so it always needs explicit approval (never auto-file; ties to the user's "scope: low-lift only, document the rest" and "no outward action without approval" habits).
+2. **Before drafting, search the tracker for an existing ticket covering the item; if one exists, report it instead of proposing a new one.** A note proposed for that ticket says what the item means for the ticket's own goal (whether a refund reaches every invoice, say), and drops what only mattered to the change it came from. **Then re-check each item against the current target branch** — a finding logged days ago may already be fixed by someone else's merge; drop it, with the evidence, if so. For a behavior bug, also check that current code can still produce the input it needs (who writes it, which flow reaches it) before stating what users would see. A reviewer's finding on code the change didn't touch needs two more checks: whether it's deliberate (a doc that records the behavior as intended, or evidence the team relies on it) and how much it affects the user's own area (how often it fires, what reads it); a deliberate or near-zero item is a one-line mention, not a proposal. Then, for each item that survives, draft a concise follow-up (title + one-line why + risk + suggested owner + **a proposed priority and status, per the rule below**). **Propose the full list to the user and ask which to file** — filing tickets/issues is outward-facing and often cross-team, so it always needs explicit approval (never auto-file; ties to the user's "scope: low-lift only, document the rest" and "no outward action without approval" habits). When the task's project has a lead (local config `project_roles` → `lead`), ask of each item which of four it gets: do it now, file a ticket, drop it, or punt it to the lead.
    **Match how the tracker project already uses priority and status.** If its tickets carry
    priorities, propose one per ticket alongside the filing decision and get it signed off with
    the rest (a proposal-shaped ticket takes the lowest rung, since anything higher implies the idea
@@ -166,10 +166,17 @@ This is the pipeline's loop-closer beyond a plain merge + cleanup. Only run when
 3. On approval, file the approved ones and skip the rest:
    - GitHub issue: `gh issue create --title "<title>" --body "<body>"`.
    - Jira/Linear, or a repo that ships its own ticket skill: delegate to that skill / MCP rather than guessing field values. Do NOT invent tracker field values.
-   - **No ticket warranted** (too small, or the user says so): write it to the configured
-     personal backlog (local config `personal_backlog`) as one self-contained, pickup-ready
-     page, placed where its `layout` says new entries go — that destination is the source of
-     truth, so don't also leave a local copy to drift. Whatever the destination, an entry
+   - **Punt** (the task's project has a lead, and the user won't decide yet): leave the lead a
+     note in its `inbox/` (`../own/SKILL.md` Config says where), a new file named
+     `<UTC timestamp>-punt-<what>.md`, with the item as step 2 drafted it, its source link and what
+     step 2's check found, and nudge its session with `SendMessage` when `ListAgents` lists it. The
+     lead keeps it and raises it with the user later (`own`'s *The lead*). A project's item never
+     goes to the personal backlog: the user's filled with project follow-ups nobody got
+     through.
+   - **No ticket warranted** (too small, or the user says so), in a task whose project has no
+     lead: write it to the configured personal backlog (local config `personal_backlog`) as one
+     self-contained, pickup-ready page, placed where its `layout` says new entries go — that
+     destination is the source of truth, so don't also leave a local copy to drift. Whatever the destination, an entry
      carries where it came from (a link to the PR, thread or ticket), a priority, and its area
      when the backlog groups entries by one: the link is what lets a later session check the
      finding still holds before picking it up. With none configured, or its connector
@@ -183,7 +190,7 @@ This is the pipeline's loop-closer beyond a plain merge + cleanup. Only run when
      starts and owns those sessions (`own`'s code-work rule). With no lead for the project, start
      each `deliver` session yourself the way that rule says. Either way, tell the user what went
      where.
-4. Announce what was filed with links. No follow-up waits in the ledger: one the user neither filed nor dropped, an offered PR they didn't take included, goes to the personal backlog as in step 3, and one they dropped is gone. Say so when proposing the list, so "not now" has a home. Then clear every item from the ledger, deferred items and friction alike.
+4. Announce what was filed with links. No follow-up waits in the ledger: one the user neither filed nor dropped, an offered PR they didn't take included, is punted to the project's lead as in step 3 (with no lead, it goes to the personal backlog), and one they dropped is gone. Say so when proposing the list, so "not now" has a home. Then clear every item from the ledger, deferred items and friction alike.
 
 ## Step 7: Announce + housekeeping
 - `🧹 Deleted branch <source_branch> and worktree <wt_path>.` (omit the worktree clause if there wasn't one).
