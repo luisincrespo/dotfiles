@@ -65,8 +65,10 @@ the personal layer (the root README's *Make it yours*) without forking: their vo
 review style or conventions go at the public file's path in their companion. A file only the
 companion has is linked in beside the public ones, which is how a skill's `refs/yours.md` reaches
 it. Outside `skills/`: the companion's `AGENTS.yours.md` is joined after this repo's `AGENTS.md`
-into `~/.agents/AGENTS.md`, rebuilt on every install, and linked as `~/.claude/CLAUDE.md`; an
-`AGENTS.md` of its own is linked there instead, in place of this repo's. Its
+into `~/.agents/AGENTS.md` and linked as `~/.claude/CLAUDE.md`. Unlike a link, that's a copy,
+rebuilt by each install: an edit to either reaches new sessions once `flight-deck sync` or `start`
+runs, which `maintain-dotfiles` does after every landing. An `AGENTS.md` of its own is linked there
+instead, in place of this repo's. Its
 `tools/claude/settings.stable.json` and `global.stable.json` are merged on top of this repo's, key
 by key. A companion folder for a skill this repo doesn't ship is never installed, and the installer
 says so: most often an override left under a skill's old name.
