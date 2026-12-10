@@ -2,12 +2,13 @@
 name: maintain-dotfiles
 description: >-
   Land changes to the dotfiles repo pair — review what's pending, judge whether it belongs in
-  the public repo or the private one, group it by concern, commit, push, and resync the tools
-  that consume it. Use when changes are sitting uncommitted in the dotfiles repo or its private
-  companion, when a skill has just amended itself, or to keep both repos current: it watches by
-  default, re-checking on an interval (`--once` for a single pass). Knows the public/private
-  split, the leak guard's three entry points, and which surfaces go stale. On idle rounds, trims
-  whichever skill has grown most. Only for this repo pair; for any other repo use deliver.
+  the public repo or the private one, group it by concern, commit, push, then bring this machine
+  and the sessions running on it up to date. Use when changes are sitting uncommitted in the
+  dotfiles repo or its private companion, or when a skill has just amended itself and it should
+  land now. Covers the whole repo, the flight deck's skills and rules and everything else in it.
+  One pass: the Air Boss's fd-maintain watch runs it every round. Knows the public/private split,
+  the leak guard's three entry points, and which surfaces go stale. Only for this repo pair; for
+  any other repo use fd-deliver.
 allowed-tools:
   - Read
   - Grep
@@ -28,18 +29,22 @@ allowed-tools:
   - Bash(stat:*)
   - Bash(date:*)
   - Bash(./.githooks/leak-audit:*)
-  - Bash(./tools/devin/sync-plugin.sh:*)
-  - Bash(./tools/claude/install.sh:*)
-  - Bash(devin plugins:*)
-  - Bash(./skills/usage-insights/stale_sessions.py:*)
-  - Bash(./skills/usage-insights/report.py:*)
-  - Bash(./skills/usage-insights/log_run.py:*)
+  - Bash(./bin/flight-deck:*)
+  - Bash(./skills/fd-usage-insights/log_run.py:*)
   - SendMessage
-  - Skill(loop)
-  - Skill(usage-insights)
 ---
 
 # maintain-dotfiles
+
+**Yours first.** If this skill's folder holds `refs/yours.md`, read it once you've read this file:
+it's the user's own addition to the skill, kept in their private companion, and it wins where the
+two disagree.
+
+Lands what's pending in the dotfiles repo pair: the flight deck's skills and rules and the rest of
+the dotfiles (`zsh/`, `cmux/`) alike. It isn't part of the flight deck, so it has no `fd-` prefix,
+but the repo holds the flight deck, so landing here ends by bringing it up to date. One pass:
+keeping the pair current is the Air Boss's `fd-maintain` watch, which runs this every round. Run
+alone, it lands what's pending now and stops.
 
 ## The repo pair
 
@@ -47,16 +52,25 @@ Two repos, split by what can be published, not by what a thing is:
 
 | | | |
 |---|---|---|
-| this repo | **public** | `AGENTS.md`, `skills/`, `local/` schemas, `tools/<vendor>/` adapters |
-| its companion | **private** | mirrors the public layout; today the `my-voice` example corpus |
+| this repo | **public** | `AGENTS.md`, `skills/`, `local/` schemas, `tools/<vendor>/` adapters, the shell and terminal setup |
+| its companion | **private** | mirrors the public layout; today the `fd-my-voice` example corpus |
 
 Find both the way `install.sh` does, since neither has a fixed location: this repo is the checkout
 this skill's folder resolves into (`git -C "$(dirname "$(readlink -f <skill folder>)")" rev-parse
 --show-toplevel`), and the companion is `$DOTFILES_PRIVATE` when it's set, else `dotfiles-private`
-beside this repo. Run every command below in those two, not wherever the session started.
+beside this repo's main checkout (the folder holding `git rev-parse --git-common-dir`, for a
+worktree). Run every command below in those two, not wherever the session started.
 
 `tools/claude/install.sh` overlays them into `~/.claude` **at install time**. Neither checkout
 ever holds the other's files — that is deliberate, and Step 3 below is why.
+
+**Whose platform it is.** Local config `flight_deck.mode` says (`flight-deck start` sets it from
+whether the user can push to the public repo's origin; unset counts as `maintainer`). A
+`maintainer` lands in both repos, as below. A `user` runs someone else's public repo and owns only
+the companion, so this skill commits and pushes the companion alone, and nothing goes upstream. Any
+change found in their public checkout goes into the companion first: `bin/flight-deck reconcile`
+says how for each file, and `bin/flight-deck adopt <path>` moves it (a taste file as their own copy,
+an edit to a skill as an addition in its `refs/yours.md`).
 
 Concepts live in the READMEs, not here: [`README.md`](../../README.md) for the layout and what's
 forced vs chosen, [`tools/claude/README.md`](../../tools/claude/README.md) for the overlay and
@@ -65,59 +79,22 @@ freshness rules. Read the relevant one rather than re-deriving it.
 
 ## Args
 
-- `--once`: a single pass — land what's pending and stop, no watch.
-- `--_looped`: internal — set by the wrap below.
-- `--watch`: accepted and ignored; watching is already the default.
-
-**Watches by default, like `pr-babysit`.** Unless args contain `--once` or `--_looped`, invoke
-`Skill(loop)` with `/maintain-dotfiles --_looped`, then continue below; the loop re-enters this
-skill each round. Changes land here from other sessions amending a skill after their own task, on
-no schedule anyone announces, so a one-shot run only lands what happened to be pending when
-someone remembered to ask: one backlog of seven files sat uncommitted for three weeks that way.
-
-### Pacing, when watching
-
-Don't arm a Monitor on the repo. A file watcher fires on every save, and the condition here is
-the opposite: Step 2 wants the tree to have been **quiet** for ten minutes.
-
-**Re-arm on every turn, not just loop turns.** The wakeup is scheduled by the turn that ends a
-round, and an interactive exchange replaces that turn — so a conversation silently ends the
-watch, and the longer the conversation the likelier it is already off. While watching, end *any*
-turn that touched these repos by re-arming, and say when the next check is. If you cannot tell
-whether a wakeup is pending, re-arm: a duplicate replaces the old one, a missing one goes
-unnoticed until someone asks why nothing has been committed for four days.
-
-Start around 30 minutes and stretch when rounds come back clean — 50, then an hour. Skills
-amend themselves on the scale of hours, and an uncommitted change sitting a little longer costs
-nothing; polling an idle tree costs more than it saves. Say so and stop if the user is plainly
-done for the day: the skill works the same when run on demand.
-
-**Work each round from this file as it is now.** A watch runs for weeks and this skill is edited
-like any other, so the copy loaded when the watch began goes stale: re-invoke it each round, or at
-least re-read the step you're about to act on. Working from a three-week-old copy, without Step 8's
-log cue or its 5% floor, one round sent a skill grown one lesson per commit to a trim that came
-back at 3.7% (Dec 7).
+Paths, when given, are the caller's own finished writes (`fd-maintain` passes the voice entries it
+just folded in): Step 2's hold doesn't apply to them. `--once` and `--watch` are accepted and
+ignored: this is always one pass, and the watch is `fd-maintain`'s.
 
 ## Step 1 — Survey
 
+Note each repo's `HEAD` first: Steps 6 and 7 act on what the round brought in or sent, from there.
+
 `git status --porcelain` in both repos, and `git fetch` to see if either is behind. Behind →
-`git pull` (merge, never rebase — global rule 10) before anything else.
+`git pull` (merge, never rebase — global rule 10) before anything else, then `bin/flight-deck
+migrate` in the public repo: a pull can bring a breaking change (a skill renamed), and that catches
+this machine's own files up with it, saying what it did. It stops on what needs the user; pass that
+on, and don't run Step 6 until it's done.
 
-**Then fold the voice inbox**, when local config `voice_inbox` is set. Each entry it still marks new
-is a correction that a chat copy of `my-voice` couldn't write itself. Run `my-voice` Step 4 on it,
-checking the anonymization again before anything lands, then mark it folded in, or skipped with the
-reason (a duplicate, say). Those writes are this round's own and complete, so Step 2's hold doesn't
-apply to them. Its connector missing this session → say so in a line, and leave the entries for a
-round that has it.
-
-**And check the uploaded copies**, since one goes stale silently. For each copy in
-`~/.agents/local/state/chat-uploads.json` uploaded more than its `refresh_after_days` ago, check
-whether its skill changed since (`git log <uploaded commit>..HEAD -- skills/<skill>` in each
-repo). If it did, say so in one line of the round's summary and offer to run its surface's
-`uploader`, at most once a day: record `reminded_on` in that entry. Only the user's go-ahead
-starts an upload.
-
-Clean and in sync → skip to Step 8. That is the common outcome.
+Clean, nothing to push, and nothing pulled → stop: nothing to land. That is the common outcome. A
+pull with nothing else → Step 6.
 
 ## Step 2 — Is anything still being written?
 
@@ -137,6 +114,8 @@ Two things the clock alone won't tell you, so check both before acting on the se
   the content is the evidence. A complete, self-contained edit at exactly ten minutes is safe,
   and a truncated one at thirty is not.
 
+Say what you held, so a caller knows the round wasn't idle.
+
 ## Step 3 — Judge where each change belongs
 
 Read every diff in full, then ask of each: **should this be world-readable?** A push publishes
@@ -144,14 +123,14 @@ immediately.
 
 The leak guard is mechanical. It catches credentials, real addresses, internal hostnames,
 ticket ids, denylisted employer terms, and commit identities. It cannot catch a change that is
-merely *private* — and the `my-voice` corpus is the proof: anonymized by design, so it passes
+merely *private* — and the `fd-my-voice` corpus is the proof: anonymized by design, so it passes
 every rule we have, which is exactly why it lives in the other repo.
 
 So flag, don't assume, when a change:
 
 - reads like a personal note, an unresolved opinion about a person, or something written to
   think rather than to publish;
-- names a colleague, even a placeholder, outside `skills/my-voice/refs/`;
+- names a colleague, even a placeholder, outside `skills/fd-my-voice/refs/`;
 - records a workplace situation rather than a portable lesson — the lesson belongs in the
   public skill, the anecdote may not;
 - describes a private codebase's internals concretely enough to be recognisable, even without
@@ -168,7 +147,7 @@ So is the user's own taste, which global rule 13 routes to a personal-layer file
 shared skill, so that someone who replaces those files gets their way and none of the user's. A
 self-educate edit that puts one in a shared skill is a small fix: move it there before committing.
 
-A `skills/my-voice/refs/examples-*` file in the public checkout is a voice example saved to the
+A `skills/fd-my-voice/refs/examples-*` file in the public checkout is a voice example saved to the
 wrong repo. The pre-commit hook refuses it, so there's no rush: once the companion's copy of that
 file is quiet, append the entries there, commit them in the companion, and delete the public file.
 It happened three times in one day, all from one long-running session that had started writing to
@@ -183,7 +162,11 @@ Twice now a skill has landed referencing something that did not exist. Before co
 - a new config key the skill reads → is it in `local/config.example.json`?
 - a referenced path, script or sibling skill → does it exist at that path?
 - a renamed heading or moved file → did every link and doc reference follow?
-- a changed review pass, or a changed `write-code` principle → does the other one still say the
+- a change that breaks what lives outside the repo (a skill renamed or moved, a file the personal
+  layer overrides moved, a config key renamed, a path a user's own files name) → does a migration
+  in `migrations/` come with it, so `flight-deck` catches every machine up? Its README says when one
+  is needed and how to write it. Writing one is consequential (global rule 13): ask first.
+- a changed review pass, or a changed `fd-write-code` principle → does the other one still say the
   same thing? Each principle cites its pass, so the two drift apart quietly.
 - a new list item → does it start where the item before it ends? Twice an edit cut an existing
   item in two, leaving that item's last sentence under the new item's heading: move it back.
@@ -199,110 +182,56 @@ Complete it, or say why you left it.
 - **Message style:** imperative subject, then a body saying what was wrong and why the fix
   takes the shape it does.
 
-## Step 6 — Push and resync the surfaces
+## Step 6 — Push, then bring this machine up to date
 
-They do not stay current the same way:
+`git push` in each repo with commits to send. Then, after any round that pushed or pulled, first
+list the files the round's commits changed (`git diff --name-only <Step 1's HEAD>..HEAD` in each
+repo) that alter what a skill does: not a `Trim`, a rewrap or a wording fix, nor `fd-my-voice`'s
+principles or examples, which it re-reads before every draft and which change most rounds. Then
+run `bin/flight-deck sync` with their absolute paths, or with none when there are none.
+
+It re-runs the installers (a skill added, renamed or removed has no link until then, and the
+private overlay and joined rules are assembled at install), refreshes the local Devin plugin, and
+lists what it can't bring up to date itself: running sessions on an old copy of those files
+(Step 7), and the copies uploaded to a chat app that are now behind. Pass the second on in one line
+of the summary; offering an upload is `fd-maintain`'s, once a day.
+
+The surfaces don't stay current the same way, which is why it's one command:
 
 | Surface | Current when |
 |---|---|
-| Claude Code | a new session immediately, since `~/.claude` symlinks into the repo; a running one only once it re-reads (Step 6.5) |
+| Claude Code | a new session immediately, since `~/.claude` symlinks into the repo; a running one only once it re-reads (Step 7) |
 | Devin, cloud | next session — fetched from the git source |
-| Devin, local | **only after** `devin plugins update` |
+| Devin, local | **only after** `devin plugins update`, which `sync` runs |
 | A chat app's uploaded copy (`chat_skill_uploads`) | **only after** the user approves a new upload |
 
-`./tools/devin/sync-plugin.sh` pushes and refreshes in one step (`--no-push` to refresh only).
-Re-run `./tools/claude/install.sh` as well if a skill was added, renamed or removed, or if the
-private overlay changed — symlinks do not appear on their own.
-`local/config.example.json` is copied, not linked, so a schema change needs refreshing too:
-`cp local/config.example.json ~/.agents/local/`, the one line of install it needs, which leaves
-`settings.json` alone.
-
-## Step 6.5 — Tell the sessions working from an old copy
+## Step 7 — Tell the sessions working from an old copy
 
 A session reads a skill when it loads it and works from that copy until it ends, days later for
 some. A change landed here never reaches it: a review session started six minutes before
-`pr-review` gained a step, and ran that step only because the user asked and this session messaged
-it (Dec 7). So in Claude Code, after each push:
+`fd-pr-review` gained a step, and ran that step only because the user asked and this session
+messaged it (Dec 7). So send each session `sync` lists one message (`SendMessage`, by its name),
+whatever the number of commits: per skill, the commit subjects and the file to re-read before its
+next step that uses it; and that a finished step the new text would change is redone if its result
+hasn't reached anyone yet, or raised with the user if it has. `AGENTS.md` counts for every session
+started before it changed. Claude Code only: elsewhere `sync` says it can't list them.
 
-1. List the files the commits this push sent changed that alter what a skill does, in both repos:
-   not a `Trim`, a rewrap or a wording fix, nor `my-voice`'s principles or examples, which it
-   re-reads before every draft and which change most rounds.
-2. Run `./skills/usage-insights/stale_sessions.py <file>...` with their absolute paths. It prints
-   each running session that last loaded a changed skill before the change, with those skills;
-   `AGENTS.md` counts for every session started before it changed.
-3. Send each session one message (`SendMessage`, by its name), whatever the number of commits: per
-   skill, the commit subjects and the file to re-read before its next step that uses it; and that a
-   finished step the new text would change is redone if its result hasn't reached anyone yet, or
-   raised with the user if it has.
+## Step 8 — Capture learnings (self-educate)
 
-## Step 7 — Capture learnings (self-educate)
-
-Ask once whether the round warranted a durable edit. "Nothing to capture" is the usual answer.
-Route by portability: repo- or employer-specific facts → `~/.agents/local/`; a procedure that
-recurs on one project → a project skill (global rule 13); a lesson that holds anywhere → the
-relevant skill; a durable one-off → a memory. Make the edit yourself unless it needs the user
-(see `## Deciding without asking`). Then log the round as `../usage-insights/refs/run-log.md` says
-when it landed or trimmed something.
-
-## Step 8 — Trim (the counterweight to Step 7)
-
-Every skill ends by capturing learnings, which adds rules; nothing removed them. In one week the
-skills grew 16% — `self-review` 67% — and `deliver` loads seven of them per run. Growth is the
-default, so trimming has to be a step, not a hope.
-
-**When.** On an idle round — the tree is clean, so there's nothing else to do — pick the one skill
-that has grown most since its last `Trim` commit, if that's over ~15%. One skill per round, so a
-trim never arrives as a wall of diffs. Leave out growth that is design still arriving, not rules
-accreting: a skill under two weeks old, or one whose growth is mostly a change the user asked for
-that landed in the last two weeks (`git log` since the last `Trim` shows it). `respawn` grew 81% the
-day it was written, all of it features the user asked for, with under 30 words a trim could cut;
-`pr-babysit` grew 27% in one reviewed change for several PRs sharing a worktree. Pass over growth
-that's one new lesson per commit, each carrying its reason, too: that log is the cue, so read it
-before reading the skill whole. Four skills grown that way left under 2% to cut each (Nov 20).
-
-**Once a week, read the usage first.** On the first idle round with no report from the last seven
-days in `~/.agents/local/state/usage-reports/`, run `usage-insights` and put what it finds worth
-acting on in the round's summary. Its misses show what to strengthen, which no trim does.
-
-**Cut what doesn't change behaviour:** a rule stated twice, in one skill or restated from
-`AGENTS.md` or a sibling; a rule a later one supersedes; a second or third illustration of one
-point; hedging and throat-clearing.
-
-**Keep the reasons, even though they're the longest part.** The *why* is what lets a rule reach the
-cases it didn't name, and an incident anchor ("it read twenty-eight transcripts") is what stops the
-next editor deleting a rule as paranoia. Cut those and the imperative survives with less effect —
-which is changing impact, not trimming.
-
-**Cutting a step from the pipeline needs evidence, not a hunch.** A step earns removal when it
-reliably produces nothing — the pass log, `~/.agents/local/state/review-passes.jsonl`, records for
-each review which passes applied and what each found and kept — or when it re-does what an earlier
-stage already established. "This seems slow" is not enough; a step that catches one bad merge in
-twenty is worth its time on the other nineteen. Before trimming a skill, read its four weeks with
-`./skills/usage-insights/report.py --days 28 --skill <name>`: a rule the run log shows changing
-runs keeps its wording, though a restatement of it can go, and one a miss names needs
-strengthening, not cutting. A rule that never bites isn't a trim's to cut: the weekly read raises
-it.
-
-**Check nothing was lost.** Where `second_opinion_review` covers the repo (its own entry, else `*`;
-see `self-review`'s `passes/second-opinion.md`, which says which reviewers run), hand it the old
-and new text and ask for any instruction the old version gives that the new one doesn't. That's a
-precise question, and a second model is better at it than the author of the cut.
-
-Then apply it yourself; where the check flags a cut, keep the text rather than ask. One skill per
-commit, subject starting `Trim`, with the before and after word counts in the body — so the next
-round can find the last trim and measure growth since. Log the round as Step 7 says.
-
-A draft that cuts under about 5% isn't worth the check or the churn: drop it, and treat that
-skill's growth as behaviour until it has grown again. Two drafts in a week cut 1.7% and 2.4%, both
-of files whose growth was nearly all checks with their reasons.
+Ask once whether the round warranted a durable edit. "Nothing to capture" is the usual answer. Route
+by portability: repo- or employer-specific facts → `~/.agents/local/`; a procedure that recurs on
+one project → a project skill (global rule 13); a lesson that holds anywhere → the relevant skill; a
+durable one-off → a memory. Make the edit yourself unless it needs the user (see `## Deciding
+without asking`). Then log the round as `../fd-usage-insights/refs/run-log.md` says when it landed
+something.
 
 ## Deciding without asking
 
-Trims and small skill fixes are yours to make. Apply them, commit, and name each in the round's
-summary, so they're reviewed after the fact rather than approved in advance. That covers a trim
-the second opinion clears, a wording or formatting fix, a stale reference or wrong rule number,
-finishing a half-done edit (Step 4), and a lesson whose fix is local and plainly what the user
-would want. The user asked for this after a week of approving every trim and small fix one by one.
+Small fixes are yours to make. Apply them, commit, and name each in the round's summary, so they're
+reviewed after the fact rather than approved in advance: a wording or formatting fix, a stale
+reference or wrong rule number, finishing a half-done edit (Step 4), and a lesson whose fix is
+local and plainly what the user would want. The user asked for this after a week of approving every
+trim and small fix one by one.
 
 Bring a change to the user first only when it's big, or consequential as global rule 13 defines
 it. Step 3 already flags anything that should stay private.

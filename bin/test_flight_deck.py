@@ -1,0 +1,714 @@
+#!/usr/bin/env python3
+"""Tests for flight-deck's pull, migrate, drift and resume logic. Run: `python3 <this file>`."""
+
+import contextlib
+import json
+import os
+import subprocess
+import tempfile
+import time
+import unittest
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+from unittest import mock
+
+_loader = SourceFileLoader("flight_deck", str(Path(__file__).with_name("flight-deck")))
+fd = module_from_spec(spec_from_loader("flight_deck", _loader))
+_loader.exec_module(fd)
+
+IDENTITY = {"GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
+            "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com"}
+
+
+def sh(cwd: Path, *args: str, when: int = 0) -> str:
+    """Run git in a repo, optionally dating the commit `when` seconds from now."""
+    env = {**os.environ, **IDENTITY}
+    if when:
+        stamp = f"@{int(time.time()) + when} +0000"
+        env.update(GIT_AUTHOR_DATE=stamp, GIT_COMMITTER_DATE=stamp)
+    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True,
+                          check=True, env=env).stdout
+
+
+def write(repo: Path, path: str, text: str) -> None:
+    file = repo / path
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(text, encoding="utf-8")
+
+
+def commit(repo: Path, message: str, when: int = 0) -> None:
+    sh(repo, "add", "--all")
+    sh(repo, "commit", "--quiet", "-m", message, when=when)
+
+
+class PullTest(unittest.TestCase):
+    """A checkout behind its upstream, which another clone moves ahead."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        upstream = root / "upstream.git"
+        subprocess.run(["git", "init", "--quiet", "--bare", "-b", "main", str(upstream)], check=True)
+        self.mine, self.theirs = root / "mine", root / "theirs"
+        subprocess.run(["git", "clone", "--quiet", str(upstream), str(self.theirs)], check=True)
+        write(self.theirs, "skills/a/SKILL.md", "a")
+        write(self.theirs, "AGENTS.md", "rules")
+        commit(self.theirs, "first")
+        sh(self.theirs, "push", "--quiet", "origin", "HEAD:main")
+        subprocess.run(["git", "clone", "--quiet", str(upstream), str(self.mine)], check=True)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def advance(self, path: str, text: str) -> None:
+        write(self.theirs, path, text)
+        commit(self.theirs, f"change {path}")
+        sh(self.theirs, "push", "--quiet", "origin", "HEAD:main")
+
+    def test_a_local_edit_upstream_also_changed_stops_the_pull(self) -> None:
+        # Arrange
+        self.advance("AGENTS.md", "rules, upstream")
+        write(self.mine, "AGENTS.md", "rules, mine")
+        report = fd.Report()
+
+        # Act
+        fd.pull(self.mine, "dotfiles", False, report)
+
+        # Assert
+        self.assertIn("AGENTS.md", report.needs_you[0])
+        self.assertEqual((self.mine / "AGENTS.md").read_text(), "rules, mine")
+
+    def test_a_local_edit_elsewhere_is_kept_through_the_pull(self) -> None:
+        # Arrange
+        self.advance("skills/b/SKILL.md", "b")
+        write(self.mine, "AGENTS.md", "rules, mine")
+        report = fd.Report()
+
+        # Act
+        fd.pull(self.mine, "dotfiles", False, report)
+
+        # Assert
+        self.assertEqual(report.needs_you, [])
+        self.assertIn("new skill(s): b", report.done[0])
+        self.assertTrue((self.mine / "skills/b/SKILL.md").exists())
+        self.assertEqual((self.mine / "AGENTS.md").read_text(), "rules, mine")
+
+    def test_a_dry_run_pulls_nothing(self) -> None:
+        # Arrange
+        self.advance("skills/b/SKILL.md", "b")
+        report = fd.Report()
+
+        # Act
+        fd.pull(self.mine, "dotfiles", True, report)
+
+        # Assert
+        self.assertIn("would pull 1", report.done[0])
+        self.assertFalse((self.mine / "skills/b/SKILL.md").exists())
+
+
+class DriftTest(unittest.TestCase):
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.public, self.private, self.local = root / "public", root / "private", root / "local"
+        for repo in (self.public, self.private):
+            subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_an_override_older_than_upstreams_change_is_reported_with_the_count(self) -> None:
+        # Arrange
+        write(self.public, "skills/fd-pr-review/refs/style.md", "v1")
+        commit(self.public, "v1", when=-300)
+        write(self.private, "skills/fd-pr-review/refs/style.md", "mine")
+        commit(self.private, "override", when=-200)
+        for n in (2, 3):
+            write(self.public, "skills/fd-pr-review/refs/style.md", f"v{n}")
+            commit(self.public, f"v{n}", when=-200 + n * 10)
+
+        # Act
+        found = fd.shadowed(self.public, self.private)
+
+        # Assert
+        self.assertEqual(found, [("skills/fd-pr-review/refs/style.md", 2)])
+
+    def test_an_override_newer_than_upstream_is_quiet(self) -> None:
+        # Arrange
+        write(self.public, "AGENTS.md", "rules")
+        commit(self.public, "rules", when=-300)
+        write(self.private, "AGENTS.md", "my rules")
+        commit(self.private, "mine", when=-100)
+
+        # Act
+        found = fd.shadowed(self.public, self.private)
+
+        # Assert
+        self.assertEqual(found, [])
+
+    def test_a_new_setting_is_reported_once(self) -> None:
+        # Arrange
+        self.local.mkdir()
+        (self.local / "config.example.json").write_text(json.dumps({"//a": "", "a": 1, "b": 2}))
+        (self.local / "config.json").write_text(json.dumps({"a": 1}))
+
+        # Act
+        first = fd.new_config_keys(self.local, dry=False)
+        second = fd.new_config_keys(self.local, dry=False)
+
+        # Assert
+        self.assertEqual((first, second), (["b"], []))
+
+    def test_a_private_rules_file_missing_a_cited_rule_is_named(self) -> None:
+        # Arrange
+        write(self.private, "AGENTS.md", "\n".join(f"{n}. rule" for n in range(1, 13)))
+
+        # Act
+        missing = fd.missing_cited_rules(self.private)
+
+        # Assert
+        self.assertEqual(missing, [13])
+
+
+class ResumeTest(unittest.TestCase):
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.local = Path(self.tmp.name)
+        self.config = {
+            "flight_deck": {"air_boss": {"name": "air-boss"}},
+            "session_name_prefixes": {"linear:p1": "billing"},
+            "project_roles": {"linear:p1": {"lead": {"name": "billing-lead"},
+                                            "tracking": {"name": "billing-tracking"}}},
+        }
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def notes(self, *parts: str) -> None:
+        write(self.local, "/".join(("state", "roles", *parts, "notes.md")), "notes")
+
+    def test_only_roles_that_ran_here_before_are_resumed(self) -> None:
+        # Arrange
+        self.notes("flight-deck", "air-boss")
+        self.notes("linear-p1", "lead")
+
+        # Act
+        found = fd.roles(self.config, self.local)
+
+        # Assert
+        self.assertEqual([(r.name, r.command) for r in found],
+                         [("air-boss", "/fd-own flight-deck"), ("billing-lead", "/fd-own billing")])
+
+    def test_a_role_already_running_isnt_started_again(self) -> None:
+        # Arrange
+        self.notes("flight-deck", "air-boss")
+        (self.local / "config.json").write_text(json.dumps(self.config))
+        report = fd.Report()
+
+        # Act
+        with mock.patch.object(fd, "local_dir", return_value=self.local), \
+                mock.patch.object(fd.shutil, "which", return_value="/usr/bin/claude"), \
+                mock.patch.object(fd, "running_names", return_value={"air-boss"}), \
+                mock.patch.object(fd.subprocess, "run") as run:
+            fd.resume(False, report, start=True)
+
+        # Assert
+        run.assert_not_called()
+        self.assertEqual(report.running, ["air-boss: already running"])
+
+
+class AdoptTest(unittest.TestCase):
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.public, self.private = root / "public", root / "private"
+        for repo in (self.public, self.private):
+            subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
+        write(self.public, "skills/fd-pr-review/refs/style.md", "upstream's")
+        commit(self.public, "first")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    @contextlib.contextmanager
+    def adopting(self):
+        """Point flight-deck at these repos, running git for real and standing in for the installer."""
+        real_run = subprocess.run
+
+        def run(cmd, **kw):
+            if str(cmd[0]).endswith("install.sh"):
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+            return real_run(cmd, **kw)
+
+        with mock.patch.object(fd, "PUBLIC", self.public), \
+                mock.patch.dict(os.environ, {"DOTFILES_PRIVATE": str(self.private)}), \
+                mock.patch.object(fd.subprocess, "run", side_effect=run), \
+                mock.patch("builtins.print"), mock.patch("sys.stderr"):
+            yield
+
+    def test_an_edited_taste_file_moves_to_the_companion_and_the_public_one_is_restored(self) -> None:
+        # Arrange
+        write(self.public, "skills/fd-pr-review/refs/style.md", "mine")
+
+        # Act
+        with self.adopting():
+            code = fd.adopt(["skills/fd-pr-review/refs/style.md"])
+
+        # Assert
+        self.assertEqual(code, 0)
+        self.assertEqual((self.private / "skills/fd-pr-review/refs/style.md").read_text(), "mine")
+        self.assertEqual((self.public / "skills/fd-pr-review/refs/style.md").read_text(), "upstream's")
+
+
+    def test_an_edited_skill_becomes_an_addition_in_its_yours_file(self) -> None:
+        # Arrange
+        write(self.public, "skills/fd-pr-review/SKILL.md", "step one\nstep two\n")
+        commit(self.public, "skill")
+        write(self.public, "skills/fd-pr-review/SKILL.md", "step one\nstep two, twice\n")
+
+        # Act
+        with self.adopting():
+            code = fd.adopt(["skills/fd-pr-review/SKILL.md"])
+
+        # Assert
+        self.assertEqual(code, 0)
+        yours = (self.private / "skills/fd-pr-review/refs/yours.md").read_text()
+        self.assertIn("-step two\n+step two, twice", yours)
+        self.assertEqual((self.public / "skills/fd-pr-review/SKILL.md").read_text(),
+                         "step one\nstep two\n")
+
+    def test_a_file_outside_the_skills_and_taste_isnt_adopted(self) -> None:
+        # Arrange
+        write(self.public, "README.md", "mine")
+
+        # Act
+        with self.adopting():
+            code = fd.adopt(["README.md"])
+
+        # Assert
+        self.assertEqual(code, 1)
+        self.assertEqual((self.public / "README.md").read_text(), "mine")
+
+
+class ModeTest(unittest.TestCase):
+    """Recording whether the user maintains the platform, in a config written by hand."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.config = Path(self.tmp.name) / "config.json"
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_the_mode_joins_an_existing_section_and_the_rest_keeps_its_layout(self) -> None:
+        # Arrange
+        self.config.write_text('{\n  "a": [1, 2],\n  "flight_deck": {\n    "air_boss": {}\n  }\n}\n')
+
+        # Act
+        written = fd.set_mode(self.config, "user")
+
+        # Assert
+        self.assertTrue(written)
+        self.assertEqual(self.config.read_text(), '{\n  "a": [1, 2],\n  "flight_deck": {\n'
+                                                  '    "mode": "user",\n    "air_boss": {}\n  }\n}\n')
+
+    def test_the_seeded_configs_empty_mode_is_filled_in(self) -> None:
+        # Arrange
+        self.config.write_text('{\n  "flight_deck": {\n    "mode": "",\n    "air_boss": {}\n  }\n}\n')
+
+        # Act
+        fd.set_mode(self.config, "user")
+
+        # Assert
+        self.assertEqual(self.config.read_text(),
+                         '{\n  "flight_deck": {\n    "mode": "user",\n    "air_boss": {}\n  }\n}\n')
+
+    def test_a_config_without_the_section_gets_one(self) -> None:
+        # Arrange
+        self.config.write_text('{\n  "a": 1\n}\n')
+
+        # Act
+        fd.set_mode(self.config, "maintainer")
+
+        # Assert
+        self.assertEqual(json.loads(self.config.read_text()),
+                         {"flight_deck": {"mode": "maintainer"}, "a": 1})
+
+    def test_an_edit_to_a_skill_on_a_users_machine_points_at_its_yours_file(self) -> None:
+        # Arrange
+        report = fd.Report()
+
+        # Act
+        fd.drift_in_platform(["skills/fd-own/SKILL.md", "README.md"], report)
+
+        # Assert
+        self.assertIn("refs/yours.md", report.needs_you[0])
+        self.assertIn("README.md", report.needs_you[1])
+        self.assertNotIn("PR", " ".join(report.needs_you))
+
+
+class MigrateTest(unittest.TestCase):
+    """A machine on the old skill names, caught up by the real migrations."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.home, self.private = root / "home", root / "private"
+        self.local = self.home / ".agents" / "local"
+        subprocess.run(["git", "init", "--quiet", str(self.private)], check=True)
+        write(self.private, "skills/my-voice/refs/examples-slack.md", "examples")
+        write(self.private, "README.md", "the `my-voice` examples\n")
+        commit(self.private, "first")
+        write(self.local, "config.json", json.dumps({"flight_deck": {"air_boss": {
+            "skills": ["maintain-dotfiles", "merge-freeze"],
+            "duties": ["the maintain-dotfiles watch"]}}}, indent=2))
+        self.patches = [mock.patch.object(fd, "HOME", self.home),
+                        mock.patch.dict(os.environ, {"DOTFILES_PRIVATE": str(self.private),
+                                                     "AGENTS_LOCAL": str(self.local), **IDENTITY}),
+                        mock.patch.object(fd, "running_names", return_value=set()),
+                        mock.patch.object(fd.Context, "paused_sessions", return_value={}),
+                        mock.patch("builtins.print")]
+        for patch in self.patches:
+            patch.start()
+
+    def tearDown(self) -> None:
+        for patch in reversed(self.patches):
+            patch.stop()
+        self.tmp.cleanup()
+
+    def ran(self) -> dict:
+        return fd.machine_state(self.local).get("migrations", {})
+
+    def test_the_companion_folder_moves_and_only_that_is_committed(self) -> None:
+        # Arrange
+        write(self.private, "notes.md", "staged by the user, not ready")
+        sh(self.private, "add", "notes.md")
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(stuck, [])
+        self.assertTrue((self.private / "skills/fd-my-voice/refs/examples-slack.md").exists())
+        self.assertEqual((self.private / "README.md").read_text(), "the `fd-my-voice` examples\n")
+        committed = sh(self.private, "ls-tree", "-r", "--name-only", "HEAD").split()
+        self.assertEqual(sorted(committed), ["README.md", "skills/fd-my-voice/refs/examples-slack.md"])
+        self.assertIn("A  notes.md", sh(self.private, "status", "--short"))
+        self.assertIn("0001-fd-prefix", self.ran())
+
+    def test_the_config_is_renamed_after_a_backup(self) -> None:
+        # Arrange
+        before = (self.local / "config.json").read_text()
+
+        # Act
+        fd.migrate(False, fd.Report())
+
+        # Assert
+        config = json.loads((self.local / "config.json").read_text())
+        self.assertEqual(config["flight_deck"]["air_boss"],
+                         {"skills": ["fd-maintain", "fd-merge-freeze"],
+                          "duties": ["the fd-maintain watch"]})
+        backups = list((self.home / ".agents" / ".flight-deck-backup").rglob("config.json"))
+        self.assertEqual([b.read_text() for b in backups], [before])
+
+    def test_an_uncommitted_edit_in_the_way_stops_it_before_it_changes_anything(self) -> None:
+        # Arrange
+        write(self.private, "skills/my-voice/refs/examples-slack.md", "examples, edited")
+        config = (self.local / "config.json").read_text()
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(stuck, ["0001-fd-prefix"])
+        self.assertIn("skills/my-voice/refs/examples-slack.md", report.needs_you[0])
+        self.assertTrue((self.private / "skills/my-voice").is_dir())
+        self.assertEqual((self.local / "config.json").read_text(), config)
+        self.assertEqual(self.ran(), {})
+
+    def test_a_check_names_whats_pending_and_changes_nothing(self) -> None:
+        # Arrange
+        config = (self.local / "config.json").read_text()
+
+        # Act
+        pending = fd.migrate(False, fd.Report(), check=True)
+
+        # Assert
+        self.assertEqual(pending, ["0001-fd-prefix"])
+        self.assertEqual((self.local / "config.json").read_text(), config)
+        self.assertEqual(self.ran(), {})
+
+    def test_a_machine_with_nothing_to_change_records_it_quietly(self) -> None:
+        # Arrange
+        sh(self.private, "mv", "skills/my-voice", "skills/fd-my-voice")
+        write(self.private, "README.md", "the `fd-my-voice` examples\n")
+        commit(self.private, "renamed by hand")
+        (self.local / "config.json").write_text("{}")
+        report = fd.Report()
+
+        # Act
+        fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual((report.done, report.needs_you, report.next_steps), ([], [], []))
+        self.assertIn("0001-fd-prefix", self.ran())
+
+    def test_a_migration_run_here_isnt_run_again(self) -> None:
+        # Arrange
+        fd.migrate(False, fd.Report())
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual((stuck, report.done), ([], []))
+
+    def test_a_run_whose_commit_failed_is_finished_by_the_next(self) -> None:
+        # Arrange
+        with mock.patch.object(fd.Context, "commit", side_effect=RuntimeError("no git identity")):
+            first = fd.migrate(False, fd.Report())
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual((first, stuck), (["0001-fd-prefix"], []))
+        self.assertIn("0001-fd-prefix: companion: committed the renames an earlier run left "
+                      "uncommitted (not pushed)", report.done)
+        committed = sh(self.private, "ls-tree", "-r", "--name-only", "HEAD").split()
+        self.assertEqual(sorted(committed), ["README.md", "skills/fd-my-voice/refs/examples-slack.md"])
+        self.assertEqual(sh(self.private, "status", "--short"), "")
+        self.assertIn("0001-fd-prefix", self.ran())
+
+    def test_a_session_paused_for_the_day_is_named_and_its_note_renamed(self) -> None:
+        # Arrange
+        note = self.home / ".claude" / "jobs" / "abc-123" / "tmp" / "eod-resume.md"
+        write(note.parent, note.name, "next: `/pr-babysit 12`, then the maintain-dotfiles watch\n")
+        report = fd.Report()
+
+        # Act
+        with mock.patch.object(fd, "running_names", return_value={"area-a"}), \
+                mock.patch.object(fd.shutil, "which", return_value="/usr/bin/claude"), \
+                mock.patch.object(fd.Context, "paused_sessions", return_value={"lead-b": note}):
+            fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(note.read_text(),
+                         "next: `/fd-pr-babysit 12`, then the maintain-dotfiles watch\n")
+        told = "\n".join(report.next_steps)
+        self.assertIn("still call the old names: area-a", told)
+        self.assertIn("paused for the day and come back knowing the old names: lead-b", told)
+
+
+class MainTest(unittest.TestCase):
+    """Which runs main lets through to a command, and from where."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.public, self.other = root / "public", root / "other"
+        for repo in (self.public, self.other):
+            subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
+        self.claude = root / ".claude"
+        (self.claude / "skills").mkdir(parents=True)
+        self.patches = [mock.patch.object(fd, "PUBLIC", self.public),
+                        mock.patch.object(fd, "CLAUDE_DIR", self.claude),
+                        mock.patch.object(fd, "HOME", root),
+                        mock.patch.dict(os.environ, {"DOTFILES_PRIVATE": str(root / "private"),
+                                                     "AGENTS_LOCAL": str(root / "local")})]
+        for name in ("pull", "migrate", "resync", "sync", "settle_mode", "drift", "resume",
+                     "first_run_steps", "adopt", "changes"):
+            stub = [] if name == "migrate" else 0
+            self.patches.append(mock.patch.object(fd, name, return_value=stub))
+        for patch in self.patches:
+            patch.start()
+
+    def tearDown(self) -> None:
+        mock.patch.stopall()
+        self.tmp.cleanup()
+
+    def install_from(self, repo: Path) -> None:
+        (self.claude / "skills" / "fd-own").symlink_to(repo / "skills" / "fd-own")
+
+    def test_help_shows_the_usage_and_runs_nothing_for_every_command(self) -> None:
+        # Arrange
+        runs = [[command, flag] for command in fd.COMMANDS for flag in ("--help", "-h")]
+
+        # Act
+        with mock.patch("builtins.print") as printed:
+            codes = [fd.main(argv) for argv in runs]
+
+        # Assert
+        self.assertEqual(set(codes), {0})
+        self.assertEqual(printed.call_count, len(runs))
+        for name in ("migrate", "resync", "sync", "adopt", "changes", "drift"):
+            getattr(fd, name).assert_not_called()
+
+    def test_an_unknown_option_or_argument_is_refused_before_anything_runs(self) -> None:
+        # Arrange
+        runs = [["migrate", "--hlep"], ["start", "--dryrun"], ["status", "extra"],
+                ["sync", "--no-pull"], ["changes", "--all"], ["reconcile", "-x"], ["nope"]]
+
+        # Act
+        with mock.patch("builtins.print"):
+            codes = [fd.main(argv) for argv in runs]
+
+        # Assert
+        self.assertEqual(set(codes), {2})
+        for name in ("migrate", "resync", "sync", "drift", "changes"):
+            getattr(fd, name).assert_not_called()
+
+    def test_a_checkout_the_skills_dont_come_from_changes_nothing_on_the_machine(self) -> None:
+        # Arrange
+        self.install_from(self.other)
+
+        # Act
+        with mock.patch("builtins.print") as printed:
+            refused = [fd.main([command]) for command in ("migrate", "sync", "start")]
+            checked = fd.main(["migrate", "--check"])
+
+        # Assert
+        self.assertEqual((refused, checked), ([1, 1, 1], 0))
+        self.assertIn(str(self.other.resolve()), printed.call_args_list[0].args[0])
+        fd.resync.assert_not_called()
+        fd.sync.assert_not_called()
+
+    def test_the_installed_checkout_runs_as_before(self) -> None:
+        # Arrange
+        self.install_from(self.public)
+
+        # Act
+        with mock.patch("builtins.print"):
+            code = fd.main(["sync", "--dry-run"])
+
+        # Assert
+        self.assertEqual(code, 0)
+        fd.sync.assert_called_once_with([], True, mock.ANY)
+
+    def test_a_worktree_finds_the_companion_beside_its_main_checkout(self) -> None:
+        # Arrange
+        sh(self.public, "commit", "--quiet", "--allow-empty", "-m", "first")
+        tree = self.public / ".claude" / "worktrees" / "w"
+        sh(self.public, "worktree", "add", "--quiet", str(tree))
+        del os.environ["DOTFILES_PRIVATE"]
+
+        # Act
+        with mock.patch.object(fd, "PUBLIC", tree):
+            found = fd.private_root()
+
+        # Assert
+        self.assertEqual(found, self.public.resolve().parent / "dotfiles-private")
+
+
+class SyncTest(unittest.TestCase):
+    """What sync brings up to date after a push or pull, and what it names for someone else."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.public, self.private, self.local = root / "public", root / "private", root / "local"
+        for repo in (self.public, self.private):
+            subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
+        write(self.public, "skills/fd-my-voice/SKILL.md", "v1")
+        commit(self.public, "v1")
+        self.uploaded = sh(self.public, "rev-parse", "HEAD").strip()
+        write(self.local, "config.json", json.dumps({"chat_skill_uploads": {"claude.ai": {
+            "uploader": "fd-claude-ai-upload",
+            "skills": {"fd-my-voice": {"refresh_after_days": 7}}}}}))
+        self.now = fd.datetime(2026, 12, 10, 12, 0)
+        self.patches = [mock.patch.object(fd, "PUBLIC", self.public),
+                        mock.patch.dict(os.environ, {"DOTFILES_PRIVATE": str(self.private)})]
+        for patch in self.patches:
+            patch.start()
+
+    def tearDown(self) -> None:
+        for patch in reversed(self.patches):
+            patch.stop()
+        self.tmp.cleanup()
+
+    def uploaded_days_ago(self, days: int) -> None:
+        when = (self.now - fd.timedelta(days=days)).isoformat(timespec="seconds")
+        write(self.local, "state/chat-uploads.json", json.dumps({"claude.ai": {"fd-my-voice": {
+            "uploaded_at": when, "uploaded_commits": {"public": self.uploaded}}}}))
+
+    def test_a_copy_past_its_window_and_behind_its_skill_is_named_with_its_uploader(self) -> None:
+        # Arrange
+        self.uploaded_days_ago(10)
+        write(self.public, "skills/fd-my-voice/SKILL.md", "v2")
+        commit(self.public, "v2")
+
+        # Act
+        behind = fd.uploads_behind(self.local, self.now)
+
+        # Assert
+        self.assertEqual(behind, ["claude.ai's copy of fd-my-voice, uploaded 10 days ago, is 1 "
+                                  "commit(s) behind it: `/fd-claude-ai-upload` uploads a new one"])
+
+    def test_a_copy_inside_its_window_or_still_current_is_quiet(self) -> None:
+        # Arrange
+        write(self.public, "README.md", "a change elsewhere")
+        commit(self.public, "elsewhere")
+
+        # Act
+        self.uploaded_days_ago(10)
+        current = fd.uploads_behind(self.local, self.now)
+        write(self.public, "skills/fd-my-voice/SKILL.md", "v2")
+        commit(self.public, "v2")
+        self.uploaded_days_ago(3)
+        recent = fd.uploads_behind(self.local, self.now)
+
+        # Assert
+        self.assertEqual((current, recent), ([], []))
+
+    def test_a_changed_rules_file_stands_for_the_rules_sessions_read(self) -> None:
+        # Arrange
+        joined = self.local / "AGENTS.md"
+        write(self.local, "AGENTS.md", "joined")
+        claude = Path(self.tmp.name) / ".claude"
+        claude.mkdir()
+        (claude / "CLAUDE.md").symlink_to(joined)
+        write(self.private, "AGENTS.yours.md", "mine")
+        calls = []
+
+        def run(cmd, **kw):
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, "air-boss\tAGENTS.md\n", "")
+
+        report = fd.Report()
+
+        # Act
+        with mock.patch.object(fd, "CLAUDE_DIR", claude), \
+                mock.patch.object(fd.shutil, "which", return_value="/usr/bin/claude"), \
+                mock.patch.object(fd.subprocess, "run", side_effect=run):
+            fd.stale_sessions([str(self.private / "AGENTS.yours.md")], report)
+
+        # Assert
+        self.assertEqual(calls[0][2:], [str((self.private / "AGENTS.yours.md").resolve()),
+                                        str(joined.resolve())])
+        self.assertEqual(report.next_steps, ["session air-boss works from an old copy of "
+                                             "AGENTS.md: tell it to re-read them"])
+
+    def test_sync_waits_for_a_pending_migration_and_installs_nothing(self) -> None:
+        # Arrange
+        report = fd.Report()
+
+        # Act
+        with mock.patch.object(fd, "migrate", return_value=["0001-fd-prefix"]), \
+                mock.patch.object(fd, "resync") as resync:
+            fd.sync([], False, report)
+
+        # Assert
+        resync.assert_not_called()
+        self.assertIn("flight-deck migrate", report.needs_you[0])
+
+
+if __name__ == "__main__":
+    unittest.main()
