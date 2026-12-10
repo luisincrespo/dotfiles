@@ -289,6 +289,34 @@ class Context:
             return set()
         return running_names() or set()
 
+    def paused_sessions(self) -> dict[str, Path]:
+        """@returns each Claude Code session paused for the day (fd-eod), by name, with its note.
+
+        A paused session may have no process, so `running_sessions` misses it; it comes back with
+        `claude --bg --resume`, knowing what it knew. Its job folder, named for its session ID,
+        holds the note until then. None during a check.
+        """
+        if self.check or not shutil.which("claude"):
+            return {}
+        try:
+            rows = json.loads(subprocess.run(["claude", "agents", "--json", "--all"],
+                                             capture_output=True, text=True, timeout=30,
+                                             check=True).stdout)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return {}
+        claude, paused = self.home / ".claude", {}
+        for row in rows:
+            session = row.get("sessionId") or ""
+            state = row.get("state") or row.get("status")
+            if row.get("kind") != "background" or state == "done" \
+                    or not re.fullmatch(r"[\w-]+", session):
+                continue
+            notes = sorted(claude.glob(f"*/{session}/tmp/eod-resume.md")) \
+                or sorted(claude.glob(f"*/*/{session}/tmp/eod-resume.md"))
+            if notes:
+                paused[row.get("name") or session] = notes[0]
+        return paused
+
     def shown(self, path: Path) -> str:
         """@returns the path as a report shows it, with ~ for the home folder."""
         return str(path).replace(str(self.home), "~", 1) if path.is_relative_to(self.home) else str(path)
