@@ -42,6 +42,10 @@ allowed-tools:
 
 # fd-maintain-dotfiles
 
+**Yours first.** If this skill's folder holds `refs/yours.md`, read it once you've read this file:
+it's the user's own addition to the skill, kept in their private companion, and it wins where the
+two disagree.
+
 ## The repo pair
 
 Two repos, split by what can be published, not by what a thing is:
@@ -59,6 +63,13 @@ beside this repo. Run every command below in those two, not wherever the session
 `tools/claude/install.sh` overlays them into `~/.claude` **at install time**. Neither checkout
 ever holds the other's files — that is deliberate, and Step 3 below is why.
 
+**Whose platform it is.** Local config `flight_deck.mode` says (`flight-deck start` sets it from
+whether the user can push to the public repo's origin; unset counts as `maintainer`). A
+`maintainer` lands in both repos, as below. A `user` runs someone else's public repo and owns only
+the companion, so this skill commits and pushes the companion alone, and nothing goes upstream. Any
+change found in their public checkout goes into the companion first: `bin/flight-deck reconcile`
+says how for each file, and `bin/flight-deck adopt <path>` moves it (a taste file as their own copy,
+an edit to a skill as an addition in its `refs/yours.md`).
 
 Concepts live in the READMEs, not here: [`README.md`](../../README.md) for the layout and what's
 forced vs chosen, [`tools/claude/README.md`](../../tools/claude/README.md) for the overlay and

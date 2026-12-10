@@ -31,6 +31,8 @@ PRIVATE_ROOT="${DOTFILES_PRIVATE:-$(cd "${REPO_ROOT}/.." && pwd)/dotfiles-privat
 # where install.sh ran: make it absolute when it exists.
 [[ -d "$PRIVATE_ROOT" ]] && PRIVATE_ROOT="$(cd "$PRIVATE_ROOT" && pwd)"
 BACKUP_DIR="${CLAUDE_DIR}/.dotfiles-backup/$(date +%Y%m%d-%H%M%S)"
+# The rules, joined from this repo's and a companion's additions (below), when it has some.
+JOINED_RULES="${HOME}/.agents/AGENTS.md"
 DRY_RUN=0
 UNINSTALL=0
 TILDE='~'
@@ -74,7 +76,7 @@ link() {
 # isn't ours to delete.
 owned() {
   case "$1" in
-    "${REPO_ROOT}"/*|"${PRIVATE_ROOT}"/*|"${LOCAL_DIR}/skills"/*) return 0 ;;
+    "${REPO_ROOT}"/*|"${PRIVATE_ROOT}"/*|"${LOCAL_DIR}/skills"/*|"${JOINED_RULES}") return 0 ;;
   esac
   return 1
 }
@@ -256,11 +258,31 @@ done
 
 echo
 echo "Config:"
-# The rules are the broadest personal-layer file: a private companion's own AGENTS.md, when it
-# has one, is linked in place of this repo's. It should keep the rules the skills cite by number
-# (5, 8, 10, 12, 13), or those references point at nothing.
+# The rules are the broadest personal-layer file, and a companion makes them its own one of two
+# ways. AGENTS.yours.md adds to this repo's: the two are joined into ~/.agents/AGENTS.md, so this
+# repo's later rules still arrive. AGENTS.md replaces them whole, linked in place of this repo's;
+# it should keep the rules the skills cite by number (5, 8, 10, 12, 13), or those point at nothing.
 rules="${REPO_ROOT}/AGENTS.md"
-[[ -f "${PRIVATE_ROOT}/AGENTS.md" ]] && rules="${PRIVATE_ROOT}/AGENTS.md"
+if [[ -f "${PRIVATE_ROOT}/AGENTS.md" ]]; then
+  rules="${PRIVATE_ROOT}/AGENTS.md"
+elif [[ -f "${PRIVATE_ROOT}/AGENTS.yours.md" ]]; then
+  rules="${JOINED_RULES}"
+  if (( DRY_RUN )); then
+    log "would: join AGENTS.md and the companion's AGENTS.yours.md into ${JOINED_RULES/#$HOME/$TILDE}"
+  else
+    mkdir -p "$(dirname "$JOINED_RULES")"
+    {
+      printf '<!-- Joined by tools/claude/install.sh from %s and %s, on every install.\n' \
+        "${REPO_ROOT}/AGENTS.md" "${PRIVATE_ROOT}/AGENTS.yours.md"
+      printf '     Edit those, not this: this file is rebuilt from them. -->\n\n'
+      cat "${REPO_ROOT}/AGENTS.md"
+      printf '\n'
+      cat "${PRIVATE_ROOT}/AGENTS.yours.md"
+    } > "${JOINED_RULES}.tmp"
+    mv "${JOINED_RULES}.tmp" "$JOINED_RULES"
+    log "joined    ${JOINED_RULES/#$HOME/$TILDE}: this repo's rules, then the companion's"
+  fi
+fi
 link "$rules" "${CLAUDE_DIR}/CLAUDE.md"
 
 # settings.json is NOT linked — Claude Code rewrites it at runtime, so the machine

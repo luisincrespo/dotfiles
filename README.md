@@ -61,20 +61,21 @@ that still know the old names. `flight-deck changes` lists them all and which ha
 `flight-deck migrate --dry-run` shows what one would change. The installer won't run while one is
 pending.
 
-Drift is what the split can't prevent on its own. The split keeps your taste out of the way of
-upstream: in the private companion, your files replace these at the same paths, so a `git pull`
-here has nothing to merge. It holds as long as your edits land there. Four ways they don't, each
-of which `flight-deck reconcile` names with its fix:
+Drift is what the split can't prevent on its own. The split keeps your layer out of the way of
+the platform's (*Make it yours*, below), so a `git pull` here has nothing to merge. It holds as
+long as your edits land in your layer. Four ways they don't, each of which `flight-deck reconcile`
+names with its fix:
 
 - **An edit in this checkout.** Skills are linked from here, so a skill editing itself, or you
   editing a taste file you haven't overridden yet, changes this repo. `start` won't pull over such a
-  file; `flight-deck adopt <path>` moves your version into the companion and restores upstream's.
+  file; `flight-deck adopt <path>` moves it into your companion and restores the platform's: a
+  taste file as your own copy, an edit to a skill as an addition in that skill's `refs/yours.md`.
 - **An override upstream has moved past.** A companion file shadows every later change to the file
   it replaces. You're told how many upstream commits you're missing, and how to read them.
 - **A setting upstream added.** Your `config.json` is never overwritten, so a new key is reported
   once, and its default applies until you set it.
 - **A rule the skills cite.** A companion `AGENTS.md` replaces the rules whole, and must keep the
-  numbered rules the skills cite.
+  numbered rules the skills cite. `AGENTS.yours.md` adds to them instead, and can't drop one.
 
 ## Layout
 
@@ -158,15 +159,15 @@ lifting a freeze, a skill change consequential enough to need your OK, anything 
 
 ## Make it yours
 
-This setup is opinionated on purpose, and built to be shared. The skills, the review passes and
-the guidelines in them are the **shared machinery**: they hold up for anyone, opinions included. A
-small set of files hold one person's taste instead, the **personal layer**, and the machinery reads
-them. The ones in this repo are Luis's, kept here as working defaults. Making the setup yours means
-replacing those files; nothing else needs editing.
+This setup is opinionated on purpose, and built to be shared, as a platform: you run it, and you
+make it yours without changing it. The skills, the review passes and the guidelines in them are the
+**shared machinery**: they hold up for anyone, opinions included. A small set of files hold one
+person's taste instead, the **personal layer**, and the machinery reads them. The ones in this repo
+are Luis's, kept here as working defaults.
 
 | Personal-layer file | What it holds |
 |---|---|
-| `AGENTS.md` | The rules every session loads: workflow, git and PR conventions, code style, how much the agent does without asking. The skills cite rules 5, 8, 10, 12 and 13 by number, so keep those, reworded as you like |
+| `AGENTS.md` | The rules every session loads: workflow, git and PR conventions, code style, how much the agent does without asking. The skills cite rules 5, 8, 10, 12 and 13 by number |
 | `skills/fd-my-voice/refs/principles.md` | How you write. `fd-my-voice` drafts PR descriptions, review comments and messages in it |
 | `skills/fd-my-voice/refs/examples-*.md` | Real messages of yours, the voice's ground truth. Private by nature, so they only ever live in the private companion |
 | `skills/fd-pr-review/refs/style.md` | How you review: what's worth a comment, where comments go, how they read, how drafts are shown to you |
@@ -177,28 +178,37 @@ replacing those files; nothing else needs editing.
 `zsh/` and `cmux/` document one person's shell and terminal; nothing reads them, so take or leave
 them.
 
-**Two ways to replace them:**
+**Your layer lives in a private companion repo.** Clone this repo as it is, and keep yours in a
+private repo beside it (`../dotfiles-private`, or wherever `DOTFILES_PRIVATE` points), at the same
+paths. The installer assembles the two, and nothing you keep there can collide with a pull here.
+Three ways in:
 
-- **A private companion repo**, the way this one is meant to be used. Clone this repo as it is, and
-  keep your versions of the files above at the same paths in a private repo beside it
-  (`../dotfiles-private`, or wherever `DOTFILES_PRIVATE` points). `install.sh` links yours in place
-  of these: a skill file or `AGENTS.md` of yours replaces this repo's, and your two preference files
-  are merged on top of these key by key, so they only need the keys you want different. This repo's
-  improvements then arrive with a plain `git pull`, with nothing to merge, and `install.sh` installs
-  the leak guard into your private repo too.
-- **A fork.** Edit the files in place. Pulling from upstream then conflicts only in the files you
-  made yours.
+- **Replace a file.** Your copy of a personal-layer file is used in place of this repo's, and your
+  two preference files are merged on top of these key by key, so they need only the keys you want
+  different. Your copy stops this repo's later changes to that file reaching you; `flight-deck
+  reconcile` says when there are some, and how to read them.
+- **Add to a skill.** A `refs/yours.md` in the skill's folder is read after the skill's own files,
+  and wins where they disagree. This repo never ships one, so the skill's later fixes still arrive.
+- **Add rules.** An `AGENTS.yours.md` is added after this repo's rules, so new ones still arrive
+  (number yours from 101, clear of these). An `AGENTS.md` of yours replaces them whole instead.
 
-**Then it learns your way.** Every skill's self-educate step routes what it learns: a preference
-that's your own taste goes into the personal-layer file it belongs to, and a lesson anyone using the
-skill would want goes into the shared skill, which is worth sending upstream as a PR. A nearly empty
-voice principles file is a fine start, since `fd-my-voice` adds a principle each time you correct a
-draft.
-
-Two limits. Devin reads this repo through its plugin, so it sees these defaults, not a private
-companion's files. And machine-specific values (repo ids, hosts, the leak guard's denylist, review
-settings) are a third layer, in `~/.agents/local/`, which `install.sh` seeds: see
+Machine-specific values (repo ids, hosts, the leak guard's denylist, review settings) are a third
+layer, in `~/.agents/local/`, which the installer seeds: see
 [`tools/claude/README.md`](./tools/claude/README.md).
+
+**Then it learns your way.** Every skill's self-educate step routes what it learns, and
+`flight-deck start` records whose platform this repo is (`flight_deck.mode`, from whether you can
+push to it). On yours, a lesson goes into the skill. On someone else's, it goes into your layer: a
+lesson into that skill's `refs/yours.md`, your taste into your copy of its file, a rule into
+`AGENTS.yours.md`. Nothing is sent upstream, and this checkout only ever pulls. A nearly empty voice
+principles file is a fine start, since `fd-my-voice` adds a principle each time you correct a draft.
+
+**Or fork it**, to change the platform itself. A fork you can push to counts as yours, so the
+skills improve it in place, and pulling from upstream conflicts only where you changed the same
+lines.
+
+Devin reads this repo through its plugin, so it sees these defaults, not a private companion's
+files.
 
 ## Usage
 

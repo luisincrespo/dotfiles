@@ -9,6 +9,10 @@ description: >-
 
 # fd-session-name — name this background session
 
+**Yours first.** If this skill's folder holds `refs/yours.md`, read it once you've read this file:
+it's the user's own addition to the skill, kept in their private companion, and it wins where the
+two disagree.
+
 Run `python3 -I <skill folder>/name.py <name>`, where the skill folder is this file's folder. It
 normalizes the name to kebab case and prints one `SESSION NAME:` line saying what it did. Add
 `--force` only when the user asked to replace a name they set themselves.

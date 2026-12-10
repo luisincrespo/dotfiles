@@ -84,6 +84,10 @@ allowed-tools:
 
 # fd-pr-babysit
 
+**Yours first.** If this skill's folder holds `refs/yours.md`, read it once you've read this file:
+it's the user's own addition to the skill, kept in their private companion, and it wins where the
+two disagree.
+
 The babysit stage of the `fd-deliver` pipeline (creation is `fd-pr-open`, merging `fd-pr-merge`, cleanup `fd-post-merge-cleanup`). Write **"PR"** on GitHub, **"MR"** on GitLab in all user-facing text.
 
 ## Args (all optional)

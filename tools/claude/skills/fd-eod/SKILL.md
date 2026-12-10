@@ -11,6 +11,10 @@ description: >-
 
 # fd-eod — stop for the day, pick up tomorrow
 
+**Yours first.** If this skill's folder holds `refs/yours.md`, read it once you've read this file:
+it's the user's own addition to the skill, kept in their private companion, and it wins where the
+two disagree.
+
 End of day means **everything stops until the user says they're back**: no overnight watches, no
 loops waking up, no questions piling up. What makes that cheap is a note written at the stop, so
 coming back is one message instead of re-explaining the day.

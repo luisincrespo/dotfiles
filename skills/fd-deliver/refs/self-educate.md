@@ -20,3 +20,15 @@ records it twice.
 **Otherwise apply the edit yourself and say what you changed**, unless it's consequential (global
 rule 13). Prefer refining an existing line to adding one, and if a section grows, cut a sentence
 elsewhere.
+
+**When the platform isn't the user's** (local config `flight_deck.mode` is `user`: they run someone
+else's public repo and keep their own in a private companion), never edit the public checkout: it
+only ever pulls. The same routes land in their layer instead, at the same paths in the companion:
+
+- a lesson for a skill → that skill's `refs/yours.md`, created if it's missing: the skill reads it
+  after its own file, and it wins where they disagree;
+- the user's taste → the companion's copy of that personal-layer file, made by copying the
+  platform's first when there's none;
+- a rule → the companion's `AGENTS.yours.md`, which the installer adds after the platform's rules.
+
+Then run the dotfiles repo's `tools/claude/install.sh`, so a new file is linked in.

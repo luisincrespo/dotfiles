@@ -38,6 +38,10 @@ allowed-tools:
 
 # fd-understand-task
 
+**Yours first.** If this skill's folder holds `refs/yours.md`, read it once you've read this file:
+it's the user's own addition to the skill, kept in their private companion, and it wins where the
+two disagree.
+
 The **understand** stage: turn a request into a grounded, written brief the rest of the pipeline (plan → execute → verify → ship) can rely on. Read-only — no code changes, no tickets filed, no plan authored yet.
 
 This is about *your own* upcoming work. It is not a repo-specific ticket triage (that's what a repo's own investigate/triage skill is for, when it ships one); `fd-understand-task` is cross-repo and produces a brief, not a filed ticket.

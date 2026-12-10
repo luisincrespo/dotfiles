@@ -10,6 +10,10 @@ description: >-
 
 # fd-my-voice — write the way the user writes
 
+**Yours first.** If this skill's folder holds `refs/yours.md`, read it once you've read this file:
+it's the user's own addition to the skill, kept in their private companion, and it wins where the
+two disagree.
+
 The user has a specific, consistent communication style, and reworks drafts that don't match it.
 This skill exists so messages sound like them on the first pass, and so every correction makes the
 next one better. It applies to:
