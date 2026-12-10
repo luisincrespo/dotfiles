@@ -13,6 +13,10 @@ description: >-
 
 # fd-own — a standing role on a project
 
+**Yours first.** If this skill's folder holds `refs/yours.md`, read it once you've read this file:
+it's the user's own addition to the skill, kept in their private companion, and it wins where the
+two disagree.
+
 A task closes at merge; a role doesn't. `fd-deliver` owns tasks, with a ledger that closes when the
 last PR merges. This skill owns roles: the area a session keeps watching and answering for after
 any one task is done. A role is three things: its entry in local config (what it owns), its notes

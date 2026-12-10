@@ -10,6 +10,10 @@ description: >-
 
 # fd-claude-ai-upload — a local skill, in claude.ai chats
 
+**Yours first.** If this skill's folder holds `refs/yours.md`, read it once you've read this file:
+it's the user's own addition to the skill, kept in their private companion, and it wins where the
+two disagree.
+
 A claude.ai chat can't read `~/.claude/skills`. It sees only the skills uploaded to the user's
 account, and nothing but claude.ai's own UI can upload one, so a copy goes up by hand and stays
 as it was until the next upload. Which skills have a copy, what each is called there and how stale

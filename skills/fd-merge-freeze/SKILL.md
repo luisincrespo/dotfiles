@@ -20,6 +20,10 @@ allowed-tools:
 
 # fd-merge-freeze — no merges into a branch until it's lifted
 
+**Yours first.** If this skill's folder holds `refs/yours.md`, read it once you've read this file:
+it's the user's own addition to the skill, kept in their private companion, and it wins where the
+two disagree.
+
 A freeze announced in chat holds only while every session remembers the message. Sessions not
 told, sessions started later and auto-merge already on all go through it, and a PR can merge
 seconds after a freeze is posted, before the message reaches its session. So a freeze is

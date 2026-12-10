@@ -14,6 +14,10 @@ description: >-
 
 # fd-respawn — restart this session without dropping its watches
 
+**Yours first.** If this skill's folder holds `refs/yours.md`, read it once you've read this file:
+it's the user's own addition to the skill, kept in their private companion, and it wins where the
+two disagree.
+
 A background session runs the Claude Code version it started on. The supervisor moves idle
 sessions onto a new version by itself, but a session with a monitor or a pending `/loop` wakeup is
 never idle, so it stays behind until it's restarted. `claude respawn <id>` restarts it with its

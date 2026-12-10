@@ -10,6 +10,10 @@ description: >-
 
 # fd-write-code — write it the way it'll be reviewed
 
+**Yours first.** If this skill's folder holds `refs/yours.md`, read it once you've read this file:
+it's the user's own addition to the skill, kept in their private companion, and it wins where the
+two disagree.
+
 `fd-self-review`'s passes check a change in depth once it's written. This skill brings them forward:
 `refs/principles.md` says in a line each how the user wants code written, and the pass each
 principle cites says what it means in detail. Code written to both comes back from review with less

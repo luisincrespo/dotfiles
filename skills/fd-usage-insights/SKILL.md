@@ -12,6 +12,10 @@ description: >-
 
 # fd-usage-insights
 
+**Yours first.** If this skill's folder holds `refs/yours.md`, read it once you've read this file:
+it's the user's own addition to the skill, kept in their private companion, and it wins where the
+two disagree.
+
 Every skill gains a rule whenever a run teaches something, and nothing showed which of those
 rules ever change a run, or what keeps slipping past them. This skill keeps that evidence and
 reads it.

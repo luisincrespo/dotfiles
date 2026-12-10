@@ -11,6 +11,10 @@ description: >-
 
 # fd-deliver
 
+**Yours first.** If this skill's folder holds `refs/yours.md`, read it once you've read this file:
+it's the user's own addition to the skill, kept in their private companion, and it wins where the
+two disagree.
+
 A conductor for the whole task lifecycle. It owns only the **spine** — phase sequencing, the gates
 between phases, a per-task **ledger**, and handoff — and delegates the actual work to focused
 sub-skills.

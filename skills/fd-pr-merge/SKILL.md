@@ -55,6 +55,10 @@ allowed-tools:
 
 # fd-pr-merge
 
+**Yours first.** If this skill's folder holds `refs/yours.md`, read it once you've read this file:
+it's the user's own addition to the skill, kept in their private companion, and it wins where the
+two disagree.
+
 Merges one open MR/PR **only when every condition holds**, after a local verification against the merged state. This is the merge stage of the `fd-deliver` pipeline (create → `fd-pr-open`, babysit → `fd-pr-babysit`, cleanup → `fd-post-merge-cleanup`). Write **"PR"** on GitHub, **"MR"** on GitLab.
 
 **Safe to call speculatively.** `fd-pr-babysit` invokes this whenever a cycle looks plausibly ready; this skill is the authoritative gate: it re-checks every condition and returns "not ready — keep watching" if any fails.

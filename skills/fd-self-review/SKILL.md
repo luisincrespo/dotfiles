@@ -52,6 +52,10 @@ allowed-tools:
 
 # fd-self-review
 
+**Yours first.** If this skill's folder holds `refs/yours.md`, read it once you've read this file:
+it's the user's own addition to the skill, kept in their private companion, and it wins where the
+two disagree.
+
 The **verify** stage: put your own diff through the same scrutiny a reviewer would, *before* asking anyone else to look. Distinct from `fd-pr-review` (which reviews other people's PRs) — this is your work, and the point is to catch problems while they're cheap to fix.
 
 The checks themselves live in `passes/` in this skill's folder, and `fd-pr-review` reads the same files. This file decides when each runs on your own diff and what happens to what it finds. Read each pass file when its step comes, not up front.

@@ -49,6 +49,10 @@ allowed-tools:
 
 # fd-pr-open
 
+**Yours first.** If this skill's folder holds `refs/yours.md`, read it once you've read this file:
+it's the user's own addition to the skill, kept in their private companion, and it wins where the
+two disagree.
+
 Opens **one** MR/PR for the current branch and returns. This is the create stage of the `fd-deliver` pipeline; babysitting, merge and cleanup happen in `fd-pr-babysit` → `fd-pr-merge` → `fd-post-merge-cleanup`. Write **"PR"** on GitHub and **"MR"** on GitLab in everything you announce.
 
 **Fully automatic**: stop to ask only when a required input can't be derived, or a risk gate trips (protected branch).

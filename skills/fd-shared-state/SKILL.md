@@ -14,6 +14,10 @@ allowed-tools:
 
 # fd-shared-state — the deck's memory, wherever sessions run
 
+**Yours first.** If this skill's folder holds `refs/yours.md`, read it once you've read this file:
+it's the user's own addition to the skill, kept in their private companion, and it wins where the
+two disagree.
+
 Everything the skills remember between sessions sits in `~/.agents/local/`, which only sessions on
 one machine see. A cloud session starts in a container of its own: no config, no freeze record, no
 role notes, so it runs on the skills' defaults and merges through a freeze set anywhere else. A

@@ -264,6 +264,93 @@ class AdoptTest(unittest.TestCase):
         self.assertEqual((self.public / "skills/fd-pr-review/refs/style.md").read_text(), "upstream's")
 
 
+    def test_an_edited_skill_becomes_an_addition_in_its_yours_file(self) -> None:
+        # Arrange
+        write(self.public, "skills/fd-pr-review/SKILL.md", "step one\nstep two\n")
+        commit(self.public, "skill")
+        write(self.public, "skills/fd-pr-review/SKILL.md", "step one\nstep two, twice\n")
+
+        # Act
+        with self.adopting():
+            code = fd.adopt(["skills/fd-pr-review/SKILL.md"])
+
+        # Assert
+        self.assertEqual(code, 0)
+        yours = (self.private / "skills/fd-pr-review/refs/yours.md").read_text()
+        self.assertIn("-step two\n+step two, twice", yours)
+        self.assertEqual((self.public / "skills/fd-pr-review/SKILL.md").read_text(),
+                         "step one\nstep two\n")
+
+    def test_a_file_outside_the_skills_and_taste_isnt_adopted(self) -> None:
+        # Arrange
+        write(self.public, "README.md", "mine")
+
+        # Act
+        with self.adopting():
+            code = fd.adopt(["README.md"])
+
+        # Assert
+        self.assertEqual(code, 1)
+        self.assertEqual((self.public / "README.md").read_text(), "mine")
+
+
+class ModeTest(unittest.TestCase):
+    """Recording whether the user maintains the platform, in a config written by hand."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.config = Path(self.tmp.name) / "config.json"
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_the_mode_joins_an_existing_section_and_the_rest_keeps_its_layout(self) -> None:
+        # Arrange
+        self.config.write_text('{\n  "a": [1, 2],\n  "flight_deck": {\n    "air_boss": {}\n  }\n}\n')
+
+        # Act
+        written = fd.set_mode(self.config, "user")
+
+        # Assert
+        self.assertTrue(written)
+        self.assertEqual(self.config.read_text(), '{\n  "a": [1, 2],\n  "flight_deck": {\n'
+                                                  '    "mode": "user",\n    "air_boss": {}\n  }\n}\n')
+
+    def test_the_seeded_configs_empty_mode_is_filled_in(self) -> None:
+        # Arrange
+        self.config.write_text('{\n  "flight_deck": {\n    "mode": "",\n    "air_boss": {}\n  }\n}\n')
+
+        # Act
+        fd.set_mode(self.config, "user")
+
+        # Assert
+        self.assertEqual(self.config.read_text(),
+                         '{\n  "flight_deck": {\n    "mode": "user",\n    "air_boss": {}\n  }\n}\n')
+
+    def test_a_config_without_the_section_gets_one(self) -> None:
+        # Arrange
+        self.config.write_text('{\n  "a": 1\n}\n')
+
+        # Act
+        fd.set_mode(self.config, "maintainer")
+
+        # Assert
+        self.assertEqual(json.loads(self.config.read_text()),
+                         {"flight_deck": {"mode": "maintainer"}, "a": 1})
+
+    def test_an_edit_to_a_skill_on_a_users_machine_points_at_its_yours_file(self) -> None:
+        # Arrange
+        report = fd.Report()
+
+        # Act
+        fd.drift_in_platform(["skills/fd-own/SKILL.md", "README.md"], report)
+
+        # Assert
+        self.assertIn("refs/yours.md", report.needs_you[0])
+        self.assertIn("README.md", report.needs_you[1])
+        self.assertNotIn("PR", " ".join(report.needs_you))
+
+
 class MigrateTest(unittest.TestCase):
     """A machine on the old skill names, caught up by the real migrations."""
 

@@ -62,10 +62,14 @@ symlink, as before. Editing through `~/.claude` still writes back to whichever r
 
 **A file at the same path in both trees comes from the private one.** That's how someone replaces
 the personal layer (the root README's *Make it yours*) without forking: their voice principles,
-review style or conventions go at the public file's path in their companion. Two files outside
-`skills/` work the same way: the companion's `AGENTS.md`, when it has one, is linked as
-`~/.claude/CLAUDE.md` in place of this repo's, and its `tools/claude/settings.stable.json` and
-`global.stable.json` are merged on top of this repo's, key by key.
+review style or conventions go at the public file's path in their companion. A file only the
+companion has is linked in beside the public ones, which is how a skill's `refs/yours.md` reaches
+it. Outside `skills/`: the companion's `AGENTS.yours.md` is joined after this repo's `AGENTS.md`
+into `~/.agents/AGENTS.md`, rebuilt on every install, and linked as `~/.claude/CLAUDE.md`; an
+`AGENTS.md` of its own is linked there instead, in place of this repo's. Its
+`tools/claude/settings.stable.json` and `global.stable.json` are merged on top of this repo's, key
+by key. A companion folder for a skill this repo doesn't ship is never installed, and the installer
+says so: most often an override left under a skill's old name.
 
 The merge happens at install time and **never in a checkout**. Symlinking private files into this
 tree and relying on `.gitignore` would be simpler and wrong: one missed entry publishes them, and
@@ -122,8 +126,9 @@ here.
 | `local/config.example.json` | Schema for the machine-local skill overrides (see below) |
 | `local/commit-denylist.example.txt` | Starting point for the machine-local leak-guard denylist |
 
-`~/.claude/CLAUDE.md` is a symlink to the repo's `AGENTS.md`: Claude Code looks for the first name,
-every other agent for the second, and there is one file behind both.
+`~/.claude/CLAUDE.md` is a symlink to the repo's `AGENTS.md` (or to the joined rules, above):
+Claude Code looks for the first name, every other agent for the second, and there is one file
+behind both.
 
 ### The skills
 
@@ -148,7 +153,8 @@ every other agent for the second, and there is one file behind both.
 **Every one of them self-educates.** Each ends by asking whether the run warranted a durable edit,
 and routes what it finds by portability — repo- or employer-specific facts to `~/.agents/local/`, a
 procedure that recurs on one project into a [project skill](#project-skills), a lesson that holds
-anywhere into the skill, a one-off into a memory. Edits apply without asking and are reported for
+anywhere into the skill (into its `refs/yours.md` in the companion, where the platform is someone
+else's), a one-off into a memory. Edits apply without asking and are reported for
 review after the fact, unless they change how a skill behaves (the self-educate rule in
 `AGENTS.md`). Run under `fd-deliver`, a skill hands its lesson up rather than editing,
 so `fd-deliver`'s end-of-run reflection routes it once instead of two skills recording it twice.

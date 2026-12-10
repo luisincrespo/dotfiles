@@ -52,6 +52,10 @@ allowed-tools:
 
 # fd-post-merge-cleanup
 
+**Yours first.** If this skill's folder holds `refs/yours.md`, read it once you've read this file:
+it's the user's own addition to the skill, kept in their private companion, and it wins where the
+two disagree.
+
 Runs after a **confirmed merge**. This is the last stage of the `fd-deliver` pipeline (create → `fd-pr-open`, babysit → `fd-pr-babysit`, merge → `fd-pr-merge`). Platform detected from `git remote get-url origin`. Write **"PR"** on GitHub, **"MR"** on GitLab.
 
 ## Args
