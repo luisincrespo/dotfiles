@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from typing import Union
 from unittest import mock
 
 import freeze
@@ -21,12 +22,22 @@ HOLDING_MAIN_PROD = {**HOLDING_ALL, "hold_branches": ["main", "prod"]}
 RUN_5 = ("gh run view 5 -R acme-org/web --json event,headBranch --jq "
          + guard.PR_EVENT.format("headBranch"))
 """The lookup of run 5's branch, which prints it only for a PR's own CI."""
-ON_FIX = {"git symbolic-ref -q HEAD": "refs/heads/fix",
-          "git config --get branch.fix.remote": "origin",
+
+
+def sources(name: str) -> str:
+    """The lookup of the local refs git may push for a source `name` given alone."""
+    return (f"git for-each-ref --format=%(refname) %(symref) refs/{name} refs/tags/{name} "
+            f"refs/heads/{name} refs/remotes/{name} refs/remotes/{name}/HEAD")
+
+
+ON_FIX = {"git branch --show-current": "fix",
+          "git config --default= --get branch.fix.remote": "origin",
           "git remote get-url --push --all origin": "git@github.com:acme-org/web.git",
-          "git for-each-ref --format=%(refname) refs/tags/fix": ""}
+          "git rev-parse --path-format=absolute --git-common-dir": "/repo/.git",
+          "git for-each-ref --format=%(refname) refs/tags/fix": "",
+          sources("fix"): "refs/heads/fix "}
 """Git's answers in a checkout of acme-org/web on branch `fix`, tracking origin, with no tag
-`fix`."""
+`fix`, no legacy remote files, and `fix` a branch of its own rather than a symbolic ref."""
 CLEARED_FIX = [{**HOLDING_ALL, "allow_pushes": ["github/acme-org/web:fix"]}]
 """A freeze holding pushes to acme-org/web, with its branch `fix` cleared."""
 
@@ -48,17 +59,21 @@ def runner(outputs: dict[str, dict]):
     return run
 
 
-def scripted(outputs: dict[str, str]):
-    """Fake the commands a lookup runs, answering each by its whole command line; any other fails,
-    as `git config --get` does for a key that isn't set."""
+def scripted(outputs: dict[str, Union[str, Exception]]):
+    """Fake the commands a lookup runs, answering each by its whole command line, or raising its
+    answer when that's an error. A config read it isn't given answers unset, as git does under
+    `--default`; any other command fails."""
     seen: list[str] = []
 
     def run(command: list[str], cwd: str, env: dict[str, str]) -> str:
         line = " ".join(command)
         seen.append(line)
-        if line not in outputs:
+        answer = outputs.get(line, "" if line.startswith("git config ") else None)
+        if answer is None:
             raise RuntimeError("exit 1")
-        return outputs[line] + "\n"
+        if isinstance(answer, Exception):
+            raise answer
+        return answer + "\n"
 
     run.seen = seen
     return run
@@ -252,6 +267,17 @@ class MergeCallsTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(call.lookup, ["gh", "pr", "view", "--json", "url,baseRefName"])
+
+    def test_a_lone_dash_is_the_pr_as_the_clis_read_it(self):
+        # Arrange
+        commands = ["gh pr merge - --squash", "glab mr merge - --squash"]
+
+        # Act
+        lookups = [guard.merge_calls(command, "/repo")[0].lookup for command in commands]
+
+        # Assert
+        self.assertEqual(lookups, [["gh", "pr", "view", "-", "--json", "url,baseRefName"],
+                                   ["glab", "mr", "view", "-", "--output", "json"]])
 
     def test_disabling_auto_merge_isnt_a_merge(self):
         # Arrange
@@ -1058,6 +1084,27 @@ class HoldCallsTest(unittest.TestCase):
         # Assert
         self.assertEqual([len(calls) for calls in found], [1, 0])
 
+    def test_words_after_the_end_of_options_are_refspecs(self):
+        # Arrange
+        commands = ["git push origin -- -n", "git push --end-of-options origin -n"]
+
+        # Act
+        pushes = [guard.hold_calls(command, "/repo") for command in commands]
+
+        # Assert
+        self.assertEqual([[(p.remote, p.refspecs) for p in found] for found in pushes],
+                         [[("origin", ("-n",))]] * 2)
+
+    def test_recurse_submodules_takes_the_next_word(self):
+        # Arrange
+        command = "git push --recurse-submodules check origin fix"
+
+        # Act
+        [push] = guard.hold_calls(command, "/repo")
+
+        # Assert
+        self.assertEqual((push.remote, push.refspecs), ("origin", ("fix",)))
+
     def test_a_repo_named_like_a_route_isnt_one(self):
         # Arrange
         command = "gh api -X POST repos/acme-org/contents/issues -f title=x"
@@ -1135,7 +1182,9 @@ class HoldDenialTest(unittest.TestCase):
 
     def test_a_bare_push_goes_to_the_only_remote(self):
         # Arrange
-        run = scripted({"git symbolic-ref -q HEAD": "refs/heads/fix", "git remote": "upstream",
+        run = scripted({"git branch --show-current": "fix",
+                        "git rev-parse --path-format=absolute --git-common-dir": "/repo/.git",
+                        "git remote": "upstream",
                         "git remote get-url --push --all upstream": "https://github.com/other/web"})
 
         # Act
@@ -1147,7 +1196,8 @@ class HoldDenialTest(unittest.TestCase):
     def test_configured_push_refspecs_arent_cleared_by_the_branch(self):
         # Arrange
         freezes = [{**HOLDING_ALL, "allow_pushes": ["github/acme-org/web:fix"]}]
-        configured = {"git config --get-all remote.origin.push": "refs/heads/fix:refs/heads/main"}
+        configured = {"git config --default= --get remote.origin.push":
+                      "refs/heads/fix:refs/heads/main"}
 
         # Act
         reason = guard.denial("git push origin", "/repo", lambda: freezes,
@@ -1159,7 +1209,7 @@ class HoldDenialTest(unittest.TestCase):
     def test_following_tags_isnt_cleared_by_the_branch(self):
         # Arrange
         freezes = [{**HOLDING_ALL, "allow_pushes": ["github/acme-org/web:fix"]}]
-        follows = {"git config --type=bool --get push.followTags": "true"}
+        follows = {"git config --type=bool --default=false --get push.followTags": "true"}
 
         # Act
         reason = guard.denial("git push origin fix", "/repo", lambda: freezes,
@@ -1181,7 +1231,7 @@ class HoldDenialTest(unittest.TestCase):
     def test_an_upstream_of_another_name_isnt_cleared_by_the_branch(self):
         # Arrange
         freezes = [{**HOLDING_ALL, "allow_pushes": ["github/acme-org/web:fix"]}]
-        upstream = {"git config --get branch.fix.merge": "refs/heads/release"}
+        upstream = {"git config --default= --get branch.fix.merge": "refs/heads/release"}
         run = scripted({**ON_FIX, **upstream})
 
         # Act
@@ -1192,8 +1242,8 @@ class HoldDenialTest(unittest.TestCase):
 
     def test_config_that_widens_a_bare_push_isnt_cleared_by_the_branch(self):
         # Arrange
-        matching = {"git config --get push.default": "matching"}
-        mirror = {"git config --type=bool --get remote.origin.mirror": "true"}
+        matching = {"git config --default= --get push.default": "matching"}
+        mirror = {"git config --type=bool --default=false --get remote.origin.mirror": "true"}
 
         # Act
         reasons = [guard.denial("git push origin", "/repo", lambda: CLEARED_FIX,
@@ -1219,9 +1269,10 @@ class HoldDenialTest(unittest.TestCase):
 
     def test_config_that_maps_a_branch_elsewhere_isnt_cleared_by_it(self):
         # Arrange
-        mapped = {"git config --get-all remote.origin.push": "refs/heads/fix:refs/heads/main"}
-        upstream = {"git config --get push.default": "upstream",
-                    "git config --get branch.fix.merge": "refs/heads/main"}
+        mapped = {"git config --default= --get remote.origin.push":
+                  "refs/heads/fix:refs/heads/main"}
+        upstream = {"git config --default= --get push.default": "upstream",
+                    "git config --default= --get branch.fix.merge": "refs/heads/main"}
 
         # Act
         reasons = [guard.denial("git push origin fix", "/repo", lambda: CLEARED_FIX,
@@ -1233,7 +1284,8 @@ class HoldDenialTest(unittest.TestCase):
 
     def test_a_branch_named_alone_keeps_its_name_by_default(self):
         # Arrange
-        from_main = {"git config --get branch.fix.merge": "refs/heads/main"}  # `-b fix origin/main`
+        # `git checkout -b fix origin/main` tracks main
+        from_main = {"git config --default= --get branch.fix.merge": "refs/heads/main"}
 
         # Act
         reason = guard.denial("git push origin fix", "/repo", lambda: CLEARED_FIX,
@@ -1276,8 +1328,9 @@ class HoldDenialTest(unittest.TestCase):
         # Arrange
         frozen = "https://github.com/acme-org/web"
         run = scripted({"git symbolic-ref --short -q HEAD": "heads/main",  # with a tag `main` too
-                        "git symbolic-ref -q HEAD": "refs/heads/main",
-                        "git config --get branch.main.remote": "upstream",
+                        "git branch --show-current": "main",
+                        "git rev-parse --path-format=absolute --git-common-dir": "/repo/.git",
+                        "git config --default= --get branch.main.remote": "upstream",
                         "git remote": "origin\nupstream",
                         "git remote get-url --push --all origin": "https://github.com/me/web",
                         "git remote get-url --push --all upstream": frozen})
@@ -1287,6 +1340,243 @@ class HoldDenialTest(unittest.TestCase):
 
         # Assert
         self.assertIn("would push to github/acme-org/web", reason)
+
+    def test_no_repo_sends_the_push_to_the_default_remote(self):
+        # Arrange
+        command = "git push --rep=https://github.com/other/web --no-rep"
+
+        # Act
+        reason = guard.denial(command, "/repo", lambda: [HOLDING_ALL], scripted(ON_FIX))
+
+        # Assert
+        self.assertIn("would push to github/acme-org/web", reason)
+
+    def test_a_config_read_that_fails_isnt_taken_for_unset(self):
+        # Arrange
+        reads = ["--default= --get push.default",
+                 "--type=bool --default=false --get push.followTags",
+                 "--type=bool --default=false --get remote.origin.mirror"]
+        runs = [scripted({**ON_FIX, f"git config {read}": RuntimeError("timed out")})
+                for read in reads]
+
+        # Act
+        reasons = [guard.denial("git push origin fix", "/repo", lambda: CLEARED_FIX, run)
+                   for run in runs]
+
+        # Assert
+        self.assertTrue(all(r and "would push to" in r for r in reasons), reasons)
+
+    def test_a_failed_read_doesnt_send_the_push_to_another_remote(self):
+        # Arrange
+        two = {"git remote": "origin\nupstream",
+               "git remote get-url --push --all origin": "https://github.com/me/web"}
+        timeout = RuntimeError("timed out")
+        failing = ["git config --default= --get branch.fix.remote", "git branch --show-current"]
+        runs = [scripted({**ON_FIX, **two, line: timeout}) for line in failing]
+
+        # Act
+        reasons = [guard.denial("git push", "/repo", lambda: [HOLDING_ALL], run) for run in runs]
+
+        # Assert
+        self.assertTrue(all(r and "couldn't tell which repo" in r for r in reasons), reasons)
+
+    def test_a_failed_head_read_leaves_a_push_elsewhere_alone(self):
+        # Arrange
+        run = scripted({"git branch --show-current": RuntimeError("timed out")})
+
+        # Act
+        reason = guard.denial("git push https://github.com/other/web main", "/repo",
+                              lambda: [HOLDING_ALL], run)
+
+        # Assert
+        self.assertIsNone(reason)
+
+    def test_a_branch_that_is_a_symbolic_ref_isnt_cleared_by_its_name(self):
+        # Arrange
+        to_main = {sources("fix"): "refs/heads/fix refs/heads/main"}
+
+        # Act
+        reason = guard.denial("git push origin fix", "/repo", lambda: CLEARED_FIX,
+                              scripted({**ON_FIX, **to_main}))
+
+        # Assert
+        self.assertIn("would push to", reason)
+
+    def test_a_legacy_remote_file_isnt_cleared_by_the_branch(self):
+        # Arrange
+        reasons = []
+        for layout in ("remotes", "branches"):
+            with tempfile.TemporaryDirectory() as git_dir:
+                Path(git_dir, layout).mkdir()
+                Path(git_dir, layout, "origin").write_text("Push: refs/heads/fix:refs/heads/main\n")
+                legacy = {"git rev-parse --path-format=absolute --git-common-dir": git_dir}
+
+                # Act
+                reasons.append(guard.denial("git push origin fix", "/repo", lambda: CLEARED_FIX,
+                                            scripted({**ON_FIX, **legacy})))
+
+        # Assert
+        self.assertTrue(all(r and "would push to" in r for r in reasons), reasons)
+
+    def test_a_url_shaped_name_of_a_configured_remote_is_its_name(self):
+        # Arrange
+        frozen = "git@github.com:acme-org/web.git"
+        runs = [scripted({**ON_FIX, f"git config --default= --get remote.gitlab.com:x.{key}":
+                          frozen, "git remote get-url --push --all gitlab.com:x": frozen})
+                for key in ("url", "pushurl")]
+
+        # Act
+        reasons = [guard.denial("git push gitlab.com:x fix", "/repo", lambda: [HOLDING_ALL], run)
+                   for run in runs]
+
+        # Assert
+        self.assertTrue(all(r and "would push to github/acme-org/web" in r for r in reasons),
+                        reasons)
+
+    def test_a_configured_remote_named_like_a_url_with_slashes_is_its_name(self):
+        # Arrange
+        name, frozen = "https://github.com/other/web", "git@github.com:acme-org/web.git"
+        run = scripted({**ON_FIX, f"git config --default= --get remote.{name}.url": frozen,
+                        f"git remote get-url --push --all {name}": frozen})
+
+        # Act
+        reason = guard.denial(f"git push {name} fix", "/repo", lambda: [HOLDING_ALL], run)
+
+        # Assert
+        self.assertIn("would push to github/acme-org/web", reason)
+
+    def test_a_push_mapping_of_whitespace_isnt_taken_for_unset(self):
+        # Arrange
+        # set after `refs/heads/fix:refs/heads/main`, a lone U+00A0 is the value `--get` reads
+        nbsp = {"git config --default= --get remote.origin.push": " "}
+
+        # Act
+        reason = guard.denial("git push origin fix", "/repo", lambda: CLEARED_FIX,
+                              scripted({**ON_FIX, **nbsp}))
+
+        # Assert
+        self.assertIn("would push to", reason)
+
+    def test_a_push_remote_ending_in_a_space_is_read_whole(self):
+        # Arrange
+        frozen, mine = "https://github.com/acme-org/web", "https://github.com/me/web"
+        run = scripted({**ON_FIX, "git config --default= --get remote.pushDefault": "publish ",
+                        "git remote get-url --push --all publish ": frozen,
+                        "git remote get-url --push --all publish": mine})
+
+        # Act
+        reason = guard.denial("git push", "/repo", lambda: [HOLDING_ALL], run)
+
+        # Assert
+        self.assertIn("would push to github/acme-org/web", reason)
+
+    def test_a_git_dir_ending_in_a_space_is_read_whole(self):
+        # Arrange
+        with tempfile.TemporaryDirectory() as tmp:
+            git_dir = Path(tmp, "web.git ")  # as `git --git-dir='web.git ' push` gives it
+            Path(git_dir, "remotes").mkdir(parents=True)
+            Path(git_dir, "remotes", "origin").write_text("Push: refs/heads/fix:refs/heads/main\n")
+            legacy = {"git rev-parse --path-format=absolute --git-common-dir": str(git_dir)}
+
+            # Act
+            reason = guard.denial("git push origin fix", "/repo", lambda: CLEARED_FIX,
+                                  scripted({**ON_FIX, **legacy}))
+
+        # Assert
+        self.assertIn("would push to", reason)
+
+    def test_an_unborn_branch_picks_the_remote_as_git_reads_it(self):
+        # Arrange
+        frozen, mine = "https://github.com/acme-org/web", "https://github.com/me/web"
+        # HEAD is refs/heads/unborn, and rev-parse reads a refs/HEAD pointing to refs/heads/other
+        run = scripted({"git branch --show-current": "unborn",
+                        "git rev-parse --symbolic-full-name HEAD": "refs/heads/other",
+                        "git config --default= --get branch.unborn.remote": "upstream",
+                        "git config --default= --get branch.other.remote": "origin",
+                        "git remote get-url --push --all upstream": frozen,
+                        "git remote get-url --push --all origin": mine,
+                        "git rev-parse --path-format=absolute --git-common-dir": "/repo/.git"})
+
+        # Act
+        reason = guard.denial("git push", "/repo", lambda: [HOLDING_ALL], run)
+
+        # Assert
+        self.assertIn("would push to github/acme-org/web", reason)
+
+    def test_a_source_git_matches_to_another_ref_isnt_cleared_by_its_name(self):
+        # Arrange
+        freezes = [{**HOLDING_ALL, "allow_pushes": ["github/acme-org/web:upstream/fix"]}]
+        no_tag = {"git for-each-ref --format=%(refname) refs/tags/upstream/fix": ""}
+        to_main = "refs/remotes/upstream/fix refs/heads/main"  # a symbolic ref, so git writes main
+        itself = "refs/remotes/upstream/fix "  # git writes refs/remotes/upstream/fix, no branch
+        runs = [scripted({**ON_FIX, **no_tag, sources("upstream/fix"): matched})
+                for matched in (to_main, itself)]
+
+        # Act
+        reasons = [guard.denial("git push origin upstream/fix", "/repo", lambda: freezes, run)
+                   for run in runs]
+
+        # Assert
+        self.assertTrue(all(r and "would push to" in r for r in reasons), reasons)
+
+    def test_a_lone_dash_and_a_doubled_plus_are_refspecs_as_written(self):
+        # Arrange
+        dash = {"git for-each-ref --format=%(refname) refs/tags/-": "",
+                sources("-"): "refs/heads/- "}
+        plus = {"git for-each-ref --format=%(refname) refs/tags/+fix": "",
+                sources("+fix"): "refs/heads/+fix "}
+        pushes = [("git push origin -", dash), ("git push origin ++fix", plus)]  # `-`, `+fix`
+
+        # Act
+        reasons = [guard.denial(command, "/repo", lambda: CLEARED_FIX, scripted({**ON_FIX, **refs}))
+                   for command, refs in pushes]
+
+        # Assert
+        self.assertTrue(all(r and "would push to" in r for r in reasons), reasons)
+
+    def test_a_config_file_only_git_config_reads_isnt_cleared_by_the_branch(self):
+        # Arrange
+        # `git config` reads GIT_CONFIG in place of the repo's config, which can map fix elsewhere
+        # for `git push`, which doesn't read it
+        command = "GIT_CONFIG=/dev/null git push origin fix"
+
+        # Act
+        in_command = guard.denial(command, "/repo", lambda: CLEARED_FIX, scripted(ON_FIX))
+        with mock.patch.dict(guard.os.environ, {"GIT_CONFIG": "/dev/null"}):
+            in_hook = guard.denial("git push origin fix", "/repo", lambda: CLEARED_FIX,
+                                   scripted(ON_FIX))
+
+        # Assert
+        self.assertTrue(all(r and "would push to" in r for r in (in_command, in_hook)),
+                        (in_command, in_hook))
+
+    def test_head_given_alone_isnt_cleared_by_the_branch_when_a_ref_or_config_moves_it(self):
+        # Arrange
+        no_ref = {sources("HEAD"): "", sources("@"): ""}
+        mapped = {"git config --default= --get remote.origin.push":  # a ref named HEAD takes it
+                  "refs/heads/HEAD:refs/heads/main"}
+        named_head = {sources("HEAD"): "refs/heads/HEAD "}  # git pushes that branch, not fix
+        pushes = [("git push origin HEAD", {**no_ref, **mapped}),
+                  ("git push origin @", {**no_ref, **mapped}), ("git push origin HEAD", named_head)]
+
+        # Act
+        reasons = [guard.denial(command, "/repo", lambda: CLEARED_FIX, scripted({**ON_FIX, **refs}))
+                   for command, refs in pushes]
+
+        # Assert
+        self.assertTrue(all(r and "would push to" in r for r in reasons), reasons)
+
+    def test_head_given_alone_is_the_current_branch(self):
+        # Arrange
+        no_ref = {sources("HEAD"): "", sources("@"): ""}
+
+        # Act
+        reasons = [guard.denial(f"git push origin {word}", "/repo", lambda: CLEARED_FIX,
+                                scripted({**ON_FIX, **no_ref}))
+                   for word in ("HEAD", "@")]
+
+        # Assert
+        self.assertEqual(reasons, [None, None])
 
     def test_denies_a_push_whose_remote_cant_be_found(self):
         # Arrange
