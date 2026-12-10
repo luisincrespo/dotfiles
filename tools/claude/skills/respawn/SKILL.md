@@ -107,7 +107,10 @@ request: please run `sleep 15; claude respawn <this session's id>` as a backgrou
 lands after my turn ends. Claude Code won't let a session restart itself. Reply only if it fails,
 with its output." If the delivery notice says the message is held, ask another. End the turn with
 `needs input: <peer> is restarting this session; if it hasn't within five minutes, run
-claude-catchup in a terminal`.
+claude-catchup in a terminal`. A peer in auto mode can have the restart refused by its classifier
+("[Destructive or Unwanted Actions]", 2.1.341, Dec 9): ask no other peer, since that's working
+around a safety check, and end with the terminal line, naming `cd <launch folder> && claude
+respawn <id>`; the `--wait` helper still wakes you.
 
 **In an untrusted launch folder**, on any version, run `respawn.sh --wait` the same way and ask no
 peer: a restart sent from a background command is refused there, and a peer's would be one. End
