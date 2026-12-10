@@ -125,6 +125,10 @@ def plan(ctx) -> list:
     return steps
 
 
+SAY_THE_NEW_NAMES = ("tell it the skills it knows now start with fd- (`/fd-deliver`, `/fd-own`), "
+                     "and that the watch maintain-dotfiles ran is fd-maintain's")
+
+
 def companion(ctx) -> list:
     """Rename the companion's skill folders and the names in its files, and commit that there."""
     private = ctx.private
@@ -216,13 +220,25 @@ def left_uncommitted(ctx, private: Path) -> list:
 
 
 def sessions(ctx) -> list:
-    """Tell the user which running sessions still know the old names."""
+    """Tell the user which sessions still know the old names, running or paused for the day, and
+    rename the skills in a paused one's resume note."""
+    steps = []
     live = ctx.running_sessions()
-    if not live:
-        return []
-    return [ctx.tell(f"these sessions started before the rename and still call the old names: "
-                     f"{', '.join(sorted(live))}. Stop each (`claude stop <name>`) and run "
-                     "`flight-deck start`, which resumes the standing roles under the new names")]
+    if live:
+        steps.append(ctx.tell(
+            f"these sessions started before the rename and still call the old names: "
+            f"{', '.join(sorted(live))}. Stop each (`claude stop <name>`) and run `flight-deck "
+            "start`, which resumes the standing roles under the new names; or "
+            f"{SAY_THE_NEW_NAMES}"))
+    paused = {name: note for name, note in ctx.paused_sessions().items() if name not in live}
+    for note in paused.values():
+        steps += ctx.rewrite(note, rename_text, "a paused session's resume note")
+    if paused:
+        steps.append(ctx.tell(
+            f"these sessions are paused for the day and come back knowing the old names: "
+            f"{', '.join(sorted(paused))}. As you resume each (`/fd-eod --back`), "
+            f"{SAY_THE_NEW_NAMES}; or stop them all and run `flight-deck start`"))
+    return steps
 
 
 def uploads(ctx) -> list:

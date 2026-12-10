@@ -370,6 +370,7 @@ class MigrateTest(unittest.TestCase):
                         mock.patch.dict(os.environ, {"DOTFILES_PRIVATE": str(self.private),
                                                      "AGENTS_LOCAL": str(self.local), **IDENTITY}),
                         mock.patch.object(fd, "running_names", return_value=set()),
+                        mock.patch.object(fd.Context, "paused_sessions", return_value={}),
                         mock.patch("builtins.print")]
         for patch in self.patches:
             patch.start()
@@ -486,6 +487,26 @@ class MigrateTest(unittest.TestCase):
         self.assertEqual(sorted(committed), ["README.md", "skills/fd-my-voice/refs/examples-slack.md"])
         self.assertEqual(sh(self.private, "status", "--short"), "")
         self.assertIn("0001-fd-prefix", self.ran())
+
+
+    def test_a_session_paused_for_the_day_is_named_and_its_note_renamed(self) -> None:
+        # Arrange
+        note = self.home / ".claude" / "jobs" / "abc-123" / "tmp" / "eod-resume.md"
+        write(note.parent, note.name, "next: `/pr-babysit 12`, then the maintain-dotfiles watch\n")
+        report = fd.Report()
+
+        # Act
+        with mock.patch.object(fd, "running_names", return_value={"area-a"}), \
+                mock.patch.object(fd.shutil, "which", return_value="/usr/bin/claude"), \
+                mock.patch.object(fd.Context, "paused_sessions", return_value={"lead-b": note}):
+            fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(note.read_text(),
+                         "next: `/fd-pr-babysit 12`, then the maintain-dotfiles watch\n")
+        told = "\n".join(report.next_steps)
+        self.assertIn("still call the old names: area-a", told)
+        self.assertIn("paused for the day and come back knowing the old names: lead-b", told)
 
 
 class SyncTest(unittest.TestCase):
