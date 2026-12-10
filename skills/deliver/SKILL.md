@@ -270,7 +270,9 @@ For each unit:
   the last PR back to its own `pr-babysit` loop would leave the task's queued checkout work with no
   one to run it. While any PR is in flight, end **every** turn of this task by re-arming it,
   including turns spent building another unit, since an interactive turn replaces the one that would
-  have re-armed it. Add and drop Monitors as units open and merge.
+  have re-armed it. Add and drop Monitors as units open and merge. A harness with neither
+  (`refs/harness.md`) runs `pr-babysit --once` for every in-flight PR each turn, and ends the turn
+  with when the next check is due and the command that runs it.
 - **A PR that merged or closed elsewhere:** `pr-babysit --once` returns `merged` or `closed`. For a
   merge, run `Skill(post-merge-cleanup)` for it as `pr-merge` would have (dependents, ledger,
   branch); for a close, mark the unit `closed` and ask the user what becomes of its work. Either

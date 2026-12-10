@@ -25,9 +25,11 @@ sessions launching from it. It isn't a project, and nothing that reads `project_
 one role, the **Air Boss**, keeps the deck itself ready and takes what no project owns. Everything
 below applies to it as to a project's role, except where it says otherwise.
 
-The skill's own folder is the base dir for the relative paths below. Outside Claude Code, sessions
-can't message or start each other: routing becomes telling the user which role to ask, and a fresh
-restart becomes the user starting a new session with `/own <project> <role>`.
+The skill's own folder is the base dir for the relative paths below. It names Claude Code's tools
+for starting, listing and messaging sessions, and for wakeups and monitors;
+`../deliver/refs/harness.md` says what each becomes where the harness has none. Without messaging,
+routing goes to the role's inbox or through the user, and a fresh restart becomes the user starting
+a new session with `/own <project> <role>`.
 
 ## Args
 
@@ -78,9 +80,11 @@ that name rather than renaming a session others already message.
 
 ## Step 1 — Load the role
 
-1. **Its notes, whole**, then its inbox (Step 4). They're the role's memory: what it watches,
-   what's open, what it was handed, the latest results, when each duty is next due. No notes yet →
-   start them in Step 4's shape, with each of the entry's `duties` due now.
+1. **Its notes, whole**, then its inbox (Step 4), pulled first when the user chose a shared-state
+   backend (`../shared-state/SKILL.md`): another machine or a cloud session may have written both.
+   They're the role's memory: what it watches, what's open, what it was handed, the latest results,
+   when each duty is next due. No notes yet → start them in Step 4's shape, with each of the entry's
+   `duties` due now.
 2. **The project page**, as `../understand-task/refs/project-brain.md` *Reading it* says. The
    flight deck has no page: the Air Boss reads its repo's README instead.
 3. **The roster**: every role in `project_roles` for the project (for the Air Boss, every
@@ -99,14 +103,16 @@ production, a merge into its area). Run it, compare with the last result in the 
 that result: the notes keep the latest, not a history. Report what moved.
 
 **One schedule for all of them.** A session holds one self-paced wakeup, and arming a second
-replaces the first, so a `/loop` per duty silently drops all but the last. Keep each duty's next
-due time in the notes, arm one wakeup for the earliest, and on each wake run what's due, write the
-new due times, and re-arm for the next. A self-paced wakeup waits an hour at most, so a duty due
-days out is armed as a session cron instead: record its id in the notes, and re-arm it after a
-restart and before its 30-day expiry. A Monitor for an event duty expires after 30 minutes at
-most: re-arm it on each expiry notice. While the notes' *In flight* has entries, checking them is
-a duty too, every few hours, so a role with no other duty still gets woken for it; so is a lead's
-punted list, weekly (*The lead*).
+replaces the first, so a `/loop` per duty silently drops all but the last. Keep each duty's next due
+time in the notes, arm one wakeup for the earliest, and on each wake run what's due, write the new
+due times, and re-arm for the next. A self-paced wakeup waits an hour at most, so a duty due days
+out is armed as a session cron instead: record its id in the notes, and re-arm it after a restart
+and before its 30-day expiry. A Monitor for an event duty expires after 30 minutes at most: re-arm
+it on each expiry notice. On a harness with none of these, the due times in the notes are the
+schedule: run what's due whenever the role starts or is asked anything, and end each turn with
+what's due next and when. While the notes' *In flight* has entries, checking them is a duty too,
+every few hours, so a role with no other duty still gets woken for it; so is a lead's punted list,
+weekly (*The lead*).
 
 A duty that changes production state (a flag flip, a rollout step) goes through its procedure
 skill's own gates, and the user's go.
@@ -172,10 +178,11 @@ OK.
 
 ## Step 4 — Keep the notes
 
-`notes.md` is the role's own, written only by its session. Write it when something changes, not
-at the end: a restart, `/eod` or a crash can come first. Keep it under about 1,500 words, since
-every start reads it whole; move what's settled and older than two weeks to `archive.md` beside
-it. Its shape:
+`notes.md` is the role's own, written only by its session. Write it when something changes, not at
+the end: a restart, `/eod` or a crash can come first. With a shared-state backend, push after each
+write, or the role's next session, on another machine, starts from older notes. Keep it under about
+1,500 words, since every start reads it whole; move what's settled and older than two weeks to
+`archive.md` beside it. Its shape:
 
 - **Role**: a line, and the config entry's key.
 - **Duties**: each with its trigger, what re-arms it (a Monitor's command and `timeout_ms`), when

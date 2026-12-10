@@ -437,7 +437,8 @@ that doesn't compile costs the author a CI round and the comment its credibility
   conversation replaces the turn that would have done it. A Monitor also dies with the session.
   When resuming, seed the new one with the last signature you saw, not a fresh read, so anything
   that landed in the gap still fires. On each wake, re-run this step until all comments are
-  resolved, then do Step 7.
+  resolved, then do Step 7. A harness with no loop or Monitor (`../deliver/refs/harness.md`) checks
+  once per turn instead, and ends each with when to look again: say it isn't watching.
   Surface anything that needs the user (a reply asking a question, a pushback you don't buy, CI gone
   red) instead of forcing resolution, and verify any alarm your own tooling raises against the PR
   before relaying it. Stop polling when the PR merges or closes, or the user calls it off. An

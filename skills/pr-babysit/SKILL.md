@@ -127,7 +127,7 @@ regardless.
 
 ## Phase -1: Auto-wrap in /loop
 
-If args contain `--_looped` or `--once` → skip to Phase 0. Otherwise invoke `Skill(loop)` with `[<interval>] /pr-babysit <mr-ref> [--task-slug <slug>] --_looped` and return without running this cycle.
+If args contain `--_looped` or `--once` → skip to Phase 0. Otherwise invoke `Skill(loop)` with `[<interval>] /pr-babysit <mr-ref> [--task-slug <slug>] --_looped` and return without running this cycle. A harness with no `loop` and no self-paced wakeup (`../deliver/refs/harness.md`) runs this cycle as `--once` instead, and ends the turn with when the next check is due and the command that runs it: nothing watches between turns, so don't say it's watching.
 
 **Monitor signature — poll the signal, not the churn.** When `loop` arms a Monitor for the MR/PR,
 build its change signature from: `state`, `is_draft`, `reviewDecision`, `head_sha`, the **names** of

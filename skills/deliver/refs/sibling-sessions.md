@@ -22,8 +22,9 @@ check its ledger agrees before relying on it.
 
 This needs two things from the harness: listing the live sessions on this machine, and sending one
 a message. Claude Code has both (`ListAgents`, `SendMessage`); another harness uses its own where it
-has them. Where it has none, or the sibling runs under a different harness, read the ledgers and,
-when a question needs a live answer, tell the user what to ask that session.
+has them (`harness.md`, beside this file). Where it has none, or the sibling runs under a different
+harness, read the ledgers and, when a question needs a live answer, tell the user what to ask that
+session.
 
 Talk only at these moments:
 

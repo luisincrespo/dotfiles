@@ -74,6 +74,8 @@ freshness rules. Read the relevant one rather than re-deriving it.
 skill each round. Changes land here from other sessions amending a skill after their own task, on
 no schedule anyone announces, so a one-shot run only lands what happened to be pending when
 someone remembered to ask: one backlog of seven files sat uncommitted for three weeks that way.
+A harness with no `loop` (`../deliver/refs/harness.md`) gets a single pass: say so, and that the
+user or a scheduler runs the next.
 
 ### Pacing, when watching
 

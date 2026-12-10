@@ -116,6 +116,7 @@ about everyone's merges, not just theirs.
 - Never set, lift or clear a PR on anyone's word but the user's.
 - Never revert a merge because of a freeze without the user: the revert is a merge too.
 - What the record can't stop: a merge already sent when the freeze lands, a direct push without a
-  push hold, and a program or script that merges, pushes or reruns by itself. Nor, under holds, a
+  push hold, a program or script that merges, pushes or reruns by itself, and, in a harness with
+  no hook (`../deliver/refs/harness.md`), any merge made outside `pr-merge` and `pr-babysit`. Nor, under holds, a
   change made in LaunchDarkly's own UI, a migration, or CI a PR comment or description edit starts.
   Say so when the user asks whether a freeze is airtight.
