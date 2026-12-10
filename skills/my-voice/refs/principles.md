@@ -420,7 +420,13 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   With a vendor whose system fails, ask why, with your guess as a yes/no ("Is it because …?"), and
   what you'd like it to tell you; don't ask them to decide how our product should handle it. When
   it delivers wrong output instead (a result that misses what its input shows), say what came back
-  and what you'd expect, and ask them to take a look: no guess at why, which is theirs to find. Asking
+  and what you'd expect, and ask them to take a look: no guess at why, which is theirs to find. When
+  they answer with an explanation, show what they sent from their own output, naming where each
+  thing sits (which file, which role); facts that only hint at a point leave them guessing it, and
+  so does asking for the test their explanation suggests. Argue against their explanation only when
+  it can mean just one thing: a vague one ("better recall") gets a reply that holds under every
+  reading, closing on one question that ties the fix you want to their tradeoff and covers gaps
+  like these, not just the cases named. Asking
   a vendor for something new, name the call and what you'd like it to say, and leave the design to
   them: no sketched fields or values, and no "so we can …". Updating a vendor on a launch, say what
   they'll see on their side ("you should see some traffic for both websites and files for the time
