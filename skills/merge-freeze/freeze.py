@@ -31,6 +31,12 @@ the same of the PR's own branch, printing one line per hold that covers it, each
 `ci:`. `allow-push` clears a branch for pushes only. `set` with a `--repos` already frozen replaces
 that freeze, keeping the PRs and branches it cleared and the PRs whose auto-merge it turned off.
 `lift` prints the freezes it removed as JSON, those PRs included.
+
+Where the user chose a shared-state backend (the `shared-state` skill), every command brings the
+shared record here first and every change is sent back, so a freeze set on one machine holds in
+every session that can reach the backend. `check` and `holds` that can't reach it hold, as they do
+for an unreadable record. A change the backend refused still holds here, and says so on a line
+starting `NOT SHARED`.
 """
 
 import argparse
@@ -46,7 +52,8 @@ from pathlib import Path
 from typing import Iterator, Optional
 from urllib.parse import urlsplit
 
-FREEZE_FILE = Path.home() / ".agents" / "local" / "state" / "merge-freeze.json"
+FREEZE_FILE = (Path(os.environ.get("AGENTS_LOCAL") or Path.home() / ".agents" / "local")
+               / "state" / "merge-freeze.json")
 _GITHUB_PR = re.compile(r"^/([^/]+)/([^/]+)/pull/(\d+)")
 _GITLAB_MR = re.compile(r"^/(.+?)/-/merge_requests/(\d+)")
 _SCP_REMOTE = re.compile(r"^(?:[^@/]+@)?([^:/]+):(.+)$")
@@ -413,6 +420,38 @@ def run_holds(args: argparse.Namespace, path: Path) -> int:
     return 1 if any(freeze for _, freeze in held) else 0
 
 
+def shared_state():
+    """@returns the `shared-state` skill's module, beside this skill's folder; None where it's absent."""
+    folder = Path(__file__).resolve().parent.parent / "shared-state"
+    if not (folder / "state.py").is_file():
+        return None
+    if str(folder) not in sys.path:
+        sys.path.insert(0, str(folder))
+    import state
+    return state
+
+
+def sync(verb: str, message: Optional[str] = None) -> Optional[str]:
+    """Bring the shared record here, or send this one's change, when a backend is chosen.
+
+    Only the record the backend carries is synced: one a caller points elsewhere is left alone.
+
+    @param verb: `pull` or `push`.
+    @param message: what changed, for the backend's history.
+    @returns None when done or not needed, else why the backend couldn't be reached.
+    """
+    state = shared_state()
+    if state is None or not state.configured():
+        return None
+    if FREEZE_FILE != state.local_dir() / "state" / "merge-freeze.json":
+        return None
+    try:
+        state.pull() if verb == "pull" else state.push(message)
+    except state.StateError as error:
+        return str(error)
+    return None
+
+
 def parse(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -442,17 +481,21 @@ def parse(argv: list[str]) -> argparse.Namespace:
 
 def main(argv: list[str]) -> int:
     args = parse(argv)
+    unshared = sync("pull")
+    if unshared and args.command in {"check", "holds"}:
+        print(f"held: couldn't read the shared freeze record: {unshared}")
+        return 2
     try:
         if args.command in {"set", "lift", "allow", "allow-push", "auto-merge-off"}:
             with locked(FREEZE_FILE):
-                if args.command == "set":
-                    return run_set(args, FREEZE_FILE)
-                if args.command == "lift":
-                    return run_lift(args, FREEZE_FILE)
-                if args.command == "allow-push":
-                    return run_allow_push(args, FREEZE_FILE)
-                field = "allow" if args.command == "allow" else "auto_merge_disabled"
-                return run_add_pr(args, FREEZE_FILE, field)
+                result = change(args)
+            unshared = unshared or sync("push", f"merge-freeze: {args.command}")
+            if unshared:
+                print(f"NOT SHARED, this machine only: {unshared}")
+            return result
+        if unshared:
+            print(f"couldn't read the shared freeze record: {unshared}", file=sys.stderr)
+            return 1
         if args.command == "list":
             return run_list(FREEZE_FILE)
         if args.command == "holds":
@@ -464,6 +507,18 @@ def main(argv: list[str]) -> int:
             return 2
         print(error, file=sys.stderr)
         return 1
+
+
+def change(args: argparse.Namespace) -> int:
+    """Run a command that changes the record, holding its lock."""
+    if args.command == "set":
+        return run_set(args, FREEZE_FILE)
+    if args.command == "lift":
+        return run_lift(args, FREEZE_FILE)
+    if args.command == "allow-push":
+        return run_allow_push(args, FREEZE_FILE)
+    field = "allow" if args.command == "allow" else "auto_merge_disabled"
+    return run_add_pr(args, FREEZE_FILE, field)
 
 
 if __name__ == "__main__":
