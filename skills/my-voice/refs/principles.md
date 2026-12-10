@@ -178,8 +178,9 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   one side moves onto) is said by what it is to both sides ("read and write X through the package,
   like the server already does"), not by listing what it holds: each listed item ("the files
   derived from it") raises its own question. A relative date ("yesterday's run") is a baseline
-  only to you, who knows what changed in between: say "before this change". And watch for names that collide with their context, like "the main list" in a message
-  that also discusses `main`; a proposed component whose name blurs with a generic word (the *item
+  only to you, who knows what changed in between: say "before this change". And watch for names
+  that collide with their context, like "the main list" in a message that also discusses `main`; a
+  proposed component whose name blurs with a generic word (the *item
   skill* among skills) is bolded each time it appears. When a message points at something (a PR, a
   stack, a comment, a doc), link it inline; link a stack through its first PR. A reply to whoever
   reported a bug says what changed for them and leaves the PR out: they won't read it. A pointer
