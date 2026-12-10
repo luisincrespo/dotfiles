@@ -6,19 +6,24 @@ that needs a decision, listing it under "Needs you" instead. In order, it:
 
 1. pulls this repo and the private companion, merging, never rebasing, and leaves a repo alone when
    upstream changed a file edited here;
-2. pulls the shared state, when the user chose a backend (the `shared-state` skill);
-3. runs the installers: Claude Code's, which assembles the skills and rules, then the one for
+2. pulls the shared state, when the user chose a backend (the `fd-shared-state` skill);
+3. catches this machine up with the breaking changes it pulled (`migrate`): each one in
+   `migrations/` that hasn't run here, so renames and moves upstream reach your companion, your
+   config and the files outside the repos that name them;
+4. runs the installers: Claude Code's, which assembles the skills and rules, then the one for
    Codex, Gemini CLI and Cursor where any of them is installed;
-4. reports drift (`reconcile`): edits here that upstream has moved past, private overrides that
+5. reports drift (`reconcile`): edits here that upstream has moved past, private overrides that
    shadow a file upstream changed since, settings upstream added, rules the skills cite that a
    private rules file dropped;
-5. resumes the standing roles that ran on this machine before (the Air Boss among them), each
+6. resumes the standing roles that ran on this machine before (the Air Boss among them), each
    only when no session already holds it: Claude Code only, since the others have no background
    sessions.
 
 Usage:
     flight-deck start [--no-pull] [--dry-run]   set up or resume (`flight-deck --start` too)
     flight-deck status                          what's installed, running and drifting; changes nothing
+    flight-deck migrate [--dry-run]             catch up with the breaking changes pulled, alone
+    flight-deck changes                         every breaking change, and whether it's run here
     flight-deck reconcile                       the drift, each item with its fix
     flight-deck adopt <path>...                 move a local edit of a personal-layer file into the
                                                 private companion, so upstream can't collide with it
@@ -31,8 +36,11 @@ import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 sys.dont_write_bytecode = True
 
@@ -40,13 +48,14 @@ PUBLIC = Path(__file__).resolve().parent.parent
 HOME = Path.home()
 CLAUDE_DIR = HOME / ".claude"
 BIN_LINK = HOME / ".local" / "bin" / "flight-deck"
+MIGRATIONS = PUBLIC / "migrations"
 
 PERSONAL_LAYER = (
     "AGENTS.md",
-    "skills/my-voice/refs/principles.md",
-    "skills/pr-review/refs/style.md",
-    "skills/write-code/refs/principles.md",
-    "skills/self-review/passes/personal-conventions.md",
+    "skills/fd-my-voice/refs/principles.md",
+    "skills/fd-pr-review/refs/style.md",
+    "skills/fd-write-code/refs/principles.md",
+    "skills/fd-self-review/passes/personal-conventions.md",
     "tools/claude/settings.stable.json",
     "tools/claude/global.stable.json",
 )
@@ -169,7 +178,7 @@ def skills_changed(repo: Path, kind: str) -> list[str]:
 # --- 2. shared state ----------------------------------------------------------------------------------
 
 def pull_state(dry: bool, report: Report) -> None:
-    script = PUBLIC / "skills" / "shared-state" / "state.py"
+    script = PUBLIC / "skills" / "fd-shared-state" / "state.py"
     where = subprocess.run([sys.executable, str(script), "where"], capture_output=True, text=True)
     backend = where.stdout.strip() or "none"
     if backend == "none":
@@ -182,7 +191,244 @@ def pull_state(dry: bool, report: Report) -> None:
     (report.done if run.returncode == 0 else report.needs_you).append(f"shared state: {said}")
 
 
-# --- 3. install ---------------------------------------------------------------------------------------
+def push_state(message: str, report: Report) -> None:
+    """Send what changed in the shared files to the shared state, when the user chose a backend."""
+    script = PUBLIC / "skills" / "fd-shared-state" / "state.py"
+    where = subprocess.run([sys.executable, str(script), "where"], capture_output=True, text=True)
+    if (where.stdout.strip() or "none") == "none":
+        return
+    run = subprocess.run([sys.executable, str(script), "push", "-m", message], capture_output=True,
+                         text=True)
+    said = (run.stdout or run.stderr).strip()
+    (report.done if run.returncode == 0 else report.needs_you).append(f"shared state: {said}")
+
+
+# --- 3. migrate ---------------------------------------------------------------------------------------
+
+def machine_state(local: Path) -> dict:
+    """@returns what flight-deck recorded on this machine: settings seen, migrations run."""
+    try:
+        return json.loads((local / "state" / "flight-deck.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_machine_state(local: Path, state: dict) -> None:
+    file = local / "state" / "flight-deck.json"
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+
+
+@dataclass
+class Step:
+    """One thing a migration does on this machine, or asks of the user."""
+
+    says: str
+    """What it does, as the report shows it; for one the user does, what to do."""
+    kind: str = "auto"
+    """auto: the migration does it. ask: the user must, before the migration can run.
+    tell: the user should, though the migration is done without it."""
+    apply: Optional[Callable[[], None]] = None
+    """What an auto step runs."""
+
+
+class Context:
+    """What a migration's plan sees of this machine, and the ways it may change it.
+
+    Every change goes through here, so each one is previewed by a dry run, and any file outside
+    git is backed up before it's changed.
+    """
+
+    def __init__(self, check: bool = False) -> None:
+        self.public = PUBLIC
+        private = private_root()
+        self.private = private if is_repo(private) else None
+        self.local = local_dir()
+        self.home = HOME
+        self.check = check
+        """Only finding out whether there's work: nothing is run, not even a read of the sessions."""
+        self.backups = HOME / ".agents" / ".flight-deck-backup" / datetime.now().strftime("%Y%m%d-%H%M%S")
+        self.touched: dict[Path, set[str]] = {}
+
+    def auto(self, says: str, apply: Callable[[], None]) -> Step:
+        """@returns a step the migration takes: `apply` runs it, `says` reports it."""
+        return Step(says, "auto", apply)
+
+    def ask(self, says: str) -> Step:
+        """@returns a step the user must take first; until they do, the migration changes nothing."""
+        return Step(says, "ask")
+
+    def tell(self, says: str) -> Step:
+        """@returns a step the user should take, reported once; the migration finishes without it."""
+        return Step(says, "tell")
+
+    def config(self) -> dict:
+        """@returns this machine's config, or {} when it's missing or doesn't parse."""
+        try:
+            return json.loads((self.local / "config.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def local_edits(self, repo: Path) -> list[str]:
+        """@returns the paths changed or added in the repo and not committed."""
+        return local_edits(repo)
+
+    def running_sessions(self) -> set[str]:
+        """@returns the names of Claude Code background sessions running; none during a check."""
+        if self.check or not shutil.which("claude"):
+            return set()
+        return running_names() or set()
+
+    def shown(self, path: Path) -> str:
+        """@returns the path as a report shows it, with ~ for the home folder."""
+        return str(path).replace(str(self.home), "~", 1) if path.is_relative_to(self.home) else str(path)
+
+    def rewrite(self, path: Path, transform: Callable[[str], str], what: str) -> list[Step]:
+        """Plan to change a file outside git by a text transform, after backing it up.
+
+        @returns one step when the transform changes the file, none when it doesn't.
+        """
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return []
+        changed = transform(text)
+        if changed == text:
+            return []
+        if path.suffix == ".json":
+            try:
+                json.loads(changed)
+            except ValueError:
+                return [self.ask(f"{self.shown(path)} names the old skills, and changing it would "
+                                 "break its JSON: change it by hand")]
+
+        def apply() -> None:
+            backup = self.backups / path.relative_to(self.home) if path.is_relative_to(self.home) \
+                else self.backups / path.name
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, backup)
+            path.write_text(changed, encoding="utf-8")
+        return [self.auto(f"{self.shown(path)}: updated {what} (backup in {self.shown(self.backups)})",
+                          apply)]
+
+    def write(self, repo: Path, rel: str, text: str) -> None:
+        """Write a file in a repo, for `commit` to commit."""
+        (repo / rel).write_text(text, encoding="utf-8")
+        self.touched.setdefault(repo, set()).add(rel)
+
+    def git_mv(self, repo: Path, old: str, new: str) -> None:
+        """Move a path in a repo with git, for `commit` to commit."""
+        run = git(repo, "mv", old, new)
+        if run.returncode != 0:
+            raise RuntimeError(run.stderr.strip())
+        self.touched.setdefault(repo, set()).update({old, new})
+
+    def commit(self, repo: Path, message: str) -> None:
+        """Commit what this migration changed in the repo, and nothing else staged there."""
+        paths = sorted(self.touched.get(repo, set()))
+        if not paths:
+            return
+        git(repo, "add", "--all", "--", *paths)
+        # Through the repo's own hooks, the leak guard among them.
+        run = git(repo, "commit", "--quiet", "-m", message, "--", *paths)
+        if run.returncode != 0:
+            raise RuntimeError((run.stderr or run.stdout).strip()[-400:])
+
+
+def load_migration(path: Path):
+    loader = SourceFileLoader(f"migration_{path.stem.replace('-', '_')}", str(path))
+    module = module_from_spec(spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
+
+
+def migrations() -> list[tuple[str, Path]]:
+    """@returns each migration's id and file, oldest first."""
+    return [(path.stem, path) for path in sorted(MIGRATIONS.glob("[0-9][0-9][0-9][0-9]-*.py"))]
+
+
+def title(module) -> str:
+    return (module.__doc__ or "").strip().splitlines()[0] if module.__doc__ else ""
+
+
+def migrate(dry: bool, report: Report, check: bool = False) -> list[str]:
+    """Run each migration this machine hasn't, in order.
+
+    A migration plans from what's on this machine, so one with nothing to change (a new machine,
+    or one already caught up by hand) is recorded as run without a word. One that asks something of
+    the user changes nothing until that's done, and neither does any after it.
+
+    @param check: only report which are pending, changing nothing; the installer asks this.
+    @returns the ids of those still to run: with `check`, those with something to change; else
+        those that stopped on something, or wait on the user.
+    """
+    local = local_dir()
+    state = machine_state(local)
+    ran = state.setdefault("migrations", {})
+    pending, applied = [], False
+    for mid, path in migrations():
+        if mid in ran:
+            continue
+        module = load_migration(path)
+        ctx = Context(check=check)
+        try:
+            steps = module.plan(ctx)
+        except Exception as error:  # a migration's bug must not stop the rest of `start`
+            report.needs_you.append(f"migration {mid} couldn't work out what to change: {error}")
+            pending.append(mid)
+            break
+        work = [s for s in steps if s.kind in ("auto", "ask")]
+        if work:
+            pending.append(mid)
+        if check:
+            continue
+        if not work:
+            if not dry:
+                ran[mid] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                save_machine_state(local, state)
+            continue
+        print(f"\nCatching up with {mid}: {title(module)}")
+        print("\n".join(("  " + line).rstrip() for line in (module.__doc__ or "").strip().splitlines()[1:]))
+        asks = [s for s in steps if s.kind == "ask"]
+        if asks:
+            report.needs_you += [f"{mid}: {s.says}" for s in asks]
+            report.needs_you.append(f"{mid} changed nothing yet, nor did any migration after it")
+            break
+        if dry:
+            report.done += [f"{mid} would: {s.says}" for s in steps if s.kind == "auto"]
+            report.next_steps += [f"{mid}: {s.says}" for s in steps if s.kind == "tell"]
+            continue
+        try:
+            for step in steps:
+                if step.kind == "auto":
+                    step.apply()
+                    report.done.append(f"{mid}: {step.says}")
+        except Exception as error:
+            report.needs_you.append(f"{mid} stopped at \"{step.says}\": {error}. What it did before "
+                                    f"that stays done; fix this and run `flight-deck migrate`")
+            break
+        report.next_steps += [f"{mid}: {s.says}" for s in steps if s.kind == "tell"]
+        ran[mid] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        save_machine_state(local, state)
+        applied = True
+    if applied:
+        push_state("flight-deck migrations", report)
+    return [mid for mid in pending if check or mid not in ran]
+
+
+def changes() -> int:
+    """Print every migration, whether it has run on this machine, and what it changes."""
+    ran = machine_state(local_dir()).get("migrations", {})
+    for mid, path in migrations():
+        module = load_migration(path)
+        when = ran.get(mid)
+        print(f"{mid}  {'ran ' + when[:10] if when else 'not run here yet'}")
+        print("\n".join(("    " + line).rstrip() for line in (module.__doc__ or "").strip().splitlines()))
+        print()
+    return 0
+
+
+# --- 4. install ---------------------------------------------------------------------------------------
 
 def harnesses() -> dict[str, bool]:
     """@returns which harnesses this machine has, by their command or their config folder."""
@@ -233,7 +479,7 @@ def link_self(dry: bool, report: Report) -> None:
         report.next_steps.append(f"add {BIN_LINK.parent} to your PATH, so `flight-deck` runs from anywhere")
 
 
-# --- 4. drift -----------------------------------------------------------------------------------------
+# --- 5. drift -----------------------------------------------------------------------------------------
 
 def last_change(repo: Path, path: str, edits: list[str]) -> Optional[int]:
     """@returns when the file last changed: its uncommitted edit, else its last commit; None if absent."""
@@ -278,17 +524,12 @@ def new_config_keys(local: Path, dry: bool) -> list[str]:
         config = json.loads((local / "config.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
-    seen_file = local / "state" / "flight-deck.json"
-    try:
-        seen = json.loads(seen_file.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        seen = {}
+    seen = machine_state(local)
     known = set(seen.get("seen_config_keys", []))
     new = [k for k in example if not k.startswith("//") and k not in config and k not in known]
     if new and not dry:
-        seen_file.parent.mkdir(parents=True, exist_ok=True)
         seen["seen_config_keys"] = sorted(known | set(new))
-        seen_file.write_text(json.dumps(seen, indent=2) + "\n", encoding="utf-8")
+        save_machine_state(local, seen)
     return new
 
 
@@ -329,7 +570,7 @@ def drift(dry: bool, report: Report, detail: bool) -> None:
                 "worth a PR upstream; one only you want, `flight-deck adopt` keeps in your companion")
         if owner is True:
             report.done.append(f"{len(edits)} local edit(s) in the dotfiles repo, which the Air Boss "
-                               "(maintain-dotfiles) lands")
+                               "(fd-maintain-dotfiles) lands")
     for path, commits in shadowed(PUBLIC, private):
         report.needs_you.append(
             f"your override of {path} predates {commits} upstream commit(s) to it, which you don't "
@@ -355,12 +596,12 @@ def first_run_steps(report: Report) -> None:
             report.next_steps.append(f"~/.agents/local/{name}: {why}")
     if not is_repo(private_root()):
         report.next_steps.append("optional: make it yours with a private companion repo (README, *Make it yours*)")
-    if subprocess.run([sys.executable, str(PUBLIC / "skills/shared-state/state.py"), "where"],
+    if subprocess.run([sys.executable, str(PUBLIC / "skills/fd-shared-state/state.py"), "where"],
                       capture_output=True, text=True).stdout.strip() == "none":
-        report.next_steps.append("optional: reach cloud sessions with shared state: `/shared-state setup` in a session")
+        report.next_steps.append("optional: reach cloud sessions with shared state: `/fd-shared-state setup` in a session")
 
 
-# --- 5. resume ----------------------------------------------------------------------------------------
+# --- 6. resume ----------------------------------------------------------------------------------------
 
 @dataclass
 class Role:
@@ -376,13 +617,13 @@ def roles(config: dict, local: Path) -> list[Role]:
     found = []
     boss = (config.get("flight_deck") or {}).get("air_boss")
     if boss:
-        found.append(Role(boss.get("name", "air-boss"), "/own flight-deck",
+        found.append(Role(boss.get("name", "air-boss"), "/fd-own flight-deck",
                           state / "flight-deck" / "air-boss", Path(boss.get("launch_dir") or PUBLIC)))
     prefixes = config.get("session_name_prefixes") or {}
     for project, entries in (config.get("project_roles") or {}).items():
         short = prefixes.get(project)
         for key, entry in entries.items():
-            command = f"/own {short}" + ("" if key == "lead" else f" {key}") if short else ""
+            command = f"/fd-own {short}" + ("" if key == "lead" else f" {key}") if short else ""
             launch = entry.get("launch_dir")
             found.append(Role(entry.get("name", key), command,
                               state / project.replace(":", "-") / key,
@@ -412,7 +653,7 @@ def resume(dry: bool, report: Report, start: bool) -> None:
     if not wanted:
         if start:
             report.next_steps.append("start the Air Boss, which keeps the deck current, by typing "
-                                     "`/own flight-deck` in a Claude Code session; `start` resumes it after")
+                                     "`/fd-own flight-deck` in a Claude Code session; `start` resumes it after")
         return
     if not shutil.which("claude"):
         report.needs_you.append("standing roles need Claude Code's background sessions; start each in "
@@ -466,7 +707,7 @@ def adopt(paths: list[str]) -> int:
         print(f"adopted {path}: now in {private}, and the public file is upstream's again")
     run = subprocess.run([str(PUBLIC / "tools" / "claude" / "install.sh")], capture_output=True, text=True)
     print("re-linked the skills" if run.returncode == 0 else f"re-run tools/claude/install.sh: {run.stderr}")
-    print(f"Commit them in {private} (maintain-dotfiles does, if it runs).")
+    print(f"Commit them in {private} (fd-maintain-dotfiles does, if it runs).")
     return 0
 
 
@@ -475,21 +716,49 @@ def main(argv: list[str]) -> int:
     flags = {a for a in argv if a.startswith("--")}
     command = args[0] if args else ("start" if "--start" in flags else "")
     dry = "--dry-run" in flags
-    if command not in {"start", "status", "reconcile", "adopt"}:
+    if command not in {"start", "status", "reconcile", "adopt", "migrate", "changes"}:
         print(__doc__)
         return 2
     if command == "adopt":
         return adopt(args[1:]) if args[1:] else (print("adopt <path>...", file=sys.stderr) or 2)
+    if command == "changes":
+        return changes()
     report = Report()
+    if command == "migrate" and "--check" in flags:
+        pending = migrate(dry, report, check=True)
+        for mid in pending:
+            print(f"pending: flight-deck migration {mid}. Run `{PUBLIC / 'bin' / 'flight-deck'} "
+                  "migrate` (or `start`), which catches this machine up with it")
+        return 1 if pending else 0
     print(f"flight-deck: {PUBLIC}")
+    stuck: list[str] = []
     if command == "start":
         if "--no-pull" not in flags:
+            before = (PUBLIC / "bin" / "flight-deck").read_bytes()
             pull(PUBLIC, "dotfiles", dry, report)
             pull(private_root(), "private companion", dry, report)
             pull_state(dry, report)
+            if not dry and (PUBLIC / "bin" / "flight-deck").read_bytes() != before:
+                # The pull brought a new flight-deck, which may know steps this one doesn't (a
+                # migration's own runner, say): let it do the rest.
+                report.print()
+                print("\nflight-deck itself changed upstream: carrying on with the new one")
+                sys.stdout.flush()
+                os.execv(sys.executable, [sys.executable, str(PUBLIC / "bin" / "flight-deck"),
+                                          "start", "--no-pull", *(flags - {"--start", "--no-pull"})])
+    if command in {"start", "migrate"}:
+        stuck = migrate(dry, report)
+        if stuck and command == "start" and not dry:
+            report.needs_you.append("the installer waits for those migrations, since it would leave "
+                                    "out your files under names the platform no longer has")
+    if command == "start" and not (stuck and not dry):
         install(dry, report)
     if command in {"start", "reconcile", "status"}:
         drift(dry or command != "start", report, detail=True)
+    if command == "status":
+        for mid in migrate(True, report, check=True):
+            report.needs_you.append(f"not caught up with migration {mid}: `flight-deck changes` says "
+                                    "what it does, `flight-deck start` runs it")
     if command in {"start", "status"}:
         resume(dry, report, start=command == "start")
         found = [name for name, has in harnesses().items() if has]

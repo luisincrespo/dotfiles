@@ -52,7 +52,7 @@ ours() {
     return 1
   fi
   case "$target" in
-    # Claude Code mechanisms (respawn, eod): nothing for another harness to fall back to.
+    # Claude Code mechanisms (fd-respawn, fd-eod): nothing for another harness to fall back to.
     "${REPO_ROOT}"/tools/claude/*|"${PRIVATE_ROOT}"/tools/claude/*) return 1 ;;
     "${REPO_ROOT}"/*|"${PRIVATE_ROOT}"/*|"${LOCAL_DIR}/skills"/*) return 0 ;;
   esac

@@ -19,7 +19,7 @@ marked *unconfirmed* weren't, and are worth a look on first use.
 Codex caps instructions at 32 KiB in all (`project_doc_max_bytes`); `AGENTS.md` is well under it,
 but a work repo's own `AGENTS.md` counts toward the same cap.
 
-### The merge-freeze hook
+### The fd-merge-freeze hook
 
 Codex answers a `PreToolUse` hook in Claude Code's form, so the guard runs as it is. Add to
 `~/.codex/hooks.json` (*unconfirmed*: the file mirrors Claude Code's `hooks` shape):
@@ -29,7 +29,7 @@ Codex answers a `PreToolUse` hook in Claude Code's form, so the guard runs as it
   "hooks": {
     "PreToolUse": [
       { "hooks": [ { "type": "command",
-        "command": "[ ! -e \"$HOME/.agents/local/state/merge-freeze.json\" ] || \"$HOME/.agents/skills/merge-freeze/guard.py\" --dialect codex" } ] }
+        "command": "[ ! -e \"$HOME/.agents/local/state/merge-freeze.json\" ] || \"$HOME/.agents/skills/fd-merge-freeze/guard.py\" --dialect codex" } ] }
     ]
   }
 }
@@ -38,10 +38,10 @@ Codex answers a `PreToolUse` hook in Claude Code's form, so the guard runs as it
 Then trust it with `/hooks`: Codex runs a hook you added only once trusted, and pins the trust to
 its contents, so trust it again after it changes. No matcher, since the shell tool's name in a hook
 payload is *unconfirmed*: the guard ignores what isn't a shell command or a LaunchDarkly call.
-Codex's docs say its `PreToolUse` doesn't intercept every shell call yet, so `pr-merge` and
-`pr-babysit`'s own checks stay the freeze's main line, as everywhere.
+Codex's docs say its `PreToolUse` doesn't intercept every shell call yet, so `fd-pr-merge` and
+`fd-pr-babysit`'s own checks stay the freeze's main line, as everywhere.
 
-### What it lacks (`skills/deliver/refs/harness.md` has each fallback)
+### What it lacks (`skills/fd-deliver/refs/harness.md` has each fallback)
 
 - **Starting a session**: `codex exec "<prompt>"` runs one headless; `codex exec resume` continues.
   Use it where a skill says `claude --bg`.
@@ -60,6 +60,6 @@ git clone --depth 1 https://github.com/<you>/dotfiles ~/code/dotfiles
 ```
 
 The container is cached between tasks and rebuilt when the script, variables or secrets change.
-Secrets reach only the setup script, never the agent, so a shared-state backend
-(`skills/shared-state/SKILL.md`) can be pulled during setup but not pushed from a task, unless the
-environment gives the agent its own credential. Set `AGENTS_STATE` as a plain variable.
+Secrets reach only the setup script, never the agent, so a shared state backend
+(`skills/fd-shared-state/SKILL.md`) can be pulled during setup but not pushed from a task, unless
+the environment gives the agent its own credential. Set `AGENTS_STATE` as a plain variable.
