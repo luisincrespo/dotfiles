@@ -21,7 +21,7 @@ allowed-tools:
   - Bash(git grep:*)
   - Bash(git log:*)
   - Bash(git ls-tree:*)
-  - Bash(rm -f ~/.claude/cache/fd-pr-review/:*)
+  - Bash(rm -f ~/.claude/cache/pr-review/:*)
   - Read
   - Skill(code-review)
   - mcp__claude_ai_Atlassian__getJiraIssue
@@ -84,7 +84,7 @@ you had to dig to find out: Step 8 folds those back in at the end.
   written, each `gh` call becomes the `glab` call it gives, and what's said of a PR applies to the
   MR. Per-repo keys in local config name a GitLab project `gitlab/<path>`, as a GitHub one is
   `github/<owner>/<repo>`.
-- **Review ledger**: `~/.claude/cache/fd-pr-review/<repo-with-slashes-as-dashes>-<N>.json`, with a
+- **Review ledger**: `~/.claude/cache/pr-review/<repo-with-slashes-as-dashes>-<N>.json`, with a
   `gitlab-` prefix for an MR, holding `{"session":null,"project_ref":null,"deferred_items":[]}`.
   An item in `deferred_items` takes the shape `fd-deliver`'s task ledger uses — `{summary,
   why_deferred, risk, suggested_owner}` — plus `evidence` (`file:line`, the test or command that
@@ -145,8 +145,8 @@ on this PR.
   else's PR): confirm it before reading further.
 - `gh pr diff <N> --repo <repo>`
 - Fetch the PR and read the **full files**, not just the diff:
-  `git fetch origin pull/<N>/head:refs/fd-pr-review/<N> --force`, then
-  `git show refs/fd-pr-review/<N>:<path>`. A ref outside `refs/heads` never creates or overwrites a
+  `git fetch origin pull/<N>/head:refs/pr-review/<N> --force`, then
+  `git show refs/pr-review/<N>:<path>`. A ref outside `refs/heads` never creates or overwrites a
   local branch, and `pull/<N>/head` also works for PRs from forks.
 - Read what the PR **depends on and mirrors**: the types it consumes (e.g. UI-kit prop
   types), and any "analogous"/"mirrors X" code it references. Comparing against the existing
@@ -228,7 +228,7 @@ your notes to the user.
 
 **A correctness sweep alongside your own.** After your own pass and before drafting, run
 `Skill(code-review)` (bundled with Claude Code) on the PR's diff as a revision range over the Step 1
-ref: `git fetch origin <base>`, then `<effort> origin/<base>...refs/fd-pr-review/<N>`, so it reviews
+ref: `git fetch origin <base>`, then `<effort> origin/<base>...refs/pr-review/<N>`, so it reviews
 this PR whichever repo or branch the checkout is on. `<effort>` is local config's
 `code_review_effort` for `<repo>` (its own entry, else `*`, else `high`), read on every run. Where
 it isn't available (another harness, or turned off with `skillOverrides`), skip the sweep and say so
@@ -244,7 +244,7 @@ with `--post`.
 
 **A security sweep too, the same way.** `Skill(security-review)` reviews the session's own working
 directory and branch, so it can't see a PR that's only fetched as the Step 1 ref. Launch an `Agent`
-instead, with the PR's diff (`git diff origin/<base>...refs/fd-pr-review/<N>`) and its changed files
+instead, with the PR's diff (`git diff origin/<base>...refs/pr-review/<N>`) and its changed files
 read from the ref, briefed to review it as `/security-review` does: injection (prompt injection
 included: untrusted text that can pose as a trusted block, such as one marked by a code the model is
 never shown anywhere else), broken authentication or authorization (one user or tenant reaching
@@ -258,9 +258,9 @@ docs or code comments, and no text a model or customer reads at runtime.
 
 ### 3.5 Second opinion, different model
 Follow `second-opinion.md`, after your own pass and before drafting. Here the payload is:
-- `git diff origin/<base>...refs/fd-pr-review/<N>`, from the same ref as the files: `gh pr diff` reads
+- `git diff origin/<base>...refs/pr-review/<N>`, from the same ref as the files: `gh pr diff` reads
   the live head, which a push mid-review moves away from them;
-- the full text of each changed file from `refs/fd-pr-review/<N>`;
+- the full text of each changed file from `refs/pr-review/<N>`;
 - the PR's title and description, so it can judge the change against what it claims to do.
 
 What comes back are candidates, not comments, checked like your own and deduped against the
@@ -495,7 +495,7 @@ hasn't gone out yet: a user who said "approve" reads every later message as comi
   `deferred_items` is empty.
 - **Then clean up** once Step 6's watch stops, or whenever the user calls the review off: stop any
   Monitor or pending wakeup, set the ledger's `session` back to null (a finished review isn't one a
-  session is on), delete the Step 1 ref (`git update-ref -d refs/fd-pr-review/<N>`) and the comment
+  session is on), delete the Step 1 ref (`git update-ref -d refs/pr-review/<N>`) and the comment
   body files, and anything else this review created locally, checking before removing anything.
   **The ledger is the exception:** calling a review off doesn't settle its deferrals, so offer to
   settle them first, and leave the ledger for whatever the user doesn't file — the next review of

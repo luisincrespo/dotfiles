@@ -35,16 +35,18 @@ RENAMED = ("claude-ai-upload", "deliver", "eod", "merge-freeze", "my-voice", "ow
 SKILL_ROOTS = ("skills", "tools/claude/skills")
 
 # A hyphenated name is never an English word, so it is renamed wherever it stands alone: not inside
-# a longer name (`fd-pr-review`, `--session-name`) and not as a file's stem (`merge-freeze.json`,
-# the freeze record, keeps its name).
+# a longer name (`fd-pr-review`, `--session-name`), and not where it names state rather than the
+# skill, which keeps its place: a file's stem (`merge-freeze.json`, the freeze record), a cache
+# folder (`~/.claude/cache/pr-review/`, the review ledgers) or a git ref (`refs/pr-review/<N>`).
 _HYPHENATED = "|".join(re.escape(n) for n in RENAMED if "-" in n)
 _ALONE = r"(?![\w-])(?!\.[A-Za-z])"
+_NOT_STATE = r"(?<!cache/)(?<!refs/)"
 # A one-word name (`own`, `deliver`, `eod`, `respawn`) is also English, so it is renamed only where
 # it can only be the skill: as a slash command, a whole code span, a skill folder in a path, a
 # quoted string, `Skill(...)`, a frontmatter name, or right before the word "skill".
 _WORD = "|".join(re.escape(n) for n in RENAMED if "-" not in n)
 _PATTERNS = [
-    re.compile(rf"(?<![\w-])(?P<n>{_HYPHENATED}){_ALONE}"),
+    re.compile(rf"(?<![\w-]){_NOT_STATE}(?P<n>{_HYPHENATED}){_ALONE}"),
     re.compile(rf"(?<![\w.~/-])(?P<pre>/)(?P<n>{_WORD}){_ALONE}"),
     re.compile(rf"(?<=`)(?P<n>{_WORD})(?=`)"),
     re.compile(rf"(?<=skills/)(?P<n>{_WORD})(?=[/`'\")\s]|$)", re.M),
