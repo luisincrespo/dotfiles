@@ -24,13 +24,20 @@ CLAUDE_DIR="${HOME}/.claude"
 # and only this installer happens to sit in the Claude adapter.
 LOCAL_DIR="${HOME}/.agents/local"
 # A companion repo mirroring this one's layout, holding content that must not be
-# published. Sibling by convention; override with DOTFILES_PRIVATE. Absent is fine —
-# everything still installs, just without the private half.
-PRIVATE_ROOT="${DOTFILES_PRIVATE:-$(cd "${REPO_ROOT}/.." && pwd)/dotfiles-private}"
+# published. Sibling by convention, of the main checkout, so a worktree finds the same one;
+# override with DOTFILES_PRIVATE. Absent is fine — everything still installs, just without the
+# private half.
+MAIN_ROOT="$REPO_ROOT"
+if common="$(git -C "$REPO_ROOT" rev-parse --git-common-dir 2>/dev/null)"; then
+  MAIN_ROOT="$(cd "$REPO_ROOT" && cd "${common}/.." && pwd)"
+fi
+PRIVATE_ROOT="${DOTFILES_PRIVATE:-$(cd "${MAIN_ROOT}/.." && pwd)/dotfiles-private}"
 # Links are made from ~/.claude, so a relative DOTFILES_PRIVATE would resolve from there, not from
 # where install.sh ran: make it absolute when it exists.
 [[ -d "$PRIVATE_ROOT" ]] && PRIVATE_ROOT="$(cd "$PRIVATE_ROOT" && pwd)"
 BACKUP_DIR="${CLAUDE_DIR}/.dotfiles-backup/$(date +%Y%m%d-%H%M%S)"
+# The rules, joined from this repo's and a companion's additions (below), when it has some.
+JOINED_RULES="${HOME}/.agents/AGENTS.md"
 DRY_RUN=0
 UNINSTALL=0
 TILDE='~'
@@ -74,7 +81,7 @@ link() {
 # isn't ours to delete.
 owned() {
   case "$1" in
-    "${REPO_ROOT}"/*|"${PRIVATE_ROOT}"/*|"${LOCAL_DIR}/skills"/*) return 0 ;;
+    "${REPO_ROOT}"/*|"${PRIVATE_ROOT}"/*|"${LOCAL_DIR}/skills"/*|"${JOINED_RULES}") return 0 ;;
   esac
   return 1
 }
@@ -140,6 +147,21 @@ fi
 
 (( DRY_RUN )) && echo "DRY RUN — nothing will be changed"
 echo "Linking Claude config from ${REPO_ROOT}"
+
+# A breaking change upstream (a skill renamed, say) comes with a migration that brings this machine's
+# own files along: the companion's folders, the config, the paths outside the repos. Installing
+# before it runs would link the new names and leave the companion's files under the old ones out.
+if [[ -x "${REPO_ROOT}/bin/flight-deck" ]] && command -v python3 >/dev/null 2>&1; then
+  if ! pending="$("${REPO_ROOT}/bin/flight-deck" migrate --check 2>&1)"; then
+    printf '\n%s\n' "$pending" >&2
+    if (( DRY_RUN )); then
+      log "(a dry run carries on; a real one stops here)"
+    else
+      echo "Nothing installed: catch up first." >&2
+      exit 1
+    fi
+  fi
+fi
 
 echo
 echo "Skills:"
@@ -213,13 +235,59 @@ for skill in "${LOCAL_DIR}"/skills/*/*/; do
   link "${skill%/}" "${CLAUDE_DIR}/skills/${name}"
 done
 
+# What an earlier install linked under a name no root has now: a skill renamed or removed upstream.
+# Only what points into the two repos or the project skills goes, so another tool's skills stay.
+for target in "${CLAUDE_DIR}/skills/"*; do
+  name="$(basename "$target")"
+  case "$seen" in *" $name "*) continue ;; esac
+  if [[ -L "$target" ]]; then
+    owned "$(readlink "$target")" && [[ ! -e "$target" ]] || continue
+    run rm "$target"
+    log "pruned    ${target/#$HOME/$TILDE} (no longer shipped)"
+  elif [[ -d "$target" ]] && owned_overlay "$target"; then
+    run rm -rf "$target"
+    log "pruned    ${target/#$HOME/$TILDE} (no longer shipped)"
+  fi
+done
+
+# A companion folder for a skill no root ships is never installed: an override of a skill since
+# renamed or removed, most likely, which would otherwise go quietly unread.
+for root in skills tools/claude/skills; do
+  for skill in "${PRIVATE_ROOT}/${root}"/*/; do
+    [[ -d "$skill" ]] || continue
+    name="$(basename "$skill")"
+    [[ -d "${REPO_ROOT}/${root}/${name}" ]] && continue
+    log "SKIPPED   ${PRIVATE_ROOT/#$HOME/$TILDE}/${root}/${name}: no such skill here (renamed? \`flight-deck changes\`)"
+  done
+done
+
 echo
 echo "Config:"
-# The rules are the broadest personal-layer file: a private companion's own AGENTS.md, when it
-# has one, is linked in place of this repo's. It should keep the rules the skills cite by number
-# (5, 8, 10, 12, 13), or those references point at nothing.
+# The rules are the broadest personal-layer file, and a companion makes them its own one of two
+# ways. AGENTS.yours.md adds to this repo's: the two are joined into ~/.agents/AGENTS.md, so this
+# repo's later rules still arrive. AGENTS.md replaces them whole, linked in place of this repo's;
+# it should keep the rules the skills cite by number (5, 8, 10, 12, 13), or those point at nothing.
 rules="${REPO_ROOT}/AGENTS.md"
-[[ -f "${PRIVATE_ROOT}/AGENTS.md" ]] && rules="${PRIVATE_ROOT}/AGENTS.md"
+if [[ -f "${PRIVATE_ROOT}/AGENTS.md" ]]; then
+  rules="${PRIVATE_ROOT}/AGENTS.md"
+elif [[ -f "${PRIVATE_ROOT}/AGENTS.yours.md" ]]; then
+  rules="${JOINED_RULES}"
+  if (( DRY_RUN )); then
+    log "would: join AGENTS.md and the companion's AGENTS.yours.md into ${JOINED_RULES/#$HOME/$TILDE}"
+  else
+    mkdir -p "$(dirname "$JOINED_RULES")"
+    {
+      printf '<!-- Joined by tools/claude/install.sh from %s and %s, on every install.\n' \
+        "${REPO_ROOT}/AGENTS.md" "${PRIVATE_ROOT}/AGENTS.yours.md"
+      printf '     Edit those, not this: this file is rebuilt from them. -->\n\n'
+      cat "${REPO_ROOT}/AGENTS.md"
+      printf '\n'
+      cat "${PRIVATE_ROOT}/AGENTS.yours.md"
+    } > "${JOINED_RULES}.tmp"
+    mv "${JOINED_RULES}.tmp" "$JOINED_RULES"
+    log "joined    ${JOINED_RULES/#$HOME/$TILDE}: this repo's rules, then the companion's"
+  fi
+fi
 link "$rules" "${CLAUDE_DIR}/CLAUDE.md"
 
 # settings.json is NOT linked — Claude Code rewrites it at runtime, so the machine

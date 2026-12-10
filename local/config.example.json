@@ -1,13 +1,13 @@
 {
-  "//": "Machine-local overrides for the deliver/pr-* skill family. Copy to ~/.agents/local/config.json and fill in. Never commit the filled-in copy: it names private repos, hosts and bot accounts.",
+  "//": "Machine-local overrides for the fd-deliver/fd-pr-* skill family. Copy to ~/.agents/local/config.json and fill in. Never commit the filled-in copy: it names private repos, hosts and bot accounts.",
 
-  "//protected_branches_extra": "Branch patterns that are ALSO protected, on top of the built-in main, master and stage-*. Entries are glob patterns: a bare name matches exactly, * matches any run of characters, so \"rc-*\" covers every dated release candidate. Used by deliver, pr-open, pr-babysit, pr-merge.",
+  "//protected_branches_extra": "Branch patterns that are ALSO protected, on top of the built-in main, master and stage-*. Entries are glob patterns: a bare name matches exactly, * matches any run of characters, so \"rc-*\" covers every dated release candidate. Used by fd-deliver, fd-pr-open, fd-pr-babysit, fd-pr-merge.",
   "protected_branches_extra": [],
 
-  "//pr_review_default_repo": "owner/repo that pr-review targets when the cwd has no useful origin remote. Omit to always derive from git remote get-url origin.",
+  "//pr_review_default_repo": "owner/repo that fd-pr-review targets when the cwd has no useful origin remote. Omit to always derive from git remote get-url origin.",
   "pr_review_default_repo": "",
 
-  "//rebase_sync_repos": "owner/repo entries whose CLAUDE.md mandates rebase-before-push. For these, pr-babysit/pr-merge rebase onto the target and force-push with --force-with-lease instead of merging forward.",
+  "//rebase_sync_repos": "owner/repo entries whose CLAUDE.md mandates rebase-before-push. For these, fd-pr-babysit/fd-pr-merge rebase onto the target and force-push with --force-with-lease instead of merging forward.",
   "rebase_sync_repos": [],
 
   "//ai_reviewer_usernames_gitlab": "GitLab usernames of AI reviewers, added to the built-in list. Comments from these are auto-addressed; everything else batches as human.",
@@ -22,7 +22,7 @@
   "//bot_noise_body_markers_extra": "Extra HTML-comment markers that identify a bot comment as noise, added to the built-in list.",
   "bot_noise_body_markers_extra": [],
 
-  "//personal_backlog": "Where post-merge-cleanup writes a deferred item that doesn't warrant a tracker ticket. Not per-repo — it's your backlog, wherever you keep it. Configure the app/destination its connector needs; that destination is then the source of truth, so nothing is also written locally to drift from it. Unset, or its connector missing this session, falls back to a local markdown note.",
+  "//personal_backlog": "Where fd-post-merge-cleanup writes a deferred item that doesn't warrant a tracker ticket. Not per-repo — it's your backlog, wherever you keep it. Configure the app/destination its connector needs; that destination is then the source of truth, so nothing is also written locally to drift from it. Unset, or its connector missing this session, falls back to a local markdown note.",
   "personal_backlog": {
     "app": "<connector or app name>",
     "page_url": "<url of the page or database new entries go in>",
@@ -34,7 +34,7 @@
     "notes": []
   },
 
-  "//ux_guidance": "Per repo, keyed by 'github/<owner>/<repo>': design and copy guidance kept outside the repo, to check a UI change against (a design doc, a style guide page, a copy guide). Each source names where it lives, what it covers (design, copy, components) and, optionally, the paths it applies to. Guidance the repo itself points reviewers at, from a REVIEW.md or CLAUDE.md or as one of its own skills, needs no entry.",
+  "//ux_guidance": "Per repo, keyed by 'github/<owner>/<repo>': design and copy guidance kept outside the repo, to check a UI change against (a design doc, a style guide page, a copy guide). Each source names where it lives, what it covers (design, copy, components) and, optionally, the paths it applies to. Guidance the repo itself points reviewers at, from a REVIEW.md or CLAUDE.md or as one of its fd-own skills, needs no entry.",
   "ux_guidance": {
     "github/acme-org/example-repo": [
       {"source": "<url or path>", "covers": "<design | copy | components>", "paths": ["<glob it applies to>"]}
@@ -64,7 +64,7 @@
     }
   },
 
-  "//auto_approval": "Per-repo, keyed by 'github/<owner>/<repo>'. A repo where applying a label requests an automated review. pr-open adds it after opening when the diff meets opt_in_criterion. label: the label to add. mechanism: how it is triggered, for the report. opt_in / opt_in_criterion: when it applies and the test a diff must meet. re_review: how to ask for a review of a new head, for a bot that doesn't re-review pushes on its own (pr-babysit runs it once per head when no verdict has landed). notes: traps worth remembering. Applying it only requests a review — the bot triages risk itself and declines what it does not like — so it needs no approval gate. Omit a repo and pr-open never labels it.",
+  "//auto_approval": "Per-repo, keyed by 'github/<owner>/<repo>'. A repo where applying a label requests an automated review. fd-pr-open adds it after opening when the diff meets opt_in_criterion. label: the label to add. mechanism: how it is triggered, for the report. opt_in / opt_in_criterion: when it applies and the test a diff must meet. re_review: how to ask for a review of a new head, for a bot that doesn't re-review pushes on its own (fd-pr-babysit runs it once per head when no verdict has landed). notes: traps worth remembering. Applying it only requests a review — the bot triages risk itself and declines what it does not like — so it needs no approval gate. Omit a repo and fd-pr-open never labels it.",
   "auto_approval": {
     "github/acme-org/example-repo": {
       "label": "<label that requests the review>",
@@ -76,7 +76,7 @@
     }
   },
 
-  "//review_request_mechanism": "How pr-open Step 7 asks for review. 'github-reviewers' proposes reviewers on the PR itself and skips Slack, since pinging as well splits the thread. Unset means a Slack draft via voice.",
+  "//review_request_mechanism": "How fd-pr-open Step 7 asks for review. 'github-reviewers' proposes reviewers on the PR itself and skips Slack, since pinging as well splits the thread. Unset means a Slack draft via voice.",
   "review_request_mechanism": "",
 
   "//review_request_channel": "Slack channel the Step 7 draft is addressed to, when Slack is the mechanism.",
@@ -85,22 +85,22 @@
   "//review_request_handle": "Group handle to open that draft with. Preferred over naming individuals — it reaches whoever is free, which is how a claim-by-reaction channel works. Unset falls back to whoever the user names, else an @<reviewer> placeholder.",
   "review_request_handle": "",
 
-  "//review_queue": "Where requests for the user's review arrive, read by pr-review --next: a list of sources, merged. Unset means [{\"kind\": \"github-review-requests\"}]. Kinds: 'github-review-requests' (open PRs requesting the user's review, directly or through a team); 'github-search' with a 'query' added to 'is:pr is:open' (e.g. 'assignee:@me', 'label:needs-review org:acme'); 'gitlab-reviewer' with an optional 'host' (open MRs listing the user as reviewer; gitlab.com when unset); 'gitlab-search' with 'host' and 'params', GitLab's merge request list parameters (e.g. 'labels=needs-review'); 'slack-channel' with 'channel' (name and id) and an optional 'days' (7 when unset): PR and MR links posted there that name the user or review_request_handle, or that nobody has claimed by a reaction or a reply.",
+  "//review_queue": "Where requests for the user's review arrive, read by fd-pr-review --next: a list of sources, merged. Unset means [{\"kind\": \"github-review-requests\"}]. Kinds: 'github-review-requests' (open PRs requesting the user's review, directly or through a team); 'github-search' with a 'query' added to 'is:pr is:open' (e.g. 'assignee:@me', 'label:needs-review org:acme'); 'gitlab-reviewer' with an optional 'host' (open MRs listing the user as reviewer; gitlab.com when unset); 'gitlab-search' with 'host' and 'params', GitLab's merge request list parameters (e.g. 'labels=needs-review'); 'slack-channel' with 'channel' (name and id) and an optional 'days' (7 when unset): PR and MR links posted there that name the user or review_request_handle, or that nobody has claimed by a reaction or a reply.",
   "review_queue": [
     { "kind": "github-review-requests" },
     { "kind": "slack-channel", "channel": { "name": "#reviews", "id": "C0000000000" }, "days": 7 }
   ],
 
-  "//code_review_effort": "Per-repo, keyed by 'github/<owner>/<repo>' with a '*' fallback, like second_opinion_review. The effort level self-review and pr-review pass to Claude Code's bundled /code-review for their correctness pass: low (only its most confident findings), medium, high, xhigh, or max (the widest, and the costliest: it starts many reviewer subagents). Unset → high. Never ultra: that is a paid cloud review, run only when the user asks for one.",
+  "//code_review_effort": "Per-repo, keyed by 'github/<owner>/<repo>' with a '*' fallback, like second_opinion_review. The effort level fd-self-review and fd-pr-review pass to Claude Code's bundled /code-review for their correctness pass: low (only its most confident findings), medium, high, xhigh, or max (the widest, and the costliest: it starts many reviewer subagents). Unset → high. Never ultra: that is a paid cloud review, run only when the user asks for one.",
   "code_review_effort": {
     "github/acme-org/example-repo": "xhigh"
   },
 
-  "//session_name_prefixes": "Per project, keyed like project_context ('<tracker>:<project id>'). The prefix deliver puts on the name of a session working on that project's tasks, e.g. 'brand' for brand-rollout-gate. A task outside any listed project gets no prefix.",
+  "//session_name_prefixes": "Per project, keyed like project_context ('<tracker>:<project id>'). The prefix fd-deliver puts on the name of a session working on that project's tasks, e.g. 'brand' for brand-rollout-gate. A task outside any listed project gets no prefix.",
   "session_name_prefixes": {
     "linear:00000000-0000-0000-0000-000000000000": "project"
   },
-  "//project_areas": "Per project, keyed like project_context ('<tracker>:<project id>'). The code areas the project owns, per repo, as path globs: a PR whose changed files fall in them belongs to the project even when it links no ticket in it, so pr-review reads the project's page.",
+  "//project_areas": "Per project, keyed like project_context ('<tracker>:<project id>'). The code areas the project owns, per repo, as path globs: a PR whose changed files fall in them belongs to the project even when it links no ticket in it, so fd-pr-review reads the project's page.",
   "project_areas": {
     "linear:00000000-0000-0000-0000-000000000000": {
       "github/acme-org/example-repo": ["packages/server/src/feature/**", "packages/client/src/feature/**"]
@@ -110,7 +110,7 @@
   "project_review_channels": {
     "linear:00000000-0000-0000-0000-000000000000": { "name": "#project-channel", "id": "C0000000000" }
   },
-  "//project_roles": "Per project, keyed like project_context ('<tracker>:<project id>'). The project's standing roles, which the own skill runs: each a long-lived session that owns one area of the project, or, under the key 'lead', the project as a whole and whatever no other role owns. Any session reads it to find who owns something. Each role: name (its session's name, conventionally '<prefix>-<role>'); owns (what it answers for, in words: dashboards, monitors, flags, checks, a subsystem); optional paths (per repo, path globs as in project_areas: a merged PR touching them is reported to the role); skills (the project skills that are its procedures); duties (what it does unprompted, and when); launch_dir (the trusted folder its session starts in; default the folder the current one was launched in).",
+  "//project_roles": "Per project, keyed like project_context ('<tracker>:<project id>'). The project's standing roles, which the fd-own skill runs: each a long-lived session that owns one area of the project, or, under the key 'lead', the project as a whole and whatever no other role owns. Any session reads it to find who owns something. Each role: name (its session's name, conventionally '<prefix>-<role>'); owns (what it answers for, in words: dashboards, monitors, flags, checks, a subsystem); optional paths (per repo, path globs as in project_areas: a merged PR touching them is reported to the role); skills (the project skills that are its procedures); duties (what it does unprompted, and when); launch_dir (the trusted folder its session starts in; default the folder the current one was launched in).",
   "project_roles": {
     "linear:00000000-0000-0000-0000-000000000000": {
       "lead": { "name": "project-lead", "owns": ["questions about the project as a whole", "anything no other role owns"] },
@@ -123,23 +123,24 @@
       }
     }
   },
-  "//flight_deck": "The flight deck's one standing role, its Air Boss, which the own skill runs with '/own flight-deck'. The flight deck is the system the projects run in (these skills and config, and the sessions launching from them), not a project, so it sits apart from project_roles and no skill working over projects finds it. Shaped like a project_roles entry, under the key 'air_boss', without paths.",
+  "//flight_deck": "The flight deck's one standing role, its Air Boss, which the fd-own skill runs with '/fd-own flight-deck'. The flight deck is the system the projects run in (these skills and config, and the sessions launching from them), not a project, so it sits apart from project_roles and no skill working over projects finds it. Shaped like a project_roles entry, under the key 'air_boss', without paths. mode: whose platform the public repo is. 'maintainer' means it's yours to change (a fork of your own counts), so self-educate edits and the Air Boss land there; 'user' means it's someone else's, so it only ever pulls, and your lessons, taste and rules go to your private companion (a skill's refs/yours.md, your copy of a taste file, AGENTS.yours.md). flight-deck start sets it from whether you can push to the repo's origin; unset counts as 'maintainer'.",
   "flight_deck": {
+    "mode": "",
     "air_boss": {
       "name": "air-boss",
       "owns": ["the flight deck's upkeep: landing skill and config changes, trims, stale session copies", "what every session must hear, such as a merge freeze", "asks that name no project"],
-      "skills": ["maintain-dotfiles", "merge-freeze", "usage-insights"],
-      "duties": ["the maintain-dotfiles watch", "while a merge freeze is in force, its announcement thread, for the lift"]
+      "skills": ["fd-maintain", "fd-merge-freeze", "fd-usage-insights"],
+      "duties": ["the fd-maintain watch", "while a merge freeze is in force, its announcement thread, for the lift"]
     }
   },
-  "//risk_reviewers": "Per-repo, keyed by 'github/<owner>/<repo>'. The automated reviewers that each rate a PR's risk or approve it, so pr-merge can tell when they disagree (its condition 10) and ask the user instead of merging. Each entry: name, and verdict (where its rating and its approval are read for the head commit: an approving review by its login, a label it sets, a check's summary). With fewer than two for a repo the condition doesn't apply.",
+  "//risk_reviewers": "Per-repo, keyed by 'github/<owner>/<repo>'. The automated reviewers that each rate a PR's risk or approve it, so fd-pr-merge can tell when they disagree (its condition 10) and ask the user instead of merging. Each entry: name, and verdict (where its rating and its approval are read for the head commit: an approving review by its login, a label it sets, a check's summary). With fewer than two for a repo the condition doesn't apply.",
   "risk_reviewers": {
     "github/acme/web": [
       { "name": "Review bot A", "verdict": "Its review on the head: APPROVED or not, and the 'Risk: LOW|MEDIUM|HIGH' line in its body." },
       { "name": "Review bot B", "verdict": "The 'Approvals' check on the head: success means it approved; the risk classifier's result in its summary is its rating." }
     ]
   },
-  "//second_opinion_review": "Per-repo, keyed by 'github/<owner>/<repo>'. Turns on a second correctness pass by a different model (self-review/passes/second-opinion.md), which self-review runs on your own diff and pr-review on someone else's PR. Omit a repo and the step never runs there, unless the map has a '*' entry: the machine-wide fallback, used by any repo without an entry of its own. Set a repo's entry to false to keep it off. It is opt-in because the reviewer is handed your diff, and where that goes is a per-codebase decision, so add '*' only on a machine where every repo you'd clone may go to every vendor its reviewers reach (a work laptop under an enterprise agreement, say). command: a non-interactive CLI taking instructions as an argument and reading content on stdin; one that can't read stdin puts {prompt} where the path of a file holding both should go (the Devin CLI: devin -p --prompt-file {prompt} --model <model> --permission-mode normal --respect-workspace-trust false). It is run from a scratch directory, not the repo, so include whatever flag that CLI needs to accept a non-repo working directory (codex needs --skip-git-repo-check). Pin the model and reasoning effort in it too (codex: -m <model> -c model_reasoning_effort=<level>): left bare it runs whatever the CLI defaults to, which for codex was its frontier model at no reasoning at all. Pin the newest generation of a model rather than a previous one. reviewers: in place of command, several reviewers, each {name, command}, where the pass log records each by name. use: how many of them run on a review: \"rotate\" (the default) one, taking turns; a number, that many, taking turns; \"all\" every one. max_rounds: how many times the convergence loop may re-run it after fixes (2 is usually enough; the cap exists because a second model will always find something on a large diff). notes: traps worth remembering.",
+  "//second_opinion_review": "Per-repo, keyed by 'github/<owner>/<repo>'. Turns on a second correctness pass by a different model (fd-self-review/passes/second-opinion.md), which fd-self-review runs on your own diff and fd-pr-review on someone else's PR. Omit a repo and the step never runs there, unless the map has a '*' entry: the machine-wide fallback, used by any repo without an entry of its own. Set a repo's entry to false to keep it off. It is opt-in because the reviewer is handed your diff, and where that goes is a per-codebase decision, so add '*' only on a machine where every repo you'd clone may go to every vendor its reviewers reach (a work laptop under an enterprise agreement, say). command: a non-interactive CLI taking instructions as an argument and reading content on stdin; one that can't read stdin puts {prompt} where the path of a file holding both should go (the Devin CLI: devin -p --prompt-file {prompt} --model <model> --permission-mode normal --respect-workspace-trust false). It is run from a scratch directory, not the repo, so include whatever flag that CLI needs to accept a non-repo working directory (codex needs --skip-git-repo-check). Pin the model and reasoning effort in it too (codex: -m <model> -c model_reasoning_effort=<level>): left bare it runs whatever the CLI defaults to, which for codex was its frontier model at no reasoning at all. Pin the newest generation of a model rather than a previous one. reviewers: in place of command, several reviewers, each {name, command}, where the pass log records each by name. use: how many of them run on a review: \"rotate\" (the default) one, taking turns; a number, that many, taking turns; \"all\" every one. max_rounds: how many times the convergence loop may re-run it after fixes (2 is usually enough; the cap exists because a second model will always find something on a large diff). notes: traps worth remembering.",
   "second_opinion_review": {
     "github/acme-org/example-repo": {
       "command": "codex exec --skip-git-repo-check -m gpt-6.2-sol -c model_reasoning_effort=xhigh",
@@ -157,7 +158,7 @@
     }
   },
 
-  "//staging_verification": "Per-repo, keyed by 'github/<owner>/<repo>'. Enables deliver's B5 staging-verification phase for repos that gate deploys on manual testing. Omit a repo and the phase never runs for it. needs_testing_label: the PR label that marks a change as needing post-deploy testing. staging_url: the deployed environment to drive. deploy_state_cmd: a command that reports whether a given sha has landed on each surface. notes: free-text traps worth remembering, appended as they cost time.",
+  "//staging_verification": "Per-repo, keyed by 'github/<owner>/<repo>'. Enables fd-deliver's B5 staging-verification phase for repos that gate deploys on manual testing. Omit a repo and the phase never runs for it. needs_testing_label: the PR label that marks a change as needing post-deploy testing. staging_url: the deployed environment to drive. deploy_state_cmd: a command that reports whether a given sha has landed on each surface. notes: free-text traps worth remembering, appended as they cost time.",
   "staging_verification": {
     "github/acme-org/example-repo": {
       "needs_testing_label": "needs-testing",
@@ -167,7 +168,7 @@
     }
   },
 
-  "//local_e2e": "Per-repo, keyed the same way. Read by the exercise pass (self-review/passes/exercise.md) before driving the app locally, from self-review or pr-review. start: how to bring the stack up. app_url: where it lands. login: how to authenticate a test user. notes: traps that have cost time before — append rather than rediscover.",
+  "//local_e2e": "Per-repo, keyed the same way. Read by the exercise pass (fd-self-review/passes/exercise.md) before driving the app locally, from fd-self-review or fd-pr-review. start: how to bring the stack up. app_url: where it lands. login: how to authenticate a test user. notes: traps that have cost time before — append rather than rediscover.",
   "local_e2e": {
     "github/acme-org/example-repo": {
       "start": "<command that brings the local stack up>",
@@ -183,7 +184,7 @@
     "jira:<epic key>": null
   },
 
-  "//verification_addenda": "Extra verification commands for repos whose nested apps own a separate pipeline. Run by self-review and pr-merge when a changed path starts with when_paths_under.",
+  "//verification_addenda": "Extra verification commands for repos whose nested apps own a separate pipeline. Run by fd-self-review and fd-pr-merge when a changed path starts with when_paths_under.",
   "verification_addenda": [
     {
       "when_paths_under": "apps/example/",

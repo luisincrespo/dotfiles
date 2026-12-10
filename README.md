@@ -33,15 +33,54 @@ Roughly in order — each step has something later that depends on it.
    git config --global pull.rebase false   # CLAUDE.md rule 10 — default to merge, not rebase
    ```
 
-7. **Claude Code** — `cd ~/code/dotfiles && ./tools/claude/install.sh`, then fill in the
-   machine-local files and install plugins: [`tools/claude/README.md`](./tools/claude/README.md).
-8. **Forge CLIs** — `gh auth login`, plus `glab auth login` if the job uses GitLab. Both
+7. **Forge CLIs** — `gh auth login`, plus `glab auth login` if the job uses GitLab. Both
    need a real terminal for the browser handshake.
-9. **Devin**, if you use it — one key in `~/.config/devin/config.json` points it at the Claude
-   config, so the same rules and skills serve both: [`tools/devin/README.md`](./tools/devin/README.md).
+8. **The flight deck** — `~/code/dotfiles/bin/flight-deck start`. It installs the skills and rules
+   for each harness it finds (Claude Code, Codex, Gemini CLI, Cursor), puts `flight-deck` on your
+   PATH, and ends with what's left for you, the leak guard's denylist first. Each harness's README
+   under `tools/` covers its hook and what it lacks; Claude Code's plugins are in
+   [`tools/claude/README.md`](./tools/claude/README.md). Devin needs no step.
 
 Anything that prompts for `sudo` or opens a browser needs a TTY, so run it in a terminal
 window rather than through a pipe or an agent's shell.
+
+## Coming back
+
+`flight-deck start` is also the command for every time after: a pull, a reboot, a week away. It
+pulls this repo and the private companion, pulls the shared state, catches this machine up with any
+breaking change it pulled, re-runs the installers, resumes the standing roles that ran here before,
+and lists what drifted. `flight-deck status` shows the same without changing anything.
+
+`flight-deck sync` goes the other way: after you push or pull a change, it re-runs the installers
+and refreshes Devin's copy, then names what can't catch up on its own: running sessions on an old
+copy of what changed, and copies in a chat app that are behind their skill. `maintain-dotfiles`,
+which lands changes to this repo pair, runs it every time.
+
+**Breaking changes catch themselves up.** When a change upstream would break what lives outside
+this repo (a skill renamed, a file the personal layer overrides moved, a config key renamed), it
+comes with a migration in [`migrations/`](./migrations/README.md). `start` runs each one this
+machine hasn't, once: it renames and moves what's yours to match (your companion's files, your
+config and project skills, hook configs and shell aliases that name the skills), backs up what isn't
+in git and commits what is, then says what's left that it can't do, such as restarting sessions
+that still know the old names. `flight-deck changes` lists them all and which have run here;
+`flight-deck migrate --dry-run` shows what one would change. The installer won't run while one is
+pending.
+
+Drift is what the split can't prevent on its own. The split keeps your layer out of the way of
+the platform's (*Make it yours*, below), so a `git pull` here has nothing to merge. It holds as
+long as your edits land in your layer. Four ways they don't, each of which `flight-deck reconcile`
+names with its fix:
+
+- **An edit in this checkout.** Skills are linked from here, so a skill editing itself, or you
+  editing a taste file you haven't overridden yet, changes this repo. `start` won't pull over such a
+  file; `flight-deck adopt <path>` moves it into your companion and restores the platform's: a
+  taste file as your own copy, an edit to a skill as an addition in that skill's `refs/yours.md`.
+- **An override upstream has moved past.** A companion file shadows every later change to the file
+  it replaces. You're told how many upstream commits you're missing, and how to read them.
+- **A setting upstream added.** Your `config.json` is never overwritten, so a new key is reported
+  once, and its default applies until you set it.
+- **A rule the skills cite.** A companion `AGENTS.md` replaces the rules whole, and must keep the
+  numbered rules the skills cite. `AGENTS.yours.md` adds to them instead, and can't drop one.
 
 ## Layout
 
@@ -51,7 +90,7 @@ adapters under `tools/` are the only vendor-specific parts.
 That holds for skills too. A skill belongs in `skills/` when what it does makes sense in any
 harness, even if it uses a Claude Code tool where one exists; most fall back gracefully elsewhere.
 It belongs in `tools/claude/skills/` when its whole purpose is a Claude Code mechanism, so another
-harness has nothing to fall back to: `respawn`, which restarts a Claude Code background session,
+harness has nothing to fall back to: `fd-respawn`, which restarts a Claude Code background session,
 is the first.
 
 A skill that only makes sense on one project, because it names that employer's buckets, paths or
@@ -62,8 +101,8 @@ these up front. One appears when a procedure on a project recurs and a session t
 skill rather than walking through it again (the self-educate rule in `AGENTS.md`).
 
 Skills share text the way code shares a module. A checklist two skills apply lives once, in the
-folder of the skill that owns it, and the other reads it from there. `skills/self-review/passes/`
-holds every check `self-review` and `pr-review` both run, from cost to the second-model
+folder of the skill that owns it, and the other reads it from there. `skills/fd-self-review/passes/`
+holds every check `fd-self-review` and `fd-pr-review` both run, from cost to the second-model
 review: each file says what the check looks for and when it applies, and each skill decides what a
 finding becomes, a fix in one and a drafted comment in the other. A pass loads only when it runs.
 Pointing at a sibling's step also works for a rule, but loads that whole skill to read one
@@ -73,8 +112,12 @@ links every directory there as a skill.
 | Path | | |
 |---|---|---|
 | `AGENTS.md` | the rules | **portable** — the cross-tool standard for agent instructions |
-| `skills/` | the skills | **portable** — `SKILL.md` is one format shared by Devin, Claude Code, Copilot and Windsurf |
+| `skills/` | the skills | **portable** — `SKILL.md` is the Agent Skills format, read by Claude Code, Codex, Gemini CLI, Cursor, Devin, Copilot and Windsurf |
+| `bin/flight-deck` | the command | set up, update and resume the deck, on any harness; catches up with breaking changes; reports drift |
+| `migrations/` | catch-up | one per breaking change: what it does to each machine's own files, once |
 | `tools/claude/` | adapter | installer, settings, machine-local schemas, and the skills only Claude Code can run |
+| `tools/agents/` | adapter | links the assembled skills into `~/.agents/skills/`, read by Codex, Gemini CLI and Cursor, and the rules where those look |
+| `tools/codex/`, `tools/gemini/`, `tools/cursor/` | adapter | each harness's hook, rules and cloud notes; Gemini's settings |
 | `tools/devin/` | adapter | plugin packaging, config |
 | `.devin-plugin/` | adapter | plugin manifest — must sit at the repo root, not under `tools/` |
 | `.githooks/` | repo hygiene | leak guard; vendor-neutral |
@@ -85,11 +128,13 @@ Anything that can't be published lives in a private companion repo,
 [`dotfiles-private`](https://github.com/luisincrespo/dotfiles-private), which mirrors this layout.
 `install.sh` overlays the two into `~/.claude` at install time — a skill in both trees is assembled
 file-by-file. Neither checkout ever holds the other's files, so publishing this repo can't leak the
-private half by accident. Without it, everything still installs; only `my-voice` runs thinner.
+private half by accident. Without it, everything still installs; only `fd-my-voice` runs thinner.
 
-Adding a tool means adding one directory under `tools/` that points it at `AGENTS.md` and
-`skills/`. Nothing in either needs to change, and nothing about them is Claude-specific despite
-Claude Code being the tool they were first written for.
+Adding a tool means adding one directory under `tools/` that points it at `AGENTS.md` and `skills/`.
+Nothing in either needs to change. The skills name Claude Code's tools, the harness they were first
+written for, but each stands for a capability:
+[`skills/fd-deliver/refs/harness.md`](./skills/fd-deliver/refs/harness.md) says which, and what a
+skill does on a harness without it.
 
 Three of those placements aren't preferences. A Devin plugin's always-on rule must be an
 `AGENTS.md` at the plugin root, its manifest must be at `.devin-plugin/plugin.json`, and its skills
@@ -98,13 +143,19 @@ standard anyway.
 
 ## The flight deck
 
-The skills and config here, and the sessions launching from them, make up **the flight deck**.
-Most of those sessions are sorties: a task launches, and lands when its work merges (`deliver`,
-`pr-review`). Some are deck crews, each holding a standing role on a project, such as its rollout
-or its tracking, with a lead for the project as a whole (`own`). One role sits above the projects:
-the **Air Boss**, which keeps the deck itself ready, landing the skill changes sessions make and
-telling running sessions when their copy is stale (`maintain-dotfiles`), and takes what no project
-owns or every session must hear, such as a hold on launches (a merge freeze).
+The skills and config here, and the sessions launching from them, make up **the flight deck**. Most
+of those sessions are sorties: a task launches, and lands when its work merges (`fd-deliver`,
+`fd-pr-review`). Some are deck crews, each holding a standing role on a project, such as its rollout
+or its tracking, with a lead for the project as a whole (`fd-own`). One role sits above the
+projects: the **Air Boss**, which keeps the deck itself ready, landing the skill changes sessions
+make and trimming the skills that grow (`fd-maintain`), and takes what no project owns or every
+session must hear, such as a hold on launches (a merge freeze).
+
+It runs on any harness that reads `AGENTS.md` and Agent Skills (Claude Code, Codex, Gemini CLI,
+Cursor, Devin), locally or in the cloud. A harness with fewer features flies it by hand in places:
+one cycle per turn where there are no wakeups, a role's inbox where sessions can't message each
+other. Its state is files on one machine, so it reaches another machine or a cloud session only
+through a backend you choose with `fd-shared-state`, weighed for who can read and write it.
 
 The flight deck isn't a project: no tracker holds its tickets, and nothing that works over projects
 sees the Air Boss. It's optional, too. Every skill runs without an Air Boss, which only does on one
@@ -113,47 +164,56 @@ lifting a freeze, a skill change consequential enough to need your OK, anything 
 
 ## Make it yours
 
-This setup is opinionated on purpose, and built to be shared. The skills, the review passes and
-the guidelines in them are the **shared machinery**: they hold up for anyone, opinions included. A
-small set of files hold one person's taste instead, the **personal layer**, and the machinery reads
-them. The ones in this repo are Luis's, kept here as working defaults. Making the setup yours means
-replacing those files; nothing else needs editing.
+This setup is opinionated on purpose, and built to be shared, as a platform: you run it, and you
+make it yours without changing it. The skills, the review passes and the guidelines in them are the
+**shared machinery**: they hold up for anyone, opinions included. A small set of files hold one
+person's taste instead, the **personal layer**, and the machinery reads them. The ones in this repo
+are Luis's, kept here as working defaults.
 
 | Personal-layer file | What it holds |
 |---|---|
-| `AGENTS.md` | The rules every session loads: workflow, git and PR conventions, code style, how much the agent does without asking. The skills cite rules 5, 8, 10, 12 and 13 by number, so keep those, reworded as you like |
-| `skills/my-voice/refs/principles.md` | How you write. `my-voice` drafts PR descriptions, review comments and messages in it |
-| `skills/my-voice/refs/examples-*.md` | Real messages of yours, the voice's ground truth. Private by nature, so they only ever live in the private companion |
-| `skills/pr-review/refs/style.md` | How you review: what's worth a comment, where comments go, how they read, how drafts are shown to you |
-| `skills/write-code/refs/principles.md` | How you want code written, a line per principle, each pointing at the review pass that checks it |
-| `skills/self-review/passes/personal-conventions.md` | Your code conventions beyond what the rules and each repo's `CLAUDE.md` say, grouped by stack |
+| `AGENTS.md` | The rules every session loads: workflow, git and PR conventions, code style, how much the agent does without asking. The skills cite rules 5, 8, 10, 12 and 13 by number |
+| `skills/fd-my-voice/refs/principles.md` | How you write. `fd-my-voice` drafts PR descriptions, review comments and messages in it |
+| `skills/fd-my-voice/refs/examples-*.md` | Real messages of yours, the voice's ground truth. Private by nature, so they only ever live in the private companion |
+| `skills/fd-pr-review/refs/style.md` | How you review: what's worth a comment, where comments go, how they read, how drafts are shown to you |
+| `skills/fd-write-code/refs/principles.md` | How you want code written, a line per principle, each pointing at the review pass that checks it |
+| `skills/fd-self-review/passes/personal-conventions.md` | Your code conventions beyond what the rules and each repo's `CLAUDE.md` say, grouped by stack |
 | `tools/claude/settings.stable.json`, `tools/claude/global.stable.json` | Your Claude Code preferences |
 
 `zsh/` and `cmux/` document one person's shell and terminal; nothing reads them, so take or leave
 them.
 
-**Two ways to replace them:**
+**Your layer lives in a private companion repo.** Clone this repo as it is, and keep yours in a
+private repo beside it (`../dotfiles-private`, or wherever `DOTFILES_PRIVATE` points), at the same
+paths. The installer assembles the two, and nothing you keep there can collide with a pull here.
+Three ways in:
 
-- **A private companion repo**, the way this one is meant to be used. Clone this repo as it is, and
-  keep your versions of the files above at the same paths in a private repo beside it
-  (`../dotfiles-private`, or wherever `DOTFILES_PRIVATE` points). `install.sh` links yours in place
-  of these: a skill file or `AGENTS.md` of yours replaces this repo's, and your two preference files
-  are merged on top of these key by key, so they only need the keys you want different. This repo's
-  improvements then arrive with a plain `git pull`, with nothing to merge, and `install.sh` installs
-  the leak guard into your private repo too.
-- **A fork.** Edit the files in place. Pulling from upstream then conflicts only in the files you
-  made yours.
+- **Replace a file.** Your copy of a personal-layer file is used in place of this repo's, and your
+  two preference files are merged on top of these key by key, so they need only the keys you want
+  different. Your copy stops this repo's later changes to that file reaching you; `flight-deck
+  reconcile` says when there are some, and how to read them.
+- **Add to a skill.** A `refs/yours.md` in the skill's folder is read after the skill's own files,
+  and wins where they disagree. This repo never ships one, so the skill's later fixes still arrive.
+- **Add rules.** An `AGENTS.yours.md` is added after this repo's rules, so new ones still arrive
+  (number yours from 101, clear of these). An `AGENTS.md` of yours replaces them whole instead.
 
-**Then it learns your way.** Every skill's self-educate step routes what it learns: a preference
-that's your own taste goes into the personal-layer file it belongs to, and a lesson anyone using
-the skill would want goes into the shared skill, which is worth sending upstream as a PR. A nearly
-empty voice principles file is a fine start, since `my-voice` adds a principle each time you correct
-a draft.
-
-Two limits. Devin reads this repo through its plugin, so it sees these defaults, not a private
-companion's files. And machine-specific values (repo ids, hosts, the leak guard's denylist, review
-settings) are a third layer, in `~/.agents/local/`, which `install.sh` seeds: see
+Machine-specific values (repo ids, hosts, the leak guard's denylist, review settings) are a third
+layer, in `~/.agents/local/`, which the installer seeds: see
 [`tools/claude/README.md`](./tools/claude/README.md).
+
+**Then it learns your way.** Every skill's self-educate step routes what it learns, and
+`flight-deck start` records whose platform this repo is (`flight_deck.mode`, from whether you can
+push to it). On yours, a lesson goes into the skill. On someone else's, it goes into your layer: a
+lesson into that skill's `refs/yours.md`, your taste into your copy of its file, a rule into
+`AGENTS.yours.md`. Nothing is sent upstream, and this checkout only ever pulls. A nearly empty voice
+principles file is a fine start, since `fd-my-voice` adds a principle each time you correct a draft.
+
+**Or fork it**, to change the platform itself. A fork you can push to counts as yours, so the
+skills improve it in place, and pulling from upstream conflicts only where you changed the same
+lines.
+
+Devin reads this repo through its plugin, so it sees these defaults, not a private companion's
+files.
 
 ## Usage
 

@@ -24,7 +24,7 @@
     "                           notification cmux turns into a macOS banner; 'terminal_bell'",
     "                           only rings the bell, which cmux doesn't surface. Assumes cmux",
     "                           is the terminal — see cmux/README.md.",
-    "  hooks.PreToolUse         The merge-freeze guard: refuses a shell command that would",
+    "  hooks.PreToolUse         The fd-merge-freeze guard: refuses a shell command that would",
     "                           merge into a branch a merge freeze holds, or push or rerun",
     "                           CI where one holds that too, and a LaunchDarkly tool call",
     "                           that changes something while one holds rollouts. It runs",
@@ -49,7 +49,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ ! -e \"$HOME/.agents/local/state/merge-freeze.json\" ] || \"$HOME/.claude/skills/merge-freeze/guard.py\""
+            "command": "[ ! -e \"$HOME/.agents/local/state/merge-freeze.json\" ] || \"$HOME/.claude/skills/fd-merge-freeze/guard.py\""
           }
         ]
       },
@@ -58,7 +58,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ ! -e \"$HOME/.agents/local/state/merge-freeze.json\" ] || \"$HOME/.claude/skills/merge-freeze/guard.py\""
+            "command": "[ ! -e \"$HOME/.agents/local/state/merge-freeze.json\" ] || \"$HOME/.claude/skills/fd-merge-freeze/guard.py\""
           }
         ]
       }
