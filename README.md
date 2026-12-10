@@ -51,6 +51,11 @@ pulls this repo and the private companion, pulls the shared state, catches this 
 breaking change it pulled, re-runs the installers, resumes the standing roles that ran here before,
 and lists what drifted. `flight-deck status` shows the same without changing anything.
 
+`flight-deck sync` goes the other way: after you push or pull a change, it re-runs the installers
+and refreshes Devin's copy, then names what can't catch up on its own: running sessions on an old
+copy of what changed, and copies in a chat app that are behind their skill. `maintain-dotfiles`,
+which lands changes to this repo pair, runs it every time.
+
 **Breaking changes catch themselves up.** When a change upstream would break what lives outside
 this repo (a skill renamed, a file the personal layer overrides moved, a config key renamed), it
 comes with a migration in [`migrations/`](./migrations/README.md). `start` runs each one this
@@ -143,8 +148,8 @@ of those sessions are sorties: a task launches, and lands when its work merges (
 `fd-pr-review`). Some are deck crews, each holding a standing role on a project, such as its rollout
 or its tracking, with a lead for the project as a whole (`fd-own`). One role sits above the
 projects: the **Air Boss**, which keeps the deck itself ready, landing the skill changes sessions
-make and telling running sessions when their copy is stale (`fd-maintain-dotfiles`), and takes what
-no project owns or every session must hear, such as a hold on launches (a merge freeze).
+make and trimming the skills that grow (`fd-maintain`), and takes what no project owns or every
+session must hear, such as a hold on launches (a merge freeze).
 
 It runs on any harness that reads `AGENTS.md` and Agent Skills (Claude Code, Codex, Gemini CLI,
 Cursor, Devin), locally or in the cloud. A harness with fewer features flies it by hand in places:

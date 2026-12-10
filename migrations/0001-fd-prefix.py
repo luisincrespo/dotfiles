@@ -1,13 +1,19 @@
-"""The shipped skills are now named fd-<name>.
+"""The shipped skills are now named fd-<name>, and the Air Boss's watch is fd-maintain.
 
 Names like `own`, `deliver` and `eod` clashed with other people's skills and plugins, so every skill
 the flight deck ships (both skill roots) now starts with `fd-`: `/deliver` is `/fd-deliver`, `/own
 flight-deck` is `/fd-own flight-deck`. Project skills in ~/.agents/local/skills keep their names.
 
+`maintain-dotfiles` keeps its name, since it covers the whole dotfiles repo, not just the flight
+deck: it lands changes to the repo pair, in one pass. The watch it used to run, and the flight
+deck's upkeep with it (trims, the voice inbox, stale chat copies), is the new `fd-maintain`, which
+runs it every round. The Air Boss's duty is now the fd-maintain watch.
+
 On this machine it:
 - renames your private companion's folders for those skills (`skills/my-voice/` becomes
   `skills/fd-my-voice/`) and the names in its files, then commits that there, without pushing;
-- renames them in ~/.agents/local/config.json and your project skills, after a backup;
+- renames them in ~/.agents/local/config.json, where the Air Boss's maintain-dotfiles becomes
+  fd-maintain, in your project skills and in your record of chat uploads, after a backup;
 - points the merge-freeze hook in ~/.codex/hooks.json and ~/.cursor/hooks.json, and the aliases in
   your shell's rc files, at the new folders, after a backup.
 
@@ -19,11 +25,11 @@ bundle, keeps the old name until you upload it again.
 import re
 from pathlib import Path
 
-RENAMED = ("claude-ai-upload", "deliver", "eod", "maintain-dotfiles", "merge-freeze", "my-voice",
-           "own", "post-merge-cleanup", "pr-babysit", "pr-merge", "pr-open", "pr-review", "respawn",
+RENAMED = ("claude-ai-upload", "deliver", "eod", "merge-freeze", "my-voice", "own",
+           "post-merge-cleanup", "pr-babysit", "pr-merge", "pr-open", "pr-review", "respawn",
            "self-review", "session-name", "shared-state", "understand-task", "usage-insights",
            "write-code")
-"""Every skill the platform shipped before the prefix, in both skill roots."""
+"""Every skill the platform shipped before the prefix (both skill roots) but maintain-dotfiles."""
 
 SKILL_ROOTS = ("skills", "tools/claude/skills")
 
@@ -57,6 +63,18 @@ def rename_text(text: str) -> str:
     return text
 
 
+_WATCH = re.compile(r"(?<![\w-])maintain-dotfiles(?![\w-])(?!\.[A-Za-z])")
+
+
+def rename_config(text: str) -> str:
+    """@returns the machine config with every renamed skill under its new name.
+
+    The config names maintain-dotfiles only as the Air Boss's skill and its watch, and both moved
+    to fd-maintain; elsewhere the name still means the landing skill, so only here does it change.
+    """
+    return _WATCH.sub("fd-maintain", rename_text(text))
+
+
 def rename_paths(text: str) -> str:
     """@returns the text with skill folders in `.claude/skills/` and `.agents/skills/` paths renamed.
 
@@ -86,7 +104,10 @@ def plan(ctx) -> list:
     steps = companion(ctx)
     config = ctx.local / "config.json"
     if config.is_file():
-        steps += ctx.rewrite(config, rename_text, "your machine config")
+        steps += ctx.rewrite(config, rename_config, "your machine config")
+    uploads_record = ctx.local / "state" / "chat-uploads.json"
+    if uploads_record.is_file():
+        steps += ctx.rewrite(uploads_record, rename_text, "your record of chat uploads")
     project_skills = ctx.local / "skills"
     if project_skills.is_dir():
         for path in text_files(project_skills):

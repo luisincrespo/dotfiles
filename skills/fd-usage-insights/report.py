@@ -41,7 +41,7 @@ LOGGING_MARKER = "refs/run-log.md"
 """What a skill's `SKILL.md` says when it logs its runs."""
 COVERAGE_RUNS = 3
 """Runs since logging began, with none logged, that mean a skill isn't logging."""
-UNIT_LOGGERS = {"fd-maintain-dotfiles", "fd-own", "fd-pr-merge"}
+UNIT_LOGGERS = {"fd-maintain", "maintain-dotfiles", "fd-own", "fd-pr-merge"}
 """Skills that skip logging the invocations where nothing happened, by design."""
 REPEATED_MISS = 2
 """Misses of one file that make a pattern, not an accident."""

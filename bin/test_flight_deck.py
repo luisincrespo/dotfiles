@@ -364,7 +364,8 @@ class MigrateTest(unittest.TestCase):
         write(self.private, "README.md", "the `my-voice` examples\n")
         commit(self.private, "first")
         write(self.local, "config.json", json.dumps({"flight_deck": {"air_boss": {
-            "skills": ["maintain-dotfiles", "merge-freeze"]}}}, indent=2))
+            "skills": ["maintain-dotfiles", "merge-freeze"],
+            "duties": ["the maintain-dotfiles watch"]}}}, indent=2))
         self.patches = [mock.patch.object(fd, "HOME", self.home),
                         mock.patch.dict(os.environ, {"DOTFILES_PRIVATE": str(self.private),
                                                      "AGENTS_LOCAL": str(self.local), **IDENTITY}),
@@ -408,8 +409,9 @@ class MigrateTest(unittest.TestCase):
 
         # Assert
         config = json.loads((self.local / "config.json").read_text())
-        self.assertEqual(config["flight_deck"]["air_boss"]["skills"],
-                         ["fd-maintain-dotfiles", "fd-merge-freeze"])
+        self.assertEqual(config["flight_deck"]["air_boss"],
+                         {"skills": ["fd-maintain", "fd-merge-freeze"],
+                          "duties": ["the fd-maintain watch"]})
         backups = list((self.home / ".agents" / ".flight-deck-backup").rglob("config.json"))
         self.assertEqual([b.read_text() for b in backups], [before])
 

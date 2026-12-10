@@ -74,5 +74,18 @@ class RenameTextTest(unittest.TestCase):
         self.assertEqual(renamed, "alias c='~/.claude/skills/fd-respawn/catchup.py' # respawn, pr-merge\n")
 
 
+    def test_maintain_dotfiles_keeps_its_name_but_the_air_boss_moves_to_fd_maintain(self) -> None:
+        # Arrange
+        text = "land it with `maintain-dotfiles`, as /maintain-dotfiles says"
+        config = '"skills": ["maintain-dotfiles", "own"], "duties": ["the maintain-dotfiles watch"]'
+
+        # Act
+        renamed, configured = fd_prefix.rename_text(text), fd_prefix.rename_config(config)
+
+        # Assert
+        self.assertEqual(renamed, text)
+        self.assertEqual(configured,
+                         '"skills": ["fd-maintain", "fd-own"], "duties": ["the fd-maintain watch"]')
+
 if __name__ == "__main__":
     unittest.main()

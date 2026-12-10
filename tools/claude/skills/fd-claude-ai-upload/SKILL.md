@@ -5,7 +5,7 @@ description: >-
   use it, or refresh a copy uploaded before. Packages the installed skill, private overlay
   included, as the archive claude.ai's skill upload takes, uploads it through Claude in Chrome once
   the user approves, and records the upload. Use for "upload fd-my-voice to claude.ai", "refresh the
-  claude.ai copy", or when fd-maintain-dotfiles says an uploaded copy is behind. Claude Code only.
+  claude.ai copy", or when flight-deck says an uploaded copy is behind. Claude Code only.
 ---
 
 # fd-claude-ai-upload — a local skill, in claude.ai chats
@@ -29,7 +29,7 @@ Code, say this skill drives Claude in Chrome from Claude Code, and stop.
 corrections), and writes the archive, a ZIP named `<upload_name>.skill`, under
 `~/.agents/local/build/claude.ai/`, outside both repos. A
 warning about uncommitted changes means the copy won't match the commit it records: land them
-first (`fd-maintain-dotfiles`), then build again.
+first (`maintain-dotfiles`), then build again.
 
 ## Step 2 — Ask before uploading
 
@@ -68,7 +68,7 @@ again.
    version.
 4. A security scan runs before the copy can be used, and the list shows it as "In review" meanwhile;
    the page says a minute or two, but scans have taken seven to ten minutes. Don't hold the session
-   on it: check back later (`fd-maintain-dotfiles`' next round will do). Once it passes, check it's
+   on it: check back later (`fd-maintain`'s next round will do). Once it passes, check it's
    turned on and listed only under Yours ("by you"), with "Publish to org" still on offer, which
    means it isn't published. A passed scan also brings a "Share" button, for sharing with named
    people. Never press either: the copy holds the private corpus.

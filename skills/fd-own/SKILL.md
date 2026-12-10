@@ -148,7 +148,7 @@ wants done now (`fd-post-merge-cleanup` Step 6's *do it now*) is the user's ask:
 asking again, since the sender already told the user.
 
 The flight deck's own repos are the exception: they change in place, landed by
-`fd-maintain-dotfiles`, not through a PR. The Air Boss makes a small fix itself. A larger build goes
+`maintain-dotfiles`, not through a PR. The Air Boss makes a small fix itself. A larger build goes
 to a background session started in that checkout with the ask, told to leave committing to the Air
 Boss, and sits under *In flight* until the Air Boss has landed it.
 
@@ -175,7 +175,7 @@ follow-ups nobody gets to; a list the lead brings back gets decided.
 ### The Air Boss
 
 The Air Boss owns the flight deck: its upkeep, through the skills its entry names
-(`fd-maintain-dotfiles` first), and what spans the projects. It doesn't take a project's questions,
+(`fd-maintain` first), and what spans the projects. It doesn't take a project's questions,
 which are its lead's, or a task's work, which is a `fd-deliver` session's. What the skills leave to
 the user stays theirs: setting or lifting a freeze, a skill change consequential enough to need
 their OK.

@@ -6,7 +6,7 @@ description: >-
   catch it, and which review passes keep their findings. Reads the run log every skill writes at
   the end of a run, the review pass log and the session transcripts, then says what's worth acting
   on. Use for "how am I using my skills", "what's worth improving", "which rules earn their keep",
-  before trimming a skill, or weekly from fd-maintain-dotfiles. Also lists the live sessions working
+  before trimming a skill, or weekly from fd-maintain. Also lists the live sessions working
   from an outdated copy of a skill.
 ---
 
@@ -29,7 +29,7 @@ The skill's own folder is the base dir for the paths below.
 | `~/.agents/local/state/run-log.jsonl` | each skill, at the end of a run (`refs/run-log.md`) | the rules that changed what a run did, and what slipped past |
 | `~/.agents/local/state/review-passes.jsonl` | `fd-self-review` | which review passes applied, what each raised and kept |
 | Claude Code transcripts | the harness | how often each skill ran, in how many sessions, and the tokens spent under it |
-| the dotfiles history | `fd-maintain-dotfiles` | lessons and trims landed per skill |
+| the dotfiles history | `maintain-dotfiles`, `fd-maintain` | lessons and trims landed per skill |
 
 Transcripts and history are there anyway, so a log line records only what they can't show: a
 judgment made during the run. All of it stays on this machine. It names repos, PRs and what went
@@ -53,15 +53,15 @@ wrong, so a report never goes into either dotfiles repo, a commit or a PR.
    - **A skill that runs but doesn't log** is a gap in the evidence, not a finding about the skill:
      fix the logging first.
 3. Route each fix as `../fd-deliver/refs/self-educate.md` says, and say which you made. A cut goes
-   through `fd-maintain-dotfiles`' trim, which checks it with a second model.
+   through `fd-maintain`'s trim, which checks it with a second model.
 
 ## Sessions on an old copy
 
 `stale_sessions.py <changed file>...` names each running session that last loaded a changed skill
-before it changed, so it can be told to re-read; `fd-maintain-dotfiles` runs it after every push. A
-load is the `Skill` tool, a slash command, or reading or writing the skill's `SKILL.md`; a partial
-read with a shell command doesn't count, so a session that re-read that way may get a redundant
-note, never a missed one. One that only grepped a skill gets one too: sessions read refs whole with
+before it changed, so it can be told to re-read; `flight-deck sync` runs it after every push or
+pull. A load is the `Skill` tool, a slash command, or reading or writing the skill's `SKILL.md`; a
+partial read with a shell command doesn't count, so a session that re-read that way may get a
+redundant note, never a missed one. One that only grepped a skill gets one too: sessions read refs whole with
 `cat` as often as with `Read`, so a shell lookup can't be told from a shell read (Dec 8). Claude Code
 only.
 

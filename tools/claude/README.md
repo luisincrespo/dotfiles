@@ -144,7 +144,8 @@ behind both.
 | `fd-post-merge-cleanup` | Advances stacked dependents, deletes branch/worktree, closes the ticket |
 | `fd-pr-review` | Reviews someone else's PR, inline, in your voice, never posting without approval |
 | `fd-my-voice` | Drafts outward-facing writing (Slack, PR comments, descriptions) in your voice |
-| `fd-maintain-dotfiles` | Lands changes to this repo pair — judges public vs private, groups by concern, commits, pushes, resyncs |
+| `maintain-dotfiles` | Lands changes to this repo pair, the whole of it — judges public vs private, groups by concern, commits, pushes, then brings this machine and its running sessions up to date (`flight-deck sync`) |
+| `fd-maintain` | The Air Boss's watch over the flight deck: lands what's pending each round through `maintain-dotfiles`, folds the voice inbox, flags stale chat copies, trims the skill that's grown most |
 | `fd-own` | Runs a standing role: a project area's owner, a project's lead, or the flight deck's Air Boss, from notes that outlive the session |
 | `fd-usage-insights` | Reads the skills' run log, the review pass log and the transcripts for what's worth improving |
 | `fd-merge-freeze` | Holds merges into a branch until it's lifted, and pushes, CI reruns and rollouts when asked, across every session, a hook included |
@@ -169,10 +170,11 @@ Chrome once you approve it. Three things follow:
 - **The copy goes by another name** (`my-voice-chat` for `fd-my-voice`). claude.ai skills sync down
   into Claude Code as `anthropic-skills:<name>`, and a stale copy under the same name could be
   picked in place of the live skill.
-- **It stays as it was until the next upload.** `fd-maintain-dotfiles` flags a copy whose skill has
-  changed once it's older than its `refresh_after_days`.
+- **It stays as it was until the next upload.** `flight-deck status` and `sync` list a copy whose
+  skill has changed once it's older than its `refresh_after_days`, and `fd-maintain` offers a new
+  one.
 - **It can't write back.** A correction made in a chat goes to the configured `voice_inbox`, and
-  `fd-maintain-dotfiles` folds it into the corpus; with no inbox, the chat hands it back to paste.
+  `fd-maintain` folds it into the corpus; with no inbox, the chat hands it back to paste.
 
 The copy holds the private examples, so it stays in your account, shared with no one.
 
