@@ -172,10 +172,13 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   proposal is renaming a step, name neither the old nor the new one in a review comment; say what it
   does ("anything that reads X as ready"), so the point survives the rename. An implicit comparison
   has the same problem: "before or after" attaches to the nearest thing in the sentence, not the one
-  you meant, so name the baseline. So does an "it" after a sentence naming two things ("could we
-  turn it on" after two flags): name the one you mean, and where it goes. A relative date
-  ("yesterday's run") is a baseline only to you, who knows what changed in between: say "before this
-  change". And watch for names that collide with their context, like "the main list" in a message
+  you meant, so name the baseline. So does "both places" or "twice" when the message named only
+  one of them: name the other. So does an "it" after a sentence naming two things ("could we turn
+  it on" after two flags): name the one you mean, and where it goes. A shared module (a package
+  one side moves onto) is said by what it is to both sides ("read and write X through the package,
+  like the server already does"), not by listing what it holds: each listed item ("the files
+  derived from it") raises its own question. A relative date ("yesterday's run") is a baseline
+  only to you, who knows what changed in between: say "before this change". And watch for names that collide with their context, like "the main list" in a message
   that also discusses `main`; a proposed component whose name blurs with a generic word (the *item
   skill* among skills) is bolded each time it appears. When a message points at something (a PR, a
   stack, a comment, a doc), link it inline; link a stack through its first PR. A reply to whoever
