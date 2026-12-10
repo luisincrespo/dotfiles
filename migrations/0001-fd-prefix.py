@@ -23,6 +23,7 @@ bundle, keeps the old name until you upload it again.
 """
 
 import re
+import subprocess
 from pathlib import Path
 
 RENAMED = ("claude-ai-upload", "deliver", "eod", "merge-freeze", "my-voice", "own",
@@ -145,7 +146,7 @@ def companion(ctx) -> list:
         if rename_text(text) != text:
             rewrites.append(rel)
     if not moves and not rewrites:
-        return []
+        return left_uncommitted(ctx, private)
     touched = [old for old, _ in moves] + rewrites
     dirty = [p for p in ctx.local_edits(private)
              if any(p == t or p.startswith(t + "/") for t in touched)]
@@ -161,9 +162,55 @@ def companion(ctx) -> list:
             f"companion: {rel}: renamed the skills it names",
             lambda m=moved: ctx.write(private, m, rename_text((private / m).read_text(encoding="utf-8")))))
     steps.append(ctx.auto("companion: committed the renames (not pushed)",
-                          lambda: ctx.commit(private, "Rename skills to their fd- names (flight-deck "
-                                                      "migration 0001)")))
+                          lambda: ctx.commit(private, COMMIT_MESSAGE)))
     return steps
+
+
+COMMIT_MESSAGE = "Rename skills to their fd- names (flight-deck migration 0001)"
+
+
+def left_uncommitted(ctx, private: Path) -> list:
+    """Commit the renames an earlier run made in the companion but couldn't commit.
+
+    A hook or a missing git identity can stop the commit after the folders moved and the files
+    changed, and then there's nothing left to rename: without this, running `flight-deck migrate`
+    again, as the failure says to, would record the migration with the renames still uncommitted.
+    Only an edit that is exactly the rename counts; any other in a renamed folder is the user's.
+    """
+    roots = "|".join(re.escape(r) for r in SKILL_ROOTS)
+    names = "|".join(re.escape(n) for n in RENAMED)
+    moved = re.compile(rf"^(?P<root>{roots})/fd-(?P<name>{names})/(?P<rest>.+)$")
+    folders, files, mine = set(), set(), []
+    for rel in ctx.local_edits(private):
+        found = moved.match(rel)
+        before_path = f"{found['root']}/{found['name']}/{found['rest']}" if found else rel
+        shown = subprocess.run(["git", "-C", str(private), "show", f"HEAD:{before_path}"],
+                               capture_output=True, text=True)
+        try:
+            now = (private / rel).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            now = None
+        before = shown.stdout if shown.returncode == 0 else None
+        if before is not None and now is not None and (
+                now == rename_text(before) != before or (found and now == before)):
+            if found:
+                folders |= {f"{found['root']}/{found['name']}", f"{found['root']}/fd-{found['name']}"}
+            else:
+                files.add(rel)
+        elif found:
+            mine.append(rel)
+    if mine:
+        return [ctx.ask(f"your companion has an earlier run's renames uncommitted, and your own edits "
+                        f"in {', '.join(sorted(mine))}: commit or stash those, then run "
+                        "`flight-deck migrate`")]
+    if not folders and not files:
+        return []
+
+    def commit() -> None:
+        ctx.touched.setdefault(private, set()).update(folders | files)
+        ctx.commit(private, COMMIT_MESSAGE)
+    return [ctx.auto("companion: committed the renames an earlier run left uncommitted (not pushed)",
+                     commit)]
 
 
 def sessions(ctx) -> list:
