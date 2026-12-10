@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""Tests for the shared-state backends. Run: `python3 <this file>`."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import state
+
+FREEZE = "state/merge-freeze.json"
+
+
+class GitBackendTest(unittest.TestCase):
+    """Two machines sharing one branch of a bare repo standing in for the private remote."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.remote = root / "remote.git"
+        subprocess.run(["git", "init", "--quiet", "--bare", str(self.remote)], check=True)
+        self.spec = f"git:{self.remote}#agents-state"
+        self.a = root / "a" / "local"
+        self.b = root / "b" / "local"
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def on(self, machine: Path, verb: str, *args: str) -> tuple[int, str]:
+        """Run state.py as that machine would, returning its exit code and output."""
+        env = {"AGENTS_STATE": self.spec, "AGENTS_LOCAL": str(machine)}
+        with mock.patch.dict(os.environ, env), \
+                mock.patch("sys.stdout", new_callable=lambda: _Capture()) as out, \
+                mock.patch("sys.stderr", new=out):
+            code = state.main([verb, *args])
+        return code, out.getvalue()
+
+    def write(self, machine: Path, path: str, text: str) -> None:
+        file = machine / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text, encoding="utf-8")
+
+    def remote_files(self) -> set[str]:
+        run = subprocess.run(["git", f"--git-dir={self.remote}", "ls-tree", "-r", "--name-only",
+                              "agents-state"], capture_output=True, text=True, check=True)
+        return set(run.stdout.split())
+
+    def test_init_from_local_shares_only_the_shared_set(self) -> None:
+        # Arrange
+        self.write(self.a, "config.json", "{}")
+        self.write(self.a, "state/roles/linear-p1/lead/notes.md", "notes")
+        self.write(self.a, "state/run-log.jsonl", "{}")
+        self.write(self.a, "config.example.json", "{}")
+
+        # Act
+        code, _ = self.on(self.a, "init", "--from-local")
+
+        # Assert
+        self.assertEqual(code, 0)
+        self.assertEqual(self.remote_files(),
+                         {"config.json", "state/roles/linear-p1/lead/notes.md"})
+
+    def test_first_pull_takes_the_shared_copy_and_backs_up_what_was_there(self) -> None:
+        # Arrange
+        self.write(self.a, "config.json", '{"shared": true}')
+        self.on(self.a, "init", "--from-local")
+        self.write(self.b, "config.json", '{"seeded": true}')
+
+        # Act
+        code, out = self.on(self.b, "pull")
+
+        # Assert
+        self.assertEqual(code, 0, out)
+        self.assertEqual((self.b / "config.json").read_text(), '{"shared": true}')
+        backups = list((self.b / ".state-backup").glob("*/config.json"))
+        self.assertEqual([b.read_text() for b in backups], ['{"seeded": true}'])
+
+    def test_a_freeze_set_on_one_machine_reaches_the_other_and_so_does_its_lift(self) -> None:
+        # Arrange
+        self.write(self.a, "config.json", "{}")
+        self.on(self.a, "init", "--from-local")
+        self.on(self.b, "pull")
+        self.write(self.a, FREEZE, '{"freezes": []}')
+        self.on(self.a, "push")
+
+        # Act
+        self.on(self.b, "pull")
+        arrived = (self.b / FREEZE).exists()
+        (self.a / FREEZE).unlink()
+        self.on(self.a, "push")
+        self.on(self.b, "pull")
+
+        # Assert
+        self.assertTrue(arrived)
+        self.assertFalse((self.b / FREEZE).exists())
+
+    def test_changes_to_different_files_on_both_sides_merge(self) -> None:
+        # Arrange
+        self.write(self.a, "config.json", "{}")
+        self.on(self.a, "init", "--from-local")
+        self.on(self.b, "pull")
+        self.write(self.a, "state/roles/r/lead/inbox/1-a.md", "from a")
+        self.write(self.b, "state/roles/r/lead/inbox/2-b.md", "from b")
+        self.on(self.a, "push")
+
+        # Act
+        code, out = self.on(self.b, "push")
+
+        # Assert
+        self.assertEqual(code, 0, out)
+        self.assertLessEqual({"state/roles/r/lead/inbox/1-a.md", "state/roles/r/lead/inbox/2-b.md"},
+                             self.remote_files())
+
+    def test_both_sides_changing_one_file_is_left_for_the_user(self) -> None:
+        # Arrange
+        self.write(self.a, "config.json", '{"v": 0}')
+        self.on(self.a, "init", "--from-local")
+        self.on(self.b, "pull")
+        self.write(self.a, "config.json", '{"v": "a"}')
+        self.on(self.a, "push")
+        self.write(self.b, "config.json", '{"v": "b"}')
+
+        # Act
+        code, out = self.on(self.b, "push")
+
+        # Assert
+        self.assertEqual(code, 2)
+        self.assertIn("config.json", out)
+        self.assertEqual((self.b / "config.json").read_text(), '{"v": "b"}')
+
+    def test_a_credential_is_never_committed(self) -> None:
+        # Arrange
+        self.write(self.a, "config.json", "{}")
+        self.on(self.a, "init", "--from-local")
+        token = "ghp_" + "A1" * 18
+        self.write(self.a, "config.json", json.dumps({"token": token}))
+
+        # Act
+        code, out = self.on(self.a, "push")
+
+        # Assert
+        self.assertEqual(code, 1)
+        self.assertIn("credential", out)
+        self.assertNotIn(token, out)
+        shown = subprocess.run(["git", f"--git-dir={self.remote}", "show", "agents-state:config.json"],
+                               capture_output=True, text=True).stdout
+        self.assertEqual(shown, "{}")
+
+    def test_a_refused_push_says_the_change_stayed_here(self) -> None:
+        # Arrange
+        if os.geteuid() == 0:
+            self.skipTest("root writes through a read-only remote")
+        self.write(self.a, "config.json", "{}")
+        self.on(self.a, "init", "--from-local")
+        subprocess.run(["chmod", "-R", "a-w", str(self.remote)], check=True)
+        self.addCleanup(subprocess.run, ["chmod", "-R", "u+w", str(self.remote)])
+        self.write(self.a, "config.json", '{"v": 1}')
+
+        # Act
+        code, out = self.on(self.a, "push")
+
+        # Assert
+        self.assertEqual(code, 1)
+        self.assertIn("this machine only", out)
+
+    def test_an_unreachable_backend_fails_the_pull(self) -> None:
+        # Arrange
+        self.spec = f"git:{Path(self.tmp.name) / 'missing.git'}#agents-state"
+
+        # Act
+        code, out = self.on(self.a, "pull")
+
+        # Assert
+        self.assertEqual(code, 1)
+        self.assertIn("failed", out)
+
+
+class ChoosingTest(unittest.TestCase):
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.local = Path(self.tmp.name) / "local"
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_no_backend_is_this_machine_only(self) -> None:
+        # Arrange
+        env = {"AGENTS_LOCAL": str(self.local), "AGENTS_STATE": ""}
+
+        # Act
+        with mock.patch.dict(os.environ, env):
+            said = state.pull()
+
+        # Assert
+        self.assertEqual(said, "no backend: this machine only")
+
+    def test_the_pointer_file_names_the_backend_when_the_variable_doesnt(self) -> None:
+        # Arrange
+        self.local.parent.mkdir(parents=True, exist_ok=True)
+        (self.local.parent / "state-backend").write_text("git:/x/y.git#agents-state\n")
+        env = {"AGENTS_LOCAL": str(self.local), "AGENTS_STATE": ""}
+
+        # Act
+        with mock.patch.dict(os.environ, env):
+            spec = state.backend_spec()
+
+        # Assert
+        self.assertEqual(spec, "git:/x/y.git#agents-state")
+
+    def test_an_unknown_backend_is_refused(self) -> None:
+        # Arrange
+        env = {"AGENTS_LOCAL": str(self.local), "AGENTS_STATE": "notion:abc"}
+
+        # Act, Assert
+        with mock.patch.dict(os.environ, env), self.assertRaises(state.StateError):
+            state.pull()
+
+    def test_an_exec_backend_gets_the_verb_and_folder_and_its_exit_2_is_a_conflict(self) -> None:
+        # Arrange
+        program = Path(self.tmp.name) / "store"
+        program.write_text("#!/bin/sh\necho \"$1 $2\" >&2\n[ \"$1\" = pull ] && exit 2\nexit 0\n")
+        program.chmod(0o755)
+        env = {"AGENTS_LOCAL": str(self.local), "AGENTS_STATE": f"exec:{program}"}
+
+        # Act, Assert
+        with mock.patch.dict(os.environ, env):
+            with self.assertRaises(state.Conflict) as caught:
+                state.pull()
+        self.assertIn(f"pull {self.local}", str(caught.exception))
+
+
+class _Capture:
+    """A text sink standing in for stdout and stderr together."""
+
+    def __init__(self) -> None:
+        self.parts: list[str] = []
+
+    def write(self, text: str) -> int:
+        self.parts.append(text)
+        return len(text)
+
+    def flush(self) -> None:
+        pass
+
+    def getvalue(self) -> str:
+        return "".join(self.parts)
+
+
+if __name__ == "__main__":
+    unittest.main()

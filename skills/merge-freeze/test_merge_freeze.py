@@ -3,6 +3,8 @@
 
 import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -1850,6 +1852,67 @@ class CrashDenialTest(unittest.TestCase):
 
         # Assert
         self.assertIn("guard failed", reason)
+
+
+class SharedRecordTest(unittest.TestCase):
+    """A freeze carried between machines by a shared-state backend (a bare repo here)."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.remote = root / "remote.git"
+        subprocess.run(["git", "init", "--quiet", "--bare", str(self.remote)], check=True)
+        self.real_file = freeze.FREEZE_FILE
+        self.machines = {name: root / name / "local" for name in ("a", "b")}
+
+    def tearDown(self) -> None:
+        freeze.FREEZE_FILE = self.real_file
+        self.tmp.cleanup()
+
+    def on(self, name: str, *argv: str, spec: Union[str, None] = None) -> tuple[int, str]:
+        """Run freeze.py as machine `name`, returning its exit code and what it printed."""
+        local = self.machines[name]
+        env = {"AGENTS_LOCAL": str(local), "AGENTS_STATE": spec or f"git:{self.remote}#agents-state"}
+        freeze.FREEZE_FILE = local / "state" / "merge-freeze.json"
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, env), redirect_stdout(out):
+            code = freeze.main(list(argv))
+        return code, out.getvalue()
+
+    def test_a_freeze_set_on_one_machine_holds_a_merge_on_the_other(self) -> None:
+        # Arrange
+        self.on("a", "set", "--repos", "github/acme-org/*", "--branches", "main", "--reason", "x")
+
+        # Act
+        held, _ = self.on("b", "check", PR, "main")
+        self.on("a", "lift")
+        cleared, _ = self.on("b", "check", PR, "main")
+
+        # Assert
+        self.assertEqual((held, cleared), (1, 0))
+
+    def test_an_unreachable_backend_holds_the_merge(self) -> None:
+        # Arrange
+        missing = f"git:{Path(self.tmp.name) / 'missing.git'}#agents-state"
+
+        # Act
+        code, out = self.on("a", "check", PR, "main", spec=missing)
+
+        # Assert
+        self.assertEqual(code, 2)
+        self.assertTrue(out.startswith("held: couldn't read the shared freeze record"))
+
+    def test_a_freeze_the_backend_refuses_still_holds_here_and_says_so(self) -> None:
+        # Arrange
+        missing = f"git:{Path(self.tmp.name) / 'missing.git'}#agents-state"
+
+        # Act
+        code, out = self.on("a", "set", "--repos", "github/acme-org/*", "--reason", "x", spec=missing)
+
+        # Assert
+        self.assertEqual(code, 0)
+        self.assertIn("NOT SHARED", out)
+        self.assertTrue((self.machines["a"] / "state" / "merge-freeze.json").exists())
 
 
 if __name__ == "__main__":
