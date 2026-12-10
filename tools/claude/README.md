@@ -22,7 +22,7 @@ committed:
 | `~/.agents/local/placeholder-roster.txt` | Your own name, the one real person the leak guard lets appear in your voice corpus |
 
 The skills work unconfigured, so filling these in can wait until you know the new setup: SonarQube
-is skipped, no extra branches are protected, and `pr-review` derives the repo from `git remote`.
+is skipped, no extra branches are protected, and `fd-pr-review` derives the repo from `git remote`.
 The denylist is the exception worth doing on day one — until it names the new employer, the leak
 guard is only catching the generic patterns, and the whole point of it is the employer-specific
 words. Confirm it works with a throwaway staged line:
@@ -54,7 +54,7 @@ Claude Code after any of these to pick up the change.
 ### The private overlay
 
 A companion repo mirroring this one's layout supplies content that can't be published — today, the
-`my-voice` example corpus. It's found as a sibling of this checkout, or at `DOTFILES_PRIVATE`.
+`fd-my-voice` example corpus. It's found as a sibling of this checkout, or at `DOTFILES_PRIVATE`.
 
 A skill present in **both** trees is assembled in `~/.claude/skills/<name>/` as a real directory of
 symlinks, one per file, drawn from each. A skill in this repo alone stays a single directory
@@ -129,44 +129,44 @@ every other agent for the second, and there is one file behind both.
 
 | Skill | What it does |
 |---|---|
-| `deliver` | Conductor for a whole task: understand → plan → execute → verify → open → merge → clean up |
-| `understand-task` | Builds a grounded brief from a ticket or ask, before any code is written |
-| `write-code` | Writes code to your principles and conventions, and to the review passes that will check it |
-| `self-review` | Runs the repo's gates over your own diff, then composes the review passes |
-| `pr-open` | Opens one MR/PR following your conventions (title, template, ready unless it isn't) |
-| `pr-babysit` | Polls an open MR/PR toward merge-ready: sync, CI, comments, SonarQube |
-| `pr-merge` | Re-verifies every merge condition, verifies locally against the merged state, merges |
-| `post-merge-cleanup` | Advances stacked dependents, deletes branch/worktree, closes the ticket |
-| `pr-review` | Reviews someone else's PR, inline, in your voice, never posting without approval |
-| `my-voice` | Drafts outward-facing writing (Slack, PR comments, descriptions) in your voice |
-| `maintain-dotfiles` | Lands changes to this repo pair — judges public vs private, groups by concern, commits, pushes, resyncs |
-| `own` | Runs a standing role: a project area's owner, a project's lead, or the flight deck's Air Boss, from notes that outlive the session |
-| `usage-insights` | Reads the skills' run log, the review pass log and the transcripts for what's worth improving |
-| `merge-freeze` | Holds merges into a branch until it's lifted, and pushes, CI reruns and rollouts when asked, across every session, a hook included |
-| `shared-state` | Carries config, the freeze record, roles' notes and project skills to other machines and cloud sessions, through a backend the user picks |
+| `fd-deliver` | Conductor for a whole task: understand → plan → execute → verify → open → merge → clean up |
+| `fd-understand-task` | Builds a grounded brief from a ticket or ask, before any code is written |
+| `fd-write-code` | Writes code to your principles and conventions, and to the review passes that will check it |
+| `fd-self-review` | Runs the repo's gates over your own diff, then composes the review passes |
+| `fd-pr-open` | Opens one MR/PR following your conventions (title, template, ready unless it isn't) |
+| `fd-pr-babysit` | Polls an open MR/PR toward merge-ready: sync, CI, comments, SonarQube |
+| `fd-pr-merge` | Re-verifies every merge condition, verifies locally against the merged state, merges |
+| `fd-post-merge-cleanup` | Advances stacked dependents, deletes branch/worktree, closes the ticket |
+| `fd-pr-review` | Reviews someone else's PR, inline, in your voice, never posting without approval |
+| `fd-my-voice` | Drafts outward-facing writing (Slack, PR comments, descriptions) in your voice |
+| `fd-maintain-dotfiles` | Lands changes to this repo pair — judges public vs private, groups by concern, commits, pushes, resyncs |
+| `fd-own` | Runs a standing role: a project area's owner, a project's lead, or the flight deck's Air Boss, from notes that outlive the session |
+| `fd-usage-insights` | Reads the skills' run log, the review pass log and the transcripts for what's worth improving |
+| `fd-merge-freeze` | Holds merges into a branch until it's lifted, and pushes, CI reruns and rollouts when asked, across every session, a hook included |
+| `fd-shared-state` | Carries config, the freeze record, roles' notes and project skills to other machines and cloud sessions, through a backend the user picks |
 
 **Every one of them self-educates.** Each ends by asking whether the run warranted a durable edit,
 and routes what it finds by portability — repo- or employer-specific facts to `~/.agents/local/`, a
 procedure that recurs on one project into a [project skill](#project-skills), a lesson that holds
 anywhere into the skill, a one-off into a memory. Edits apply without asking and are reported for
 review after the fact, unless they change how a skill behaves (the self-educate rule in
-`AGENTS.md`). Run under `deliver`, a skill hands its lesson up rather than editing,
-so `deliver`'s end-of-run reflection routes it once instead of two skills recording it twice.
+`AGENTS.md`). Run under `fd-deliver`, a skill hands its lesson up rather than editing,
+so `fd-deliver`'s end-of-run reflection routes it once instead of two skills recording it twice.
 
 ## Skills in claude.ai chats
 
 A claude.ai chat, on the web, desktop or mobile, can't read `~/.claude/skills`. It sees only the
-skills uploaded to your account, and only claude.ai's own UI can upload one. `claude-ai-upload`
+skills uploaded to your account, and only claude.ai's own UI can upload one. `fd-claude-ai-upload`
 packages an installed skill, private overlay included, and drives that upload through Claude in
 Chrome once you approve it. Three things follow:
 
-- **The copy goes by another name** (`my-voice-chat` for `my-voice`). claude.ai skills sync down
+- **The copy goes by another name** (`my-voice-chat` for `fd-my-voice`). claude.ai skills sync down
   into Claude Code as `anthropic-skills:<name>`, and a stale copy under the same name could be
   picked in place of the live skill.
-- **It stays as it was until the next upload.** `maintain-dotfiles` flags a copy whose skill has
+- **It stays as it was until the next upload.** `fd-maintain-dotfiles` flags a copy whose skill has
   changed once it's older than its `refresh_after_days`.
 - **It can't write back.** A correction made in a chat goes to the configured `voice_inbox`, and
-  `maintain-dotfiles` folds it into the corpus; with no inbox, the chat hands it back to paste.
+  `fd-maintain-dotfiles` folds it into the corpus; with no inbox, the chat hands it back to paste.
 
 The copy holds the private examples, so it stays in your account, shared with no one.
 
@@ -189,10 +189,10 @@ A Claude Code cloud session (claude.ai/code) starts from the repos it's given: n
   catches. A cloud session loads `~/.claude/skills` at start the way a local one does: confirm with
   `/skills` in the first session after adding the script. The desktop preferences it merges
   (fullscreen, the notification channel) do nothing there.
-- **Account skills**: `claude-ai-upload` puts a skill in your claude.ai account, and cloud
+- **Account skills**: `fd-claude-ai-upload` puts a skill in your claude.ai account, and cloud
   sessions get those. A snapshot, as for chats.
 
-The flight deck's state reaches a cloud session only through a `shared-state` backend: set
+The flight deck's state reaches a cloud session only through a `fd-shared-state` backend: set
 `AGENTS_STATE` as an environment variable on the environment, and attach the store's repo for a git
 backend. A session here may be allowed to push only its own branch: then it reads shared state but
 can't change it, and `freeze.py` says `NOT SHARED` for a freeze set there. Cloud scheduled tasks
@@ -217,13 +217,13 @@ from it on first run only — an existing one is never overwritten.
 | Key | Effect when set |
 |---|---|
 | `protected_branches_extra` | More branches to refuse to work from, on top of `main`/`master`/`stage-*`. Glob patterns — `*` matches any run of characters, so `rc-*` covers a dated release-candidate series |
-| `pr_review_default_repo` | Repo `pr-review` targets when the cwd has no useful origin remote |
+| `pr_review_default_repo` | Repo `fd-pr-review` targets when the cwd has no useful origin remote |
 | `rebase_sync_repos` | Repos that require rebase-before-push, enabling lease-only force-push there |
 | `ai_reviewer_usernames_gitlab` / `_github` | Reviewer bots whose comments get auto-addressed rather than batched |
 | `sonar_host_url` | Turns the SonarQube phase on (unset ⇒ skipped entirely) |
 | `bot_noise_body_markers_extra` | More bot-comment markers to treat as noise |
 | `verification_addenda` | Extra build/test commands for nested apps with their own pipeline |
-| `code_review_effort` | Per repo: the effort level `self-review` and `pr-review` give the built-in `/code-review` (unset ⇒ `high`) |
+| `code_review_effort` | Per repo: the effort level `fd-self-review` and `fd-pr-review` give the built-in `/code-review` (unset ⇒ `high`) |
 
 ### Project skills
 
@@ -270,8 +270,8 @@ drift apart:
 | Internal hostname | `*.internal`/`*.corp`/`*.lan`, and `sonarqube.`/`gitlab.`/`jira.`/`jenkins.`… on a real domain |
 | Real-looking ticket id | any `[A-Z]{2,}-\d+` that isn't the `ABC-1234` placeholder |
 | Denylisted term | anything in `~/.agents/local/commit-denylist.txt` |
-| Unrecognized person | **`pre-commit` only**, in `skills/my-voice/refs/` — any person not on `.githooks/placeholder-roster.txt` or your local `~/.agents/local/placeholder-roster.txt` |
-| Voice example | **`pre-commit` only**, in any repo but the private companion — a `skills/my-voice/refs/examples-*` file, whatever it says |
+| Unrecognized person | **`pre-commit` only**, in `skills/fd-my-voice/refs/` — any person not on `.githooks/placeholder-roster.txt` or your local `~/.agents/local/placeholder-roster.txt` |
+| Voice example | **`pre-commit` only**, in any repo but the private companion — a `skills/fd-my-voice/refs/examples-*` file, whatever it says |
 | Commit identity | the author/committer address, when it names an employer or an internal host |
 
 Every check but the last three runs over both a diff and a message. The person and example checks
@@ -339,8 +339,8 @@ than a bare path — a path prefix would exempt that location permanently and sw
 landing there later. It suppresses history findings only; the hooks ignore it. The run prints how
 many exceptions were applied, so nothing is dropped invisibly.
 
-False positive? `git commit --no-verify`. Two self-amending skills — `my-voice` (Step 4) and
-`pr-review` (Step 8) — are also instructed to anonymize before writing anything to disk, so the hook
+False positive? `git commit --no-verify`. Two self-amending skills — `fd-my-voice` (Step 4) and
+`fd-pr-review` (Step 8) — are also instructed to anonymize before writing anything to disk, so the hook
 is the backstop rather than the only defence.
 
 ## Not in this repo

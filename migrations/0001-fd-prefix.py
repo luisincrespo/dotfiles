@@ -1,0 +1,169 @@
+"""The shipped skills are now named fd-<name>.
+
+Names like `own`, `deliver` and `eod` clashed with other people's skills and plugins, so every skill
+the flight deck ships (both skill roots) now starts with `fd-`: `/deliver` is `/fd-deliver`, `/own
+flight-deck` is `/fd-own flight-deck`. Project skills in ~/.agents/local/skills keep their names.
+
+On this machine it:
+- renames your private companion's folders for those skills (`skills/my-voice/` becomes
+  `skills/fd-my-voice/`) and the names in its files, then commits that there, without pushing;
+- renames them in ~/.agents/local/config.json and your project skills, after a backup;
+- points the merge-freeze hook in ~/.codex/hooks.json and ~/.cursor/hooks.json, and the aliases in
+  your shell's rc files, at the new folders, after a backup.
+
+The installer then removes the links under the old names. What it can't do: sessions already running
+still know the old names, so restart them; and a copy you uploaded to a chat app, or a Devin plugin
+bundle, keeps the old name until you upload it again.
+"""
+
+import re
+from pathlib import Path
+
+RENAMED = ("claude-ai-upload", "deliver", "eod", "maintain-dotfiles", "merge-freeze", "my-voice",
+           "own", "post-merge-cleanup", "pr-babysit", "pr-merge", "pr-open", "pr-review", "respawn",
+           "self-review", "session-name", "shared-state", "understand-task", "usage-insights",
+           "write-code")
+"""Every skill the platform shipped before the prefix, in both skill roots."""
+
+SKILL_ROOTS = ("skills", "tools/claude/skills")
+
+# A hyphenated name is never an English word, so it is renamed wherever it stands alone: not inside
+# a longer name (`fd-pr-review`, `--session-name`) and not as a file's stem (`merge-freeze.json`,
+# the freeze record, keeps its name).
+_HYPHENATED = "|".join(re.escape(n) for n in RENAMED if "-" in n)
+_ALONE = r"(?![\w-])(?!\.[A-Za-z])"
+# A one-word name (`own`, `deliver`, `eod`, `respawn`) is also English, so it is renamed only where
+# it can only be the skill: as a slash command, a whole code span, a skill folder in a path, a
+# quoted string, `Skill(...)`, a frontmatter name, or right before the word "skill".
+_WORD = "|".join(re.escape(n) for n in RENAMED if "-" not in n)
+_PATTERNS = [
+    re.compile(rf"(?<![\w-])(?P<n>{_HYPHENATED}){_ALONE}"),
+    re.compile(rf"(?<![\w.~/-])(?P<pre>/)(?P<n>{_WORD}){_ALONE}"),
+    re.compile(rf"(?<=`)(?P<n>{_WORD})(?=`)"),
+    re.compile(rf"(?<=skills/)(?P<n>{_WORD})(?=[/`'\")\s]|$)", re.M),
+    re.compile(rf"(?<=\.\./)(?P<n>{_WORD})(?=/)"),
+    re.compile(rf"(?<!\"claude\", \")(?<=\")(?P<n>{_WORD})(?=\")"),
+    re.compile(rf"(?<=')(?P<n>{_WORD})(?=')"),
+    re.compile(rf"(?<=Skill\()(?P<n>{_WORD})(?=[\s)])"),
+    re.compile(rf"^(?P<pre>name:[ \t]*)(?P<n>{_WORD})(?=[ \t]*$)", re.M),
+    re.compile(rf"(?<![\w-])(?P<n>{_WORD})(?=\s+skill)"),
+]
+
+
+def rename_text(text: str) -> str:
+    """@returns the text with every reference to a renamed skill under its new name."""
+    for pattern in _PATTERNS:
+        text = pattern.sub(lambda m: (m.groupdict().get("pre") or "") + "fd-" + m["n"], text)
+    return text
+
+
+def rename_paths(text: str) -> str:
+    """@returns the text with skill folders in `.claude/skills/` and `.agents/skills/` paths renamed.
+
+    The narrow form, for files that aren't the flight deck's own (hook configs, shell rc files):
+    only a path to an installed skill changes there.
+    """
+    names = "|".join(re.escape(n) for n in RENAMED)
+    return re.sub(rf"(?<=/\.(?:claude|agents)/skills/)({names})(?=/)", r"fd-\1", text)
+
+
+def text_files(folder: Path) -> list[Path]:
+    """@returns the UTF-8 text files under the folder, skipping git's own."""
+    found = []
+    for path in sorted(folder.rglob("*")):
+        if ".git" in path.relative_to(folder).parts or not path.is_file() or path.is_symlink():
+            continue
+        try:
+            path.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        found.append(path)
+    return found
+
+
+def plan(ctx) -> list:
+    """@returns the steps that bring this machine's layer up to the fd- names."""
+    steps = companion(ctx)
+    config = ctx.local / "config.json"
+    if config.is_file():
+        steps += ctx.rewrite(config, rename_text, "your machine config")
+    project_skills = ctx.local / "skills"
+    if project_skills.is_dir():
+        for path in text_files(project_skills):
+            steps += ctx.rewrite(path, rename_text, "a project skill")
+    for name in (".codex/hooks.json", ".cursor/hooks.json", ".zshrc", ".bashrc", ".bash_profile",
+                 ".zprofile", ".config/fish/config.fish"):
+        path = ctx.home / name
+        if path.is_file():
+            steps += ctx.rewrite(path, rename_paths, "the paths to the skills")
+    if steps:
+        steps += sessions(ctx) + uploads(ctx)
+    return steps
+
+
+def companion(ctx) -> list:
+    """Rename the companion's skill folders and the names in its files, and commit that there."""
+    private = ctx.private
+    if private is None:
+        return []
+    moves = []
+    for root in SKILL_ROOTS:
+        for name in RENAMED:
+            old, new = private / root / name, private / root / f"fd-{name}"
+            if old.is_dir() and new.exists():
+                return [ctx.ask(f"your companion has both {root}/{name}/ and {root}/fd-{name}/: "
+                                f"fold the first into the second, then run `flight-deck migrate`")]
+            if old.is_dir():
+                moves.append((old.relative_to(private).as_posix(), new.relative_to(private).as_posix()))
+    rewrites = []
+    for path in text_files(private):
+        rel = path.relative_to(private).as_posix()
+        if rel.startswith(".githooks/"):
+            continue  # the installer copies the platform's hooks over these
+        text = path.read_text(encoding="utf-8")
+        if rename_text(text) != text:
+            rewrites.append(rel)
+    if not moves and not rewrites:
+        return []
+    touched = [old for old, _ in moves] + rewrites
+    dirty = [p for p in ctx.local_edits(private)
+             if any(p == t or p.startswith(t + "/") for t in touched)]
+    if dirty:
+        return [ctx.ask(f"your companion has uncommitted edits in {', '.join(sorted(dirty))}, which "
+                        "this renames: commit or stash them, then run `flight-deck migrate`")]
+    steps = [ctx.auto(f"companion: renamed {old}/ to {new}/", lambda o=old, n=new: ctx.git_mv(private, o, n))
+             for old, new in moves]
+    for rel in rewrites:
+        # Steps run in order, so the file is found where the folder moves above put it.
+        moved = next((new + rel[len(old):] for old, new in moves if rel.startswith(old + "/")), rel)
+        steps.append(ctx.auto(
+            f"companion: {rel}: renamed the skills it names",
+            lambda m=moved: ctx.write(private, m, rename_text((private / m).read_text(encoding="utf-8")))))
+    steps.append(ctx.auto("companion: committed the renames (not pushed)",
+                          lambda: ctx.commit(private, "Rename skills to their fd- names (flight-deck "
+                                                      "migration 0001)")))
+    return steps
+
+
+def sessions(ctx) -> list:
+    """Tell the user which running sessions still know the old names."""
+    live = ctx.running_sessions()
+    if not live:
+        return []
+    return [ctx.tell(f"these sessions started before the rename and still call the old names: "
+                     f"{', '.join(sorted(live))}. Stop each (`claude stop <name>`) and run "
+                     "`flight-deck start`, which resumes the standing roles under the new names")]
+
+
+def uploads(ctx) -> list:
+    """Tell the user which copies outside this machine keep the old names."""
+    told = []
+    config = ctx.config()
+    surfaces = [s for s in (config.get("chat_skill_uploads") or {}) if not s.startswith("<")]
+    if surfaces:
+        told.append(ctx.tell(f"upload the skills to {', '.join(surfaces)} again with "
+                             "`/fd-claude-ai-upload`; the copies there keep the old names until then"))
+    if (ctx.public / "dist" / "dotfiles-plugin.zip").exists():
+        told.append(ctx.tell("package and upload the Devin plugin again "
+                             "(`tools/devin/package-plugin.sh`); the uploaded one keeps the old names"))
+    return told

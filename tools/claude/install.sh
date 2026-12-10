@@ -141,6 +141,21 @@ fi
 (( DRY_RUN )) && echo "DRY RUN — nothing will be changed"
 echo "Linking Claude config from ${REPO_ROOT}"
 
+# A breaking change upstream (a skill renamed, say) comes with a migration that brings this machine's
+# own files along: the companion's folders, the config, the paths outside the repos. Installing
+# before it runs would link the new names and leave the companion's files under the old ones out.
+if [[ -x "${REPO_ROOT}/bin/flight-deck" ]] && command -v python3 >/dev/null 2>&1; then
+  if ! pending="$("${REPO_ROOT}/bin/flight-deck" migrate --check 2>&1)"; then
+    printf '\n%s\n' "$pending" >&2
+    if (( DRY_RUN )); then
+      log "(a dry run carries on; a real one stops here)"
+    else
+      echo "Nothing installed: catch up first." >&2
+      exit 1
+    fi
+  fi
+fi
+
 echo
 echo "Skills:"
 # A skill the private repo also carries is assembled file-by-file, so the private
@@ -211,6 +226,32 @@ for skill in "${LOCAL_DIR}"/skills/*/*/; do
   esac
   seen+="$name "
   link "${skill%/}" "${CLAUDE_DIR}/skills/${name}"
+done
+
+# What an earlier install linked under a name no root has now: a skill renamed or removed upstream.
+# Only what points into the two repos or the project skills goes, so another tool's skills stay.
+for target in "${CLAUDE_DIR}/skills/"*; do
+  name="$(basename "$target")"
+  case "$seen" in *" $name "*) continue ;; esac
+  if [[ -L "$target" ]]; then
+    owned "$(readlink "$target")" && [[ ! -e "$target" ]] || continue
+    run rm "$target"
+    log "pruned    ${target/#$HOME/$TILDE} (no longer shipped)"
+  elif [[ -d "$target" ]] && owned_overlay "$target"; then
+    run rm -rf "$target"
+    log "pruned    ${target/#$HOME/$TILDE} (no longer shipped)"
+  fi
+done
+
+# A companion folder for a skill no root ships is never installed: an override of a skill since
+# renamed or removed, most likely, which would otherwise go quietly unread.
+for root in skills tools/claude/skills; do
+  for skill in "${PRIVATE_ROOT}/${root}"/*/; do
+    [[ -d "$skill" ]] || continue
+    name="$(basename "$skill")"
+    [[ -d "${REPO_ROOT}/${root}/${name}" ]] && continue
+    log "SKIPPED   ${PRIVATE_ROOT/#$HOME/$TILDE}/${root}/${name}: no such skill here (renamed? \`flight-deck changes\`)"
+  done
 done
 
 echo

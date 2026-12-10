@@ -55,7 +55,7 @@ sees none of them — `devin mcp list` starts empty even with the flag on.
 
 Skills that name an `mcp__claude_ai_*` tool degrade rather than break: `ticket-status.md`
 treats a missing connector as "skip silently", by design for exactly this case. But under
-Devin, ticket sync doesn't happen and `my-voice` can't reach Slack. Add what you need with
+Devin, ticket sync doesn't happen and `fd-my-voice` can't reach Slack. Add what you need with
 `devin mcp add`.
 
 ## Cloud sessions do NOT get these skills
@@ -127,7 +127,7 @@ themselves:
 | Devin, cloud | fetched per session from the git source | **next session** — nothing to do |
 | Devin, local | a cached **copy** under `~/.local/share/devin/cli/plugins/cache/` | **only after `devin plugins update`** |
 
-So on this machine `/deliver` (the Claude import, live) and `/dotfiles:deliver` (the plugin,
+So on this machine `/fd-deliver` (the Claude import, live) and `/dotfiles:fd-deliver` (the plugin,
 a snapshot) can be different versions of the same skill, and nothing warns you. Whichever
 the model reaches for is what runs.
 
@@ -182,7 +182,7 @@ the web UI.
 ```
 
 The upload is personal-scope and visible only to you, so the private overlay can ride along —
-and `my-voice` is much better with its corpus than without. Opt-in rather than default because an
+and `fd-my-voice` is much better with its corpus than without. Opt-in rather than default because an
 **org-scoped** upload would hand that corpus to everyone in the org; a flag you have to type is
 a decision, a default is an accident waiting to happen.
 

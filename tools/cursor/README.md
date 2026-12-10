@@ -23,7 +23,7 @@ check the paths below still hold.
   "version": 1,
   "hooks": {
     "beforeShellExecution": [
-      { "command": "[ ! -e \"$HOME/.agents/local/state/merge-freeze.json\" ] || \"$HOME/.agents/skills/merge-freeze/guard.py\" --dialect cursor" }
+      { "command": "[ ! -e \"$HOME/.agents/local/state/merge-freeze.json\" ] || \"$HOME/.agents/skills/fd-merge-freeze/guard.py\" --dialect cursor" }
     ]
   }
 }
@@ -31,9 +31,9 @@ check the paths below still hold.
 
 The guard answers `{"permission": "deny"}` and exits 2, which Cursor reads as a denial on its own:
 the message fields' names are *unconfirmed*, the exit code isn't. Any other failure lets the command
-run, so `pr-merge` and `pr-babysit`'s own checks stay the freeze's main line.
+run, so `fd-pr-merge` and `fd-pr-babysit`'s own checks stay the freeze's main line.
 
-## What it lacks (`skills/deliver/refs/harness.md` has each fallback)
+## What it lacks (`skills/fd-deliver/refs/harness.md` has each fallback)
 
 - **Starting a session**: `agent -p "<prompt>" --force` runs one headless (`--force` lets it write).
 - **Wakeups and monitors**: none locally. Automations run cloud agents on a schedule or an event.
@@ -48,4 +48,4 @@ run, so `pr-merge` and `pr-babysit`'s own checks stay the freeze's main line.
 the sync follows links is *unconfirmed*. Automations read only the repo's `.cursor/skills`.
 
 Secrets come from the Secrets tab as environment variables. Set `AGENTS_STATE` there for
-`skills/shared-state`, with a credential scoped to the store alone.
+`skills/fd-shared-state`, with a credential scoped to the store alone.

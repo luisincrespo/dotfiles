@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Tests for flight-deck's pull, drift and resume logic. Run: `python3 <this file>`."""
+"""Tests for flight-deck's pull, migrate, drift and resume logic. Run: `python3 <this file>`."""
 
+import contextlib
 import json
 import os
 import subprocess
@@ -120,19 +121,19 @@ class DriftTest(unittest.TestCase):
 
     def test_an_override_older_than_upstreams_change_is_reported_with_the_count(self) -> None:
         # Arrange
-        write(self.public, "skills/pr-review/refs/style.md", "v1")
+        write(self.public, "skills/fd-pr-review/refs/style.md", "v1")
         commit(self.public, "v1", when=-300)
-        write(self.private, "skills/pr-review/refs/style.md", "mine")
+        write(self.private, "skills/fd-pr-review/refs/style.md", "mine")
         commit(self.private, "override", when=-200)
         for n in (2, 3):
-            write(self.public, "skills/pr-review/refs/style.md", f"v{n}")
+            write(self.public, "skills/fd-pr-review/refs/style.md", f"v{n}")
             commit(self.public, f"v{n}", when=-200 + n * 10)
 
         # Act
         found = fd.shadowed(self.public, self.private)
 
         # Assert
-        self.assertEqual(found, [("skills/pr-review/refs/style.md", 2)])
+        self.assertEqual(found, [("skills/fd-pr-review/refs/style.md", 2)])
 
     def test_an_override_newer_than_upstream_is_quiet(self) -> None:
         # Arrange
@@ -199,7 +200,7 @@ class ResumeTest(unittest.TestCase):
 
         # Assert
         self.assertEqual([(r.name, r.command) for r in found],
-                         [("air-boss", "/own flight-deck"), ("billing-lead", "/own billing")])
+                         [("air-boss", "/fd-own flight-deck"), ("billing-lead", "/fd-own billing")])
 
     def test_a_role_already_running_isnt_started_again(self) -> None:
         # Arrange
@@ -227,35 +228,157 @@ class AdoptTest(unittest.TestCase):
         self.public, self.private = root / "public", root / "private"
         for repo in (self.public, self.private):
             subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
-        write(self.public, "skills/pr-review/refs/style.md", "upstream's")
+        write(self.public, "skills/fd-pr-review/refs/style.md", "upstream's")
         commit(self.public, "first")
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def test_an_edited_taste_file_moves_to_the_companion_and_the_public_one_is_restored(self) -> None:
-        # Arrange
-        write(self.public, "skills/pr-review/refs/style.md", "mine")
-
+    @contextlib.contextmanager
+    def adopting(self):
+        """Point flight-deck at these repos, running git for real and standing in for the installer."""
         real_run = subprocess.run
 
         def run(cmd, **kw):
-            """Run git for real, and stand in for the installer."""
             if str(cmd[0]).endswith("install.sh"):
                 return subprocess.CompletedProcess(cmd, 0, "", "")
             return real_run(cmd, **kw)
 
-        # Act
         with mock.patch.object(fd, "PUBLIC", self.public), \
                 mock.patch.dict(os.environ, {"DOTFILES_PRIVATE": str(self.private)}), \
                 mock.patch.object(fd.subprocess, "run", side_effect=run), \
-                mock.patch("builtins.print"):
-            code = fd.adopt(["skills/pr-review/refs/style.md"])
+                mock.patch("builtins.print"), mock.patch("sys.stderr"):
+            yield
+
+    def test_an_edited_taste_file_moves_to_the_companion_and_the_public_one_is_restored(self) -> None:
+        # Arrange
+        write(self.public, "skills/fd-pr-review/refs/style.md", "mine")
+
+        # Act
+        with self.adopting():
+            code = fd.adopt(["skills/fd-pr-review/refs/style.md"])
 
         # Assert
         self.assertEqual(code, 0)
-        self.assertEqual((self.private / "skills/pr-review/refs/style.md").read_text(), "mine")
-        self.assertEqual((self.public / "skills/pr-review/refs/style.md").read_text(), "upstream's")
+        self.assertEqual((self.private / "skills/fd-pr-review/refs/style.md").read_text(), "mine")
+        self.assertEqual((self.public / "skills/fd-pr-review/refs/style.md").read_text(), "upstream's")
+
+
+class MigrateTest(unittest.TestCase):
+    """A machine on the old skill names, caught up by the real migrations."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.home, self.private = root / "home", root / "private"
+        self.local = self.home / ".agents" / "local"
+        subprocess.run(["git", "init", "--quiet", str(self.private)], check=True)
+        write(self.private, "skills/my-voice/refs/examples-slack.md", "examples")
+        write(self.private, "README.md", "the `my-voice` examples\n")
+        commit(self.private, "first")
+        write(self.local, "config.json", json.dumps({"flight_deck": {"air_boss": {
+            "skills": ["maintain-dotfiles", "merge-freeze"]}}}, indent=2))
+        self.patches = [mock.patch.object(fd, "HOME", self.home),
+                        mock.patch.dict(os.environ, {"DOTFILES_PRIVATE": str(self.private),
+                                                     "AGENTS_LOCAL": str(self.local), **IDENTITY}),
+                        mock.patch.object(fd, "running_names", return_value=set()),
+                        mock.patch("builtins.print")]
+        for patch in self.patches:
+            patch.start()
+
+    def tearDown(self) -> None:
+        for patch in reversed(self.patches):
+            patch.stop()
+        self.tmp.cleanup()
+
+    def ran(self) -> dict:
+        return fd.machine_state(self.local).get("migrations", {})
+
+    def test_the_companion_folder_moves_and_only_that_is_committed(self) -> None:
+        # Arrange
+        write(self.private, "notes.md", "staged by the user, not ready")
+        sh(self.private, "add", "notes.md")
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(stuck, [])
+        self.assertTrue((self.private / "skills/fd-my-voice/refs/examples-slack.md").exists())
+        self.assertEqual((self.private / "README.md").read_text(), "the `fd-my-voice` examples\n")
+        committed = sh(self.private, "ls-tree", "-r", "--name-only", "HEAD").split()
+        self.assertEqual(sorted(committed), ["README.md", "skills/fd-my-voice/refs/examples-slack.md"])
+        self.assertIn("A  notes.md", sh(self.private, "status", "--short"))
+        self.assertIn("0001-fd-prefix", self.ran())
+
+    def test_the_config_is_renamed_after_a_backup(self) -> None:
+        # Arrange
+        before = (self.local / "config.json").read_text()
+
+        # Act
+        fd.migrate(False, fd.Report())
+
+        # Assert
+        config = json.loads((self.local / "config.json").read_text())
+        self.assertEqual(config["flight_deck"]["air_boss"]["skills"],
+                         ["fd-maintain-dotfiles", "fd-merge-freeze"])
+        backups = list((self.home / ".agents" / ".flight-deck-backup").rglob("config.json"))
+        self.assertEqual([b.read_text() for b in backups], [before])
+
+    def test_an_uncommitted_edit_in_the_way_stops_it_before_it_changes_anything(self) -> None:
+        # Arrange
+        write(self.private, "skills/my-voice/refs/examples-slack.md", "examples, edited")
+        config = (self.local / "config.json").read_text()
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(stuck, ["0001-fd-prefix"])
+        self.assertIn("skills/my-voice/refs/examples-slack.md", report.needs_you[0])
+        self.assertTrue((self.private / "skills/my-voice").is_dir())
+        self.assertEqual((self.local / "config.json").read_text(), config)
+        self.assertEqual(self.ran(), {})
+
+    def test_a_check_names_whats_pending_and_changes_nothing(self) -> None:
+        # Arrange
+        config = (self.local / "config.json").read_text()
+
+        # Act
+        pending = fd.migrate(False, fd.Report(), check=True)
+
+        # Assert
+        self.assertEqual(pending, ["0001-fd-prefix"])
+        self.assertEqual((self.local / "config.json").read_text(), config)
+        self.assertEqual(self.ran(), {})
+
+    def test_a_machine_with_nothing_to_change_records_it_quietly(self) -> None:
+        # Arrange
+        sh(self.private, "mv", "skills/my-voice", "skills/fd-my-voice")
+        write(self.private, "README.md", "the `fd-my-voice` examples\n")
+        commit(self.private, "renamed by hand")
+        (self.local / "config.json").write_text("{}")
+        report = fd.Report()
+
+        # Act
+        fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual((report.done, report.needs_you, report.next_steps), ([], [], []))
+        self.assertIn("0001-fd-prefix", self.ran())
+
+    def test_a_migration_run_here_isnt_run_again(self) -> None:
+        # Arrange
+        fd.migrate(False, fd.Report())
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual((stuck, report.done), ([], []))
 
 
 if __name__ == "__main__":

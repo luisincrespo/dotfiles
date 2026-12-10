@@ -5,7 +5,7 @@
     "",
     "  context.fileName   Read AGENTS.md as well as GEMINI.md, so ~/.gemini/AGENTS.md (a link to",
     "                     the rules) loads in every session, and a repo's AGENTS.md does too.",
-    "  hooks.BeforeTool   The merge-freeze guard on the shell tool, in Gemini's dialect. It runs",
+    "  hooks.BeforeTool   The fd-merge-freeze guard on the shell tool, in Gemini's dialect. It runs",
     "                     only while a freeze record exists."
   ],
   "context": {
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ ! -e \"$HOME/.agents/local/state/merge-freeze.json\" ] || \"$HOME/.agents/skills/merge-freeze/guard.py\" --dialect gemini"
+            "command": "[ ! -e \"$HOME/.agents/local/state/merge-freeze.json\" ] || \"$HOME/.agents/skills/fd-merge-freeze/guard.py\" --dialect gemini"
           }
         ]
       }

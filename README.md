@@ -47,9 +47,19 @@ window rather than through a pipe or an agent's shell.
 ## Coming back
 
 `flight-deck start` is also the command for every time after: a pull, a reboot, a week away. It
-pulls this repo and the private companion, pulls the shared state, re-runs the installers (a skill
-added or renamed upstream needs the links redone), resumes the standing roles that ran here
-before, and lists what drifted. `flight-deck status` shows the same without changing anything.
+pulls this repo and the private companion, pulls the shared state, catches this machine up with any
+breaking change it pulled, re-runs the installers, resumes the standing roles that ran here before,
+and lists what drifted. `flight-deck status` shows the same without changing anything.
+
+**Breaking changes catch themselves up.** When a change upstream would break what lives outside
+this repo (a skill renamed, a file the personal layer overrides moved, a config key renamed), it
+comes with a migration in [`migrations/`](./migrations/README.md). `start` runs each one this
+machine hasn't, once: it renames and moves what's yours to match (your companion's files, your
+config and project skills, hook configs and shell aliases that name the skills), backs up what isn't
+in git and commits what is, then says what's left that it can't do, such as restarting sessions
+that still know the old names. `flight-deck changes` lists them all and which have run here;
+`flight-deck migrate --dry-run` shows what one would change. The installer won't run while one is
+pending.
 
 Drift is what the split can't prevent on its own. The split keeps your taste out of the way of
 upstream: in the private companion, your files replace these at the same paths, so a `git pull`
@@ -74,7 +84,7 @@ adapters under `tools/` are the only vendor-specific parts.
 That holds for skills too. A skill belongs in `skills/` when what it does makes sense in any
 harness, even if it uses a Claude Code tool where one exists; most fall back gracefully elsewhere.
 It belongs in `tools/claude/skills/` when its whole purpose is a Claude Code mechanism, so another
-harness has nothing to fall back to: `respawn`, which restarts a Claude Code background session,
+harness has nothing to fall back to: `fd-respawn`, which restarts a Claude Code background session,
 is the first.
 
 A skill that only makes sense on one project, because it names that employer's buckets, paths or
@@ -85,8 +95,8 @@ these up front. One appears when a procedure on a project recurs and a session t
 skill rather than walking through it again (the self-educate rule in `AGENTS.md`).
 
 Skills share text the way code shares a module. A checklist two skills apply lives once, in the
-folder of the skill that owns it, and the other reads it from there. `skills/self-review/passes/`
-holds every check `self-review` and `pr-review` both run, from cost to the second-model
+folder of the skill that owns it, and the other reads it from there. `skills/fd-self-review/passes/`
+holds every check `fd-self-review` and `fd-pr-review` both run, from cost to the second-model
 review: each file says what the check looks for and when it applies, and each skill decides what a
 finding becomes, a fix in one and a drafted comment in the other. A pass loads only when it runs.
 Pointing at a sibling's step also works for a rule, but loads that whole skill to read one
@@ -97,7 +107,8 @@ links every directory there as a skill.
 |---|---|---|
 | `AGENTS.md` | the rules | **portable** — the cross-tool standard for agent instructions |
 | `skills/` | the skills | **portable** — `SKILL.md` is the Agent Skills format, read by Claude Code, Codex, Gemini CLI, Cursor, Devin, Copilot and Windsurf |
-| `bin/flight-deck` | the command | set up, update and resume the deck, on any harness; reports drift |
+| `bin/flight-deck` | the command | set up, update and resume the deck, on any harness; catches up with breaking changes; reports drift |
+| `migrations/` | catch-up | one per breaking change: what it does to each machine's own files, once |
 | `tools/claude/` | adapter | installer, settings, machine-local schemas, and the skills only Claude Code can run |
 | `tools/agents/` | adapter | links the assembled skills into `~/.agents/skills/`, read by Codex, Gemini CLI and Cursor, and the rules where those look |
 | `tools/codex/`, `tools/gemini/`, `tools/cursor/` | adapter | each harness's hook, rules and cloud notes; Gemini's settings |
@@ -111,13 +122,13 @@ Anything that can't be published lives in a private companion repo,
 [`dotfiles-private`](https://github.com/luisincrespo/dotfiles-private), which mirrors this layout.
 `install.sh` overlays the two into `~/.claude` at install time — a skill in both trees is assembled
 file-by-file. Neither checkout ever holds the other's files, so publishing this repo can't leak the
-private half by accident. Without it, everything still installs; only `my-voice` runs thinner.
+private half by accident. Without it, everything still installs; only `fd-my-voice` runs thinner.
 
-Adding a tool means adding one directory under `tools/` that points it at `AGENTS.md` and
-`skills/`. Nothing in either needs to change. The skills name Claude Code's tools, the harness they
-were first written for, but each stands for a capability:
-[`skills/deliver/refs/harness.md`](./skills/deliver/refs/harness.md) says which, and what a skill
-does on a harness without it.
+Adding a tool means adding one directory under `tools/` that points it at `AGENTS.md` and `skills/`.
+Nothing in either needs to change. The skills name Claude Code's tools, the harness they were first
+written for, but each stands for a capability:
+[`skills/fd-deliver/refs/harness.md`](./skills/fd-deliver/refs/harness.md) says which, and what a
+skill does on a harness without it.
 
 Three of those placements aren't preferences. A Devin plugin's always-on rule must be an
 `AGENTS.md` at the plugin root, its manifest must be at `.devin-plugin/plugin.json`, and its skills
@@ -126,19 +137,19 @@ standard anyway.
 
 ## The flight deck
 
-The skills and config here, and the sessions launching from them, make up **the flight deck**.
-Most of those sessions are sorties: a task launches, and lands when its work merges (`deliver`,
-`pr-review`). Some are deck crews, each holding a standing role on a project, such as its rollout
-or its tracking, with a lead for the project as a whole (`own`). One role sits above the projects:
-the **Air Boss**, which keeps the deck itself ready, landing the skill changes sessions make and
-telling running sessions when their copy is stale (`maintain-dotfiles`), and takes what no project
-owns or every session must hear, such as a hold on launches (a merge freeze).
+The skills and config here, and the sessions launching from them, make up **the flight deck**. Most
+of those sessions are sorties: a task launches, and lands when its work merges (`fd-deliver`,
+`fd-pr-review`). Some are deck crews, each holding a standing role on a project, such as its rollout
+or its tracking, with a lead for the project as a whole (`fd-own`). One role sits above the
+projects: the **Air Boss**, which keeps the deck itself ready, landing the skill changes sessions
+make and telling running sessions when their copy is stale (`fd-maintain-dotfiles`), and takes what
+no project owns or every session must hear, such as a hold on launches (a merge freeze).
 
 It runs on any harness that reads `AGENTS.md` and Agent Skills (Claude Code, Codex, Gemini CLI,
 Cursor, Devin), locally or in the cloud. A harness with fewer features flies it by hand in places:
 one cycle per turn where there are no wakeups, a role's inbox where sessions can't message each
 other. Its state is files on one machine, so it reaches another machine or a cloud session only
-through a backend you choose with `shared-state`, weighed for who can read and write it.
+through a backend you choose with `fd-shared-state`, weighed for who can read and write it.
 
 The flight deck isn't a project: no tracker holds its tickets, and nothing that works over projects
 sees the Air Boss. It's optional, too. Every skill runs without an Air Boss, which only does on one
@@ -156,11 +167,11 @@ replacing those files; nothing else needs editing.
 | Personal-layer file | What it holds |
 |---|---|
 | `AGENTS.md` | The rules every session loads: workflow, git and PR conventions, code style, how much the agent does without asking. The skills cite rules 5, 8, 10, 12 and 13 by number, so keep those, reworded as you like |
-| `skills/my-voice/refs/principles.md` | How you write. `my-voice` drafts PR descriptions, review comments and messages in it |
-| `skills/my-voice/refs/examples-*.md` | Real messages of yours, the voice's ground truth. Private by nature, so they only ever live in the private companion |
-| `skills/pr-review/refs/style.md` | How you review: what's worth a comment, where comments go, how they read, how drafts are shown to you |
-| `skills/write-code/refs/principles.md` | How you want code written, a line per principle, each pointing at the review pass that checks it |
-| `skills/self-review/passes/personal-conventions.md` | Your code conventions beyond what the rules and each repo's `CLAUDE.md` say, grouped by stack |
+| `skills/fd-my-voice/refs/principles.md` | How you write. `fd-my-voice` drafts PR descriptions, review comments and messages in it |
+| `skills/fd-my-voice/refs/examples-*.md` | Real messages of yours, the voice's ground truth. Private by nature, so they only ever live in the private companion |
+| `skills/fd-pr-review/refs/style.md` | How you review: what's worth a comment, where comments go, how they read, how drafts are shown to you |
+| `skills/fd-write-code/refs/principles.md` | How you want code written, a line per principle, each pointing at the review pass that checks it |
+| `skills/fd-self-review/passes/personal-conventions.md` | Your code conventions beyond what the rules and each repo's `CLAUDE.md` say, grouped by stack |
 | `tools/claude/settings.stable.json`, `tools/claude/global.stable.json` | Your Claude Code preferences |
 
 `zsh/` and `cmux/` document one person's shell and terminal; nothing reads them, so take or leave
@@ -179,10 +190,10 @@ them.
   made yours.
 
 **Then it learns your way.** Every skill's self-educate step routes what it learns: a preference
-that's your own taste goes into the personal-layer file it belongs to, and a lesson anyone using
-the skill would want goes into the shared skill, which is worth sending upstream as a PR. A nearly
-empty voice principles file is a fine start, since `my-voice` adds a principle each time you correct
-a draft.
+that's your own taste goes into the personal-layer file it belongs to, and a lesson anyone using the
+skill would want goes into the shared skill, which is worth sending upstream as a PR. A nearly empty
+voice principles file is a fine start, since `fd-my-voice` adds a principle each time you correct a
+draft.
 
 Two limits. Devin reads this repo through its plugin, so it sees these defaults, not a private
 companion's files. And machine-specific values (repo ids, hosts, the leak guard's denylist, review
