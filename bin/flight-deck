@@ -776,7 +776,7 @@ def drift(dry: bool, report: Report, detail: bool) -> None:
         who = mode(local)
         if who is None and detail:
             who = {True: "maintainer", False: "user"}.get(can_push(PUBLIC))
-        if who == "maintainer":
+        if who != "user":  # unset, and not told by GitHub either, counts as maintainer
             report.done.append(f"{len(edits)} local edit(s) in the dotfiles repo, which the Air Boss "
                                "(its fd-maintain watch) lands")
         else:
