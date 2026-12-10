@@ -32,6 +32,9 @@ from urllib.parse import urlsplit
 sys.dont_write_bytecode = True  # runs from the repo on every shell command during a freeze
 import freeze  # noqa: E402
 
+FREEZE_SCRIPT = Path(__file__).with_name("freeze.py")
+"""The script that reads and writes the record, named in a refusal so the model can run it."""
+
 LOOKUP_TIMEOUT = 20
 """Seconds to wait for the forge CLI to name a PR's target; the hook itself gets 60."""
 
@@ -1054,8 +1057,7 @@ def denial(command: str, cwd: str, read_freezes: Callable[[], list[dict]],
         except (RuntimeError, freeze.FreezeError) as error:
             return (f"Merge freeze: a merge freeze is in force, and `{call.shown}` is held because "
                     f"this couldn't tell which branch it merges into ({error}). See "
-                    "`~/.claude/skills/merge-freeze/freeze.py list`, and ask the user before "
-                    "merging.")
+                    f"`{FREEZE_SCRIPT} list`, and ask the user before merging.")
         if held:
             return (f"Merge freeze: `{call.shown}` would merge {url} into {branch}, held by the "
                     f"merge freeze on {freeze.describe(held)}. Don't merge it or turn on its "
@@ -1075,8 +1077,7 @@ def denial(command: str, cwd: str, read_freezes: Callable[[], list[dict]],
         except (RuntimeError, freeze.FreezeError) as error:
             return (f"Merge freeze: a freeze holds {freeze.HOLDS[call.kind]}, and "
                     f"`{call.shown}` is held because this couldn't tell which repo it acts on "
-                    f"({error}). See `~/.claude/skills/merge-freeze/freeze.py list`, and ask the "
-                    "user before going on.")
+                    f"({error}). See `{FREEZE_SCRIPT} list`, and ask the user before going on.")
         if held:
             return (f"Merge freeze: `{call.shown}` would {_HELD_ACTION[call.kind]} {repo}, held by "
                     f"the merge freeze on {freeze.describe(held)}. {_HELD_ADVICE[call.kind]}")
