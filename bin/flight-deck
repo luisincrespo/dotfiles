@@ -1,0 +1,506 @@
+#!/usr/bin/env python3
+"""Set up, update and resume the flight deck with one command, the first time and every time after.
+
+`start` is safe to run whenever: it changes nothing it can't put back, and stops short of anything
+that needs a decision, listing it under "Needs you" instead. In order, it:
+
+1. pulls this repo and the private companion, merging, never rebasing, and leaves a repo alone when
+   upstream changed a file edited here;
+2. pulls the shared state, when the user chose a backend (the `shared-state` skill);
+3. runs the installers: Claude Code's, which assembles the skills and rules, then the one for
+   Codex, Gemini CLI and Cursor where any of them is installed;
+4. reports drift (`reconcile`): edits here that upstream has moved past, private overrides that
+   shadow a file upstream changed since, settings upstream added, rules the skills cite that a
+   private rules file dropped;
+5. resumes the standing roles that ran on this machine before (the Air Boss among them), each
+   only when no session already holds it: Claude Code only, since the others have no background
+   sessions.
+
+Usage:
+    flight-deck start [--no-pull] [--dry-run]   set up or resume (`flight-deck --start` too)
+    flight-deck status                          what's installed, running and drifting; changes nothing
+    flight-deck reconcile                       the drift, each item with its fix
+    flight-deck adopt <path>...                 move a local edit of a personal-layer file into the
+                                                private companion, so upstream can't collide with it
+"""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Optional
+
+sys.dont_write_bytecode = True
+
+PUBLIC = Path(__file__).resolve().parent.parent
+HOME = Path.home()
+CLAUDE_DIR = HOME / ".claude"
+BIN_LINK = HOME / ".local" / "bin" / "flight-deck"
+
+PERSONAL_LAYER = (
+    "AGENTS.md",
+    "skills/my-voice/refs/principles.md",
+    "skills/pr-review/refs/style.md",
+    "skills/write-code/refs/principles.md",
+    "skills/self-review/passes/personal-conventions.md",
+    "tools/claude/settings.stable.json",
+    "tools/claude/global.stable.json",
+)
+"""One person's taste, which the README's *Make it yours* table lists: keep the two in step."""
+
+CITED_RULES = (5, 8, 10, 12, 13)
+"""Rules the skills cite by number, which a private rules file must keep."""
+
+OVERLAID = ("skills/", "AGENTS.md")
+"""Where a private file replaces the public one at its path. The stable settings merge instead."""
+
+FETCH_TIMEOUT = 60
+
+
+def private_root() -> Path:
+    return Path(os.environ.get("DOTFILES_PRIVATE") or PUBLIC.parent / "dotfiles-private").expanduser()
+
+
+def local_dir() -> Path:
+    return Path(os.environ.get("AGENTS_LOCAL") or HOME / ".agents" / "local")
+
+
+@dataclass
+class Report:
+    """What a run did, what's running, and what waits on the user, printed once at the end."""
+
+    done: list[str] = field(default_factory=list)
+    running: list[str] = field(default_factory=list)
+    needs_you: list[str] = field(default_factory=list)
+    next_steps: list[str] = field(default_factory=list)
+
+    def print(self) -> None:
+        for title, mark, lines in (("Done", "ok", self.done), ("Running", "ok", self.running),
+                                   ("Needs you", "!!", self.needs_you), ("Next", "->", self.next_steps)):
+            if lines:
+                print(f"\n{title}")
+                for line in lines:
+                    print(f"  {mark}  {line}")
+
+
+def git(repo: Path, *args: str, timeout: Optional[int] = None) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
+                          timeout=timeout)
+
+
+def out(repo: Path, *args: str) -> str:
+    return git(repo, *args).stdout.strip()
+
+
+def is_repo(repo: Path) -> bool:
+    return (repo / ".git").exists()
+
+
+def local_edits(repo: Path) -> list[str]:
+    """@returns the paths changed or added in the checkout and not committed."""
+    run = git(repo, "status", "--porcelain", "-z", "--untracked-files=all")
+    paths = []
+    entries = run.stdout.split("\0")
+    skip = False
+    for entry in entries:
+        if skip:
+            skip = False
+            continue
+        if len(entry) > 3:
+            paths.append(entry[3:])
+            skip = entry[0] in "RC"  # a rename's source follows it
+    return paths
+
+
+# --- 1. pull ---------------------------------------------------------------------------------------
+
+def pull(repo: Path, label: str, dry: bool, report: Report) -> None:
+    """Bring one repo up to its upstream branch, unless that would touch a file edited here."""
+    if not is_repo(repo):
+        return
+    if git(repo, "rev-parse", "--abbrev-ref", "@{u}").returncode != 0:
+        report.done.append(f"{label}: no upstream branch, so not pulled")
+        return
+    try:
+        fetched = git(repo, "fetch", "--quiet", timeout=FETCH_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        fetched = None
+    if fetched is None or fetched.returncode != 0:
+        report.needs_you.append(f"{label}: couldn't reach its remote, so not pulled")
+        return
+    behind = int(out(repo, "rev-list", "--count", "HEAD..@{u}") or 0)
+    if not behind:
+        report.done.append(f"{label}: up to date")
+        return
+    incoming = set(out(repo, "diff", "--name-only", "HEAD...@{u}").splitlines())
+    collide = sorted(incoming & set(local_edits(repo)))
+    if collide:
+        report.needs_you.append(
+            f"{label}: upstream changed {', '.join(collide)}, which you've edited here, so its "
+            f"{behind} new commit(s) weren't pulled. `flight-deck reconcile` says what to do")
+        return
+    added = skills_changed(repo, "A")
+    removed = skills_changed(repo, "D")
+    if dry:
+        report.done.append(f"{label}: would pull {behind} commit(s)")
+        return
+    merged = git(repo, "merge", "--no-edit", "--quiet", "@{u}")
+    if merged.returncode != 0:
+        git(repo, "merge", "--abort")
+        report.needs_you.append(f"{label}: its commits here and upstream's touch the same lines, so "
+                                f"nothing was merged. Merge it by hand: `git -C {repo} merge @{{u}}`")
+        return
+    notes = [f"new skill(s): {', '.join(added)}"] if added else []
+    notes += [f"removed: {', '.join(removed)}"] if removed else []
+    report.done.append(f"{label}: pulled {behind} commit(s)" + (f" ({'; '.join(notes)})" if notes else ""))
+
+
+def skills_changed(repo: Path, kind: str) -> list[str]:
+    """@returns the skills upstream adds (`A`) or removes (`D`) against this checkout."""
+    lines = out(repo, "diff", "--name-status", f"--diff-filter={kind}", "HEAD...@{u}").splitlines()
+    return sorted({Path(line.split("\t")[-1]).parent.name for line in lines
+                   if re.search(r"skills/[^/]+/SKILL\.md$", line)})
+
+
+# --- 2. shared state ----------------------------------------------------------------------------------
+
+def pull_state(dry: bool, report: Report) -> None:
+    script = PUBLIC / "skills" / "shared-state" / "state.py"
+    where = subprocess.run([sys.executable, str(script), "where"], capture_output=True, text=True)
+    backend = where.stdout.strip() or "none"
+    if backend == "none":
+        return
+    if dry:
+        report.done.append(f"shared state: would pull from {backend}")
+        return
+    run = subprocess.run([sys.executable, str(script), "pull"], capture_output=True, text=True)
+    said = (run.stdout or run.stderr).strip()
+    (report.done if run.returncode == 0 else report.needs_you).append(f"shared state: {said}")
+
+
+# --- 3. install ---------------------------------------------------------------------------------------
+
+def harnesses() -> dict[str, bool]:
+    """@returns which harnesses this machine has, by their command or their config folder."""
+    def has(command: str, folder: str) -> bool:
+        return bool(shutil.which(command)) or (HOME / folder).is_dir()
+    return {"Claude Code": has("claude", ".claude"), "Codex": has("codex", ".codex"),
+            "Gemini CLI": has("gemini", ".gemini"), "Cursor": has("cursor-agent", ".cursor")}
+
+
+def install(dry: bool, report: Report) -> None:
+    found = harnesses()
+    steps = [("Claude Code and the skills", PUBLIC / "tools" / "claude" / "install.sh")]
+    others = [name for name in ("Codex", "Gemini CLI", "Cursor") if found[name]]
+    if others:
+        steps.append((", ".join(others), PUBLIC / "tools" / "agents" / "install.sh"))
+    for label, script in steps:
+        run = subprocess.run([str(script), *(["--dry-run"] if dry else [])], capture_output=True,
+                             text=True)
+        lines = run.stdout.splitlines()
+        if run.returncode != 0:
+            report.needs_you.append(f"install for {label} failed: {(run.stderr or run.stdout).strip()[-300:]}")
+            continue
+        changed = sum(1 for line in lines if re.match(r"\s+(linked|overlaid|unlinked|pruned)\b", line))
+        report.done.append(f"installed for {label}: {changed} link(s) changed" if changed
+                           else f"installed for {label}: nothing changed")
+        # A step the installer skipped waits on something else (Claude Code's first run, a gh
+        # login), not on a decision, and a backup is already done.
+        report.next_steps += [f"{label}: {' '.join(line.split())}" for line in lines
+                              if re.match(r"\s+SKIPPED\b", line)]
+        report.done += [f"{label}: {' '.join(line.split())}" for line in lines
+                        if re.match(r"\s+backed up\b", line)]
+    link_self(dry, report)
+
+
+def link_self(dry: bool, report: Report) -> None:
+    """Put `flight-deck` on the PATH, as a link to this checkout's copy."""
+    target = PUBLIC / "bin" / "flight-deck"
+    if BIN_LINK.is_symlink() and Path(os.readlink(BIN_LINK)) == target:
+        pass
+    elif BIN_LINK.exists() or BIN_LINK.is_symlink():
+        report.needs_you.append(f"{BIN_LINK} is something else; flight-deck didn't replace it")
+        return
+    elif not dry:
+        BIN_LINK.parent.mkdir(parents=True, exist_ok=True)
+        BIN_LINK.symlink_to(target)
+        report.done.append(f"linked {BIN_LINK}")
+    if str(BIN_LINK.parent) not in os.environ.get("PATH", "").split(os.pathsep):
+        report.next_steps.append(f"add {BIN_LINK.parent} to your PATH, so `flight-deck` runs from anywhere")
+
+
+# --- 4. drift -----------------------------------------------------------------------------------------
+
+def last_change(repo: Path, path: str, edits: list[str]) -> Optional[int]:
+    """@returns when the file last changed: its uncommitted edit, else its last commit; None if absent."""
+    file = repo / path
+    if not file.exists():
+        return None
+    committed = out(repo, "log", "-1", "--format=%ct", "--", path)
+    if path in edits or not committed:
+        return int(file.stat().st_mtime)
+    return int(committed)
+
+
+def shadowed(public: Path, private: Path) -> list[tuple[str, int]]:
+    """Find private overrides that upstream changed the public file under since.
+
+    @returns each overridden path with the number of public commits that touched it since.
+    """
+    if not is_repo(private):
+        return []
+    found = []
+    edits = local_edits(private)
+    for path in sorted(set(out(private, "ls-files").splitlines() + edits)):
+        if not path.startswith(OVERLAID) or not (public / path).exists():
+            continue
+        since = last_change(private, path, edits)
+        if since is None:
+            continue
+        commits = sum(1 for when in out(public, "log", "--format=%ct", "--", path).split()
+                      if int(when) > since)
+        if commits:
+            found.append((path, commits))
+    return found
+
+
+def new_config_keys(local: Path, dry: bool) -> list[str]:
+    """Settings upstream added that this machine's config doesn't set, each reported once.
+
+    @returns the new keys; they're recorded as seen unless `dry`.
+    """
+    try:
+        example = json.loads((local / "config.example.json").read_text(encoding="utf-8"))
+        config = json.loads((local / "config.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    seen_file = local / "state" / "flight-deck.json"
+    try:
+        seen = json.loads(seen_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        seen = {}
+    known = set(seen.get("seen_config_keys", []))
+    new = [k for k in example if not k.startswith("//") and k not in config and k not in known]
+    if new and not dry:
+        seen_file.parent.mkdir(parents=True, exist_ok=True)
+        seen["seen_config_keys"] = sorted(known | set(new))
+        seen_file.write_text(json.dumps(seen, indent=2) + "\n", encoding="utf-8")
+    return new
+
+
+def missing_cited_rules(private: Path) -> list[int]:
+    """@returns the rules the skills cite by number that a private rules file doesn't have."""
+    rules = private / "AGENTS.md"
+    if not rules.is_file():
+        return []
+    have = {int(n) for n in re.findall(r"^\s*(\d+)\.\s", rules.read_text(encoding="utf-8"), re.M)}
+    return [n for n in CITED_RULES if n not in have]
+
+
+def can_push(repo: Path) -> Optional[bool]:
+    """@returns whether the user can push to the repo's GitHub origin; None when that can't be told."""
+    match = re.search(r"github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?$", out(repo, "remote", "get-url", "origin"))
+    if not match or not shutil.which("gh"):
+        return None
+    run = subprocess.run(["gh", "api", f"repos/{match[1]}/{match[2]}", "--jq", ".permissions.push"],
+                         capture_output=True, text=True)
+    return {"true": True, "false": False}.get(run.stdout.strip()) if run.returncode == 0 else None
+
+
+def drift(dry: bool, report: Report, detail: bool) -> None:
+    """Report what has drifted between this machine and upstream, with the fix for each."""
+    private, local = private_root(), local_dir()
+    edits = [p for p in local_edits(PUBLIC) if not p.startswith("dist/")]
+    if edits:
+        owner = can_push(PUBLIC) if detail else None
+        taste = [p for p in edits if p in PERSONAL_LAYER]
+        shared = [p for p in edits if p not in PERSONAL_LAYER]
+        if taste and owner is not True:
+            report.needs_you.append(
+                f"your taste, edited in the public checkout: {', '.join(taste)}. Keep it yours with "
+                f"`flight-deck adopt {' '.join(taste)}`, so upstream never collides with it")
+        if shared and owner is not True:
+            report.needs_you.append(
+                f"edits to shared skills here: {', '.join(shared)}. A lesson anyone would want is "
+                "worth a PR upstream; one only you want, `flight-deck adopt` keeps in your companion")
+        if owner is True:
+            report.done.append(f"{len(edits)} local edit(s) in the dotfiles repo, which the Air Boss "
+                               "(maintain-dotfiles) lands")
+    for path, commits in shadowed(PUBLIC, private):
+        report.needs_you.append(
+            f"your override of {path} predates {commits} upstream commit(s) to it, which you don't "
+            f"get while it's there. Compare: `git -C {PUBLIC} log -p -{commits} -- {path}`")
+    keys = new_config_keys(local, dry)
+    if keys:
+        report.next_steps.append(f"new settings you haven't set (defaults apply until you do): "
+                                 f"{', '.join(keys)}. See ~/.agents/local/config.example.json")
+    missing = missing_cited_rules(private)
+    if missing:
+        report.needs_you.append(f"your private AGENTS.md has no rule {', '.join(map(str, missing))}, "
+                                "which the skills cite by number")
+
+
+def first_run_steps(report: Report) -> None:
+    """Point at the setup a new machine still lacks, the denylist first."""
+    local = local_dir()
+    for name, why in (("commit-denylist.txt", "add your employer's and products' names, so the leak guard catches them (do this on day one)"),
+                      ("placeholder-roster.txt", "add your own name, the one real person the voice corpus may show"),
+                      ("config.json", "fill in this machine's repos, hosts and roles as you need them")):
+        mine, seed = local / name, local / name.replace(".", ".example.", 1)
+        if mine.exists() and seed.exists() and mine.read_bytes() == seed.read_bytes():
+            report.next_steps.append(f"~/.agents/local/{name}: {why}")
+    if not is_repo(private_root()):
+        report.next_steps.append("optional: make it yours with a private companion repo (README, *Make it yours*)")
+    if subprocess.run([sys.executable, str(PUBLIC / "skills/shared-state/state.py"), "where"],
+                      capture_output=True, text=True).stdout.strip() == "none":
+        report.next_steps.append("optional: reach cloud sessions with shared state: `/shared-state setup` in a session")
+
+
+# --- 5. resume ----------------------------------------------------------------------------------------
+
+@dataclass
+class Role:
+    name: str
+    command: str
+    folder: Path
+    launch_dir: Optional[Path]
+
+
+def roles(config: dict, local: Path) -> list[Role]:
+    """@returns the standing roles that ran on this machine before: those with notes in their folder."""
+    state = local / "state" / "roles"
+    found = []
+    boss = (config.get("flight_deck") or {}).get("air_boss")
+    if boss:
+        found.append(Role(boss.get("name", "air-boss"), "/own flight-deck",
+                          state / "flight-deck" / "air-boss", Path(boss.get("launch_dir") or PUBLIC)))
+    prefixes = config.get("session_name_prefixes") or {}
+    for project, entries in (config.get("project_roles") or {}).items():
+        short = prefixes.get(project)
+        for key, entry in entries.items():
+            command = f"/own {short}" + ("" if key == "lead" else f" {key}") if short else ""
+            launch = entry.get("launch_dir")
+            found.append(Role(entry.get("name", key), command,
+                              state / project.replace(":", "-") / key,
+                              Path(launch).expanduser() if launch else None))
+    return [r for r in found if (r.folder / "notes.md").exists()]
+
+
+def running_names() -> Optional[set[str]]:
+    """@returns the names of Claude Code background sessions not stopped; None if that can't be read."""
+    try:
+        listing = subprocess.run(["claude", "agents", "--json"], capture_output=True, text=True,
+                                 timeout=30, check=True).stdout
+        rows = json.loads(listing)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    return {row.get("name") for row in rows
+            if row.get("kind") == "background" and (row.get("state") or row.get("status")) != "stopped"}
+
+
+def resume(dry: bool, report: Report, start: bool) -> None:
+    local = local_dir()
+    try:
+        config = json.loads((local / "config.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        config = {}
+    wanted = roles(config, local)
+    if not wanted:
+        if start:
+            report.next_steps.append("start the Air Boss, which keeps the deck current, by typing "
+                                     "`/own flight-deck` in a Claude Code session; `start` resumes it after")
+        return
+    if not shutil.which("claude"):
+        report.needs_you.append("standing roles need Claude Code's background sessions; start each in "
+                                "a session: " + ", ".join(f"`{r.command}`" for r in wanted if r.command))
+        return
+    live = running_names()
+    if live is None:
+        report.needs_you.append("couldn't list Claude Code's sessions, so no role was resumed")
+        return
+    for role in wanted:
+        if role.name in live:
+            report.running.append(f"{role.name}: already running")
+        elif not role.command:
+            report.needs_you.append(f"{role.name}: its project has no short name in session_name_prefixes")
+        elif not role.launch_dir or not role.launch_dir.is_dir():
+            report.needs_you.append(f"{role.name}: set its launch_dir in config, or start it from its "
+                                    f"folder: `claude --bg -n {role.name} \"{role.command}\"`")
+        elif not start or dry:
+            report.running.append(f"{role.name}: not running; `start` resumes it from {role.launch_dir}")
+        else:
+            run = subprocess.run(["claude", "--bg", "-n", role.name, role.command], cwd=role.launch_dir)
+            (report.running if run.returncode == 0 else report.needs_you).append(
+                f"{role.name}: " + ("resumed" if run.returncode == 0 else
+                                    f"didn't start; run `cd {role.launch_dir} && claude --bg -n "
+                                    f"{role.name} \"{role.command}\"`"))
+
+
+# --- adopt --------------------------------------------------------------------------------------------
+
+def adopt(paths: list[str]) -> int:
+    """Move local edits of public files into the private companion, at the same paths."""
+    private = private_root()
+    if not is_repo(private):
+        print(f"No private companion at {private}: create one (README, *Make it yours*) or set "
+              "DOTFILES_PRIVATE.", file=sys.stderr)
+        return 1
+    edited = set(local_edits(PUBLIC))
+    for path in paths:
+        source = PUBLIC / path
+        if path not in edited or not source.is_file():
+            print(f"{path}: no local edit in {PUBLIC} to adopt", file=sys.stderr)
+            return 1
+    for path in paths:
+        target = private / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(PUBLIC / path, target)
+        if out(PUBLIC, "ls-files", "--", path):
+            git(PUBLIC, "checkout", "--", path)
+        else:
+            (PUBLIC / path).unlink()
+        print(f"adopted {path}: now in {private}, and the public file is upstream's again")
+    run = subprocess.run([str(PUBLIC / "tools" / "claude" / "install.sh")], capture_output=True, text=True)
+    print("re-linked the skills" if run.returncode == 0 else f"re-run tools/claude/install.sh: {run.stderr}")
+    print(f"Commit them in {private} (maintain-dotfiles does, if it runs).")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    args = [a for a in argv if not a.startswith("--")]
+    flags = {a for a in argv if a.startswith("--")}
+    command = args[0] if args else ("start" if "--start" in flags else "")
+    dry = "--dry-run" in flags
+    if command not in {"start", "status", "reconcile", "adopt"}:
+        print(__doc__)
+        return 2
+    if command == "adopt":
+        return adopt(args[1:]) if args[1:] else (print("adopt <path>...", file=sys.stderr) or 2)
+    report = Report()
+    print(f"flight-deck: {PUBLIC}")
+    if command == "start":
+        if "--no-pull" not in flags:
+            pull(PUBLIC, "dotfiles", dry, report)
+            pull(private_root(), "private companion", dry, report)
+            pull_state(dry, report)
+        install(dry, report)
+    if command in {"start", "reconcile", "status"}:
+        drift(dry or command != "start", report, detail=True)
+    if command in {"start", "status"}:
+        resume(dry, report, start=command == "start")
+        found = [name for name, has in harnesses().items() if has]
+        report.done.append(f"harnesses here: {', '.join(found) or 'none found'}")
+    if command == "start":
+        first_run_steps(report)
+    if command == "reconcile" and not report.needs_you and not report.next_steps:
+        report.done.append("no drift: nothing here is behind or shadowing upstream")
+    report.print()
+    return 1 if report.needs_you else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -33,17 +33,38 @@ Roughly in order — each step has something later that depends on it.
    git config --global pull.rebase false   # CLAUDE.md rule 10 — default to merge, not rebase
    ```
 
-7. **Claude Code** — `cd ~/code/dotfiles && ./tools/claude/install.sh`, then fill in the
-   machine-local files and install plugins: [`tools/claude/README.md`](./tools/claude/README.md).
-8. **Forge CLIs** — `gh auth login`, plus `glab auth login` if the job uses GitLab. Both
+7. **Forge CLIs** — `gh auth login`, plus `glab auth login` if the job uses GitLab. Both
    need a real terminal for the browser handshake.
-9. **Other harnesses**, the ones you use. Codex, Gemini CLI and Cursor read the skills from
-   `~/.agents/skills/`, which `./tools/agents/install.sh` fills from what step 7 assembled, along
-   with the rules for Codex and Gemini: then each one's README under `tools/` for its hook and what
-   it lacks. Devin needs no step: [`tools/devin/README.md`](./tools/devin/README.md).
+8. **The flight deck** — `~/code/dotfiles/bin/flight-deck start`. It installs the skills and rules
+   for each harness it finds (Claude Code, Codex, Gemini CLI, Cursor), puts `flight-deck` on your
+   PATH, and ends with what's left for you, the leak guard's denylist first. Each harness's README
+   under `tools/` covers its hook and what it lacks; Claude Code's plugins are in
+   [`tools/claude/README.md`](./tools/claude/README.md). Devin needs no step.
 
 Anything that prompts for `sudo` or opens a browser needs a TTY, so run it in a terminal
 window rather than through a pipe or an agent's shell.
+
+## Coming back
+
+`flight-deck start` is also the command for every time after: a pull, a reboot, a week away. It
+pulls this repo and the private companion, pulls the shared state, re-runs the installers (a skill
+added or renamed upstream needs the links redone), resumes the standing roles that ran here
+before, and lists what drifted. `flight-deck status` shows the same without changing anything.
+
+Drift is what the split can't prevent on its own. The split keeps your taste out of the way of
+upstream: in the private companion, your files replace these at the same paths, so a `git pull`
+here has nothing to merge. It holds as long as your edits land there. Four ways they don't, each
+of which `flight-deck reconcile` names with its fix:
+
+- **An edit in this checkout.** Skills are linked from here, so a skill editing itself, or you
+  editing a taste file you haven't overridden yet, changes this repo. `start` won't pull over such a
+  file; `flight-deck adopt <path>` moves your version into the companion and restores upstream's.
+- **An override upstream has moved past.** A companion file shadows every later change to the file
+  it replaces. You're told how many upstream commits you're missing, and how to read them.
+- **A setting upstream added.** Your `config.json` is never overwritten, so a new key is reported
+  once, and its default applies until you set it.
+- **A rule the skills cite.** A companion `AGENTS.md` replaces the rules whole, and must keep the
+  numbered rules the skills cite.
 
 ## Layout
 
@@ -76,6 +97,7 @@ links every directory there as a skill.
 |---|---|---|
 | `AGENTS.md` | the rules | **portable** — the cross-tool standard for agent instructions |
 | `skills/` | the skills | **portable** — `SKILL.md` is the Agent Skills format, read by Claude Code, Codex, Gemini CLI, Cursor, Devin, Copilot and Windsurf |
+| `bin/flight-deck` | the command | set up, update and resume the deck, on any harness; reports drift |
 | `tools/claude/` | adapter | installer, settings, machine-local schemas, and the skills only Claude Code can run |
 | `tools/agents/` | adapter | links the assembled skills into `~/.agents/skills/`, read by Codex, Gemini CLI and Cursor, and the rules where those look |
 | `tools/codex/`, `tools/gemini/`, `tools/cursor/` | adapter | each harness's hook, rules and cloud notes; Gemini's settings |
