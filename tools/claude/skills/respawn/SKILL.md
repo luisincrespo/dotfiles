@@ -7,8 +7,8 @@ description: >-
   restarts the session from a background command that outlives the restart (or, where Claude Code
   won't let it restart itself, waits for the user's claude-catchup, or the session running fleet
   mode, to send the restart), and re-arms everything from the note when that command's completion
-  wakes the new process. Use for "respawn", "restart this session", "get this session onto the latest version".
-  Background sessions only; with --all, asks every other background session to respawn itself.
+  wakes the new process. Use for "respawn", "restart this session", "get this session onto the
+  latest version". Background sessions only; with --all, asks every other background session to respawn itself.
 ---
 
 # respawn — restart this session without dropping its watches
