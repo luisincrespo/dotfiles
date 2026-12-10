@@ -101,7 +101,9 @@ that result: the notes keep the latest, not a history. Report what moved.
 **One schedule for all of them.** A session holds one self-paced wakeup, and arming a second
 replaces the first, so a `/loop` per duty silently drops all but the last. Keep each duty's next
 due time in the notes, arm one wakeup for the earliest, and on each wake run what's due, write the
-new due times, and re-arm for the next. A Monitor for an event duty expires after 30 minutes at
+new due times, and re-arm for the next. A self-paced wakeup waits an hour at most, so a duty due
+days out is armed as a session cron instead: record its id in the notes, and re-arm it after a
+restart and before its 30-day expiry. A Monitor for an event duty expires after 30 minutes at
 most: re-arm it on each expiry notice. While the notes' *In flight* has entries, checking them is
 a duty too, every few hours, so a role with no other duty still gets woken for it; so is a lead's
 punted list, weekly (*The lead*).
