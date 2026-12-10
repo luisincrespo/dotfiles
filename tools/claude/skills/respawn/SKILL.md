@@ -5,9 +5,9 @@ description: >-
   and pick its long-running work back up in the new process. Writes what a restart drops
   (monitors, a self-paced /loop wakeup, workflows, the task in progress) into a handoff note,
   restarts the session from a background command that outlives the restart (or, where Claude Code
-  won't let it restart itself, waits for another session or the user's claude-catchup to send the
-  restart), and re-arms everything from the note when that command's completion wakes the new
-  process. Use for "respawn", "restart this session", "get this session onto the latest version".
+  won't let it restart itself, waits for the user's claude-catchup, or the session running fleet
+  mode, to send the restart), and re-arms everything from the note when that command's completion
+  wakes the new process. Use for "respawn", "restart this session", "get this session onto the latest version".
   Background sessions only; with --all, asks every other background session to respawn itself.
 ---
 
@@ -95,34 +95,26 @@ process to come up, and only then exits. End the turn at once with one line, e.g
 ~10s; I'll pick up from the handoff note.` Any tool call still running when the restart lands is
 cut off.
 
-**From 2.1.340 on, another session sends the restart.** That version refuses a restart sent from
-the session's own process, from a trusted launch folder too, and accepts one sent from a different
-session (both Dec 8). The refusal comes from the installed binary the helper calls, so read the
-version with `claude --version`, not from the session. Run `bash <skill folder>/respawn.sh --wait`
-the same way: it restarts nothing, marks the session as waiting, and exits once someone else's
-restart has brought up the new process, so its notice still wakes you. Then, unless the message
-that asked for this respawn says its sender sends the restart (fleet mode does), `SendMessage` one
-other live background session from `claude agents --json`, an idle one if there is one: "Restart
-request: please run `sleep 15; claude respawn <this session's id>` as a background command, so it
-lands after my turn ends. Claude Code won't let a session restart itself. Reply only if it fails,
-with its output." If the delivery notice says the message is held, ask another. End the turn with
-`needs input: <peer> is restarting this session; if it hasn't within five minutes, run
-claude-catchup in a terminal`. A peer in auto mode can have the restart refused by its classifier
-("[Destructive or Unwanted Actions]", 2.1.341, Dec 9): ask no other peer, since that's working
-around a safety check, and end with the terminal line, naming `cd <launch folder> && claude
-respawn <id>` in a terminal of its own, or typed as `!` in any other session: typed as `!` in this
-session it runs inside it and is refused ("can't be restarted from inside itself", Dec 9), while
-`!` in another session restarted it fine. The `--wait` helper still wakes you.
+**Otherwise the user sends the restart.** From 2.1.340, Claude Code refuses a restart sent from the
+session's own process, from a trusted launch folder too (Dec 8), and in an untrusted folder it
+refuses one sent from any background command. The refusal comes from the installed binary the
+helper calls, so read the version with `claude --version`, not from the session. Run `bash <skill
+folder>/respawn.sh --wait` the same way: it restarts nothing, marks the session as waiting, and
+exits once someone else's restart has brought up the new process, so its notice still wakes you.
+Unless the message that asked for this respawn says its sender sends the restart (fleet mode does),
+end the turn with `needs input: run claude-catchup in a terminal to restart this session`, adding
+for a trusted folder `or type ! cd <launch folder> && claude respawn <id> in any other session`.
+Typed as `!` in this session, that runs inside it and is refused ("can't be restarted from inside
+itself", Dec 9). Ask no peer session to send it: a peer in auto mode has its classifier refuse a
+restart the user didn't ask it for ("[Destructive or Unwanted Actions]", 2.1.341, both asks on Dec
+9), and asking around that is working around a safety check.
 
-**In an untrusted launch folder**, on any version, run `respawn.sh --wait` the same way and ask no
-peer: a restart sent from a background command is refused there, and a peer's would be one. End
-the turn with `needs input: run claude-catchup in a terminal to restart this session`. That's
-`python3 -I <skill folder>/catchup.py` (the dotfiles repo's `zsh/README.md` aliases it): it
-restarts every waiting session from its launch folder in the user's terminal, the only place the
-restart is accepted. A trusted folder elsewhere doesn't do: run from `~/code`, it failed (Nov 12).
-It skips a session already on the installed version, such as one restarting only to load a newly
-added MCP server ("Nothing to restart", Dec 8): for that one, either fallback line names `cd <launch
-folder> && claude respawn <id>` in a terminal instead, and the `--wait` helper still wakes it.
+`claude-catchup` is `python3 -I <skill folder>/catchup.py` (the dotfiles repo's `zsh/README.md`
+aliases it): it restarts every waiting session from its launch folder in the user's terminal, the
+only place an untrusted session's restart is accepted. A trusted folder elsewhere doesn't do: run
+from `~/code`, it failed (Nov 12). It skips a session already on the installed version, such as one
+restarting only to load a newly added MCP server ("Nothing to restart", Dec 8): for that one, the
+line names `cd <launch folder> && claude respawn <id>` in a terminal instead.
 
 ## Step 3 — Pick up in the new process
 
@@ -206,11 +198,11 @@ once it has reported.
    `claude respawn <id>` for it and check its `pid` changed in `claude agents --json`. Say who was
    asked and who was restarted. With untrusted ones, end on `needs input: run claude-catchup in a
    terminal`, naming any not ready by then; with none, end on `result:`. This session isn't among
-   them; if it needs restarting too, run `/respawn` here afterwards, which asks one of them.
+   them; if it needs restarting too, run `/respawn` here afterwards, which hands you its restart.
 
 ## Hard constraints
 
 - **Never restart a background command or subagent** after a respawn. They're still running.
 - **Never run `claude respawn` on this session yourself.** Run the helper, which outlives the
   restart. Running it on this session from a tool call cuts off that call, and nothing wakes the new
-  process. Restarting another session that's waiting, in fleet mode or on its request, is fine.
+  process. Restarting another session that's waiting, in fleet mode or when the user asks, is fine.
