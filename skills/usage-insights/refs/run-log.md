@@ -8,10 +8,11 @@ Under `deliver`, each stage logs its own run and `deliver` logs its own: a line 
 way a lesson is. A skill read inside another's run, such as `write-code`, logs nothing itself: its
 rules' hits go on the line of the skill that was running.
 
-Write it with `log_run.py`, in the `usage-insights` skill's folder, which gets the format right:
+Write it with `log_run.py`, in the `usage-insights` skill's folder (`../usage-insights/` from the
+running skill's), which gets the format right:
 
 ```shell
-~/.claude/skills/usage-insights/log_run.py --skill pr-review --repo github/<owner>/<repo> \
+../usage-insights/log_run.py --skill pr-review --repo github/<owner>/<repo> \
   --target <PR or branch> \
   --hit "pr-review/SKILL.md" "When the PR belongs to a project, its other sessions" \
         "asked the area's owner before showing round 1" \
