@@ -196,6 +196,10 @@ lists what it can't bring up to date itself: running sessions on an old copy of 
 (Step 7), and the copies uploaded to a chat app that are now behind. Pass the second on in one line
 of the summary; offering an upload is `fd-maintain`'s, once a day.
 
+A change to the leak guard comes back as a diff in the companion's `.githooks/`, since the install
+copies it there: commit it in the companion the same round, as `Sync the leak guard: <what
+changed>`, or the next round finds it pending.
+
 The surfaces don't stay current the same way, which is why it's one command:
 
 | Surface | Current when |
