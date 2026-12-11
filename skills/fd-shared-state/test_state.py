@@ -44,6 +44,15 @@ class GitBackendTest(unittest.TestCase):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(text, encoding="utf-8")
 
+    def both_change_config(self) -> None:
+        """Share config.json, then have machine a push one change to it and b make another."""
+        self.write(self.a, "config.json", '{"v": 0}')
+        self.on(self.a, "init", "--from-local")
+        self.on(self.b, "pull")
+        self.write(self.a, "config.json", '{"v": "a"}')
+        self.on(self.a, "push")
+        self.write(self.b, "config.json", '{"v": "b"}')
+
     def remote_files(self) -> set[str]:
         run = subprocess.run(["git", f"--git-dir={self.remote}", "ls-tree", "-r", "--name-only",
                               "agents-state"], capture_output=True, text=True, check=True)
@@ -117,12 +126,7 @@ class GitBackendTest(unittest.TestCase):
 
     def test_both_sides_changing_one_file_is_left_for_the_user(self) -> None:
         # Arrange
-        self.write(self.a, "config.json", '{"v": 0}')
-        self.on(self.a, "init", "--from-local")
-        self.on(self.b, "pull")
-        self.write(self.a, "config.json", '{"v": "a"}')
-        self.on(self.a, "push")
-        self.write(self.b, "config.json", '{"v": "b"}')
+        self.both_change_config()
 
         # Act
         code, out = self.on(self.b, "push")
@@ -138,12 +142,7 @@ class GitBackendTest(unittest.TestCase):
                 # Arrange
                 self.tearDown()
                 self.setUp()
-                self.write(self.a, "config.json", '{"v": 0}')
-                self.on(self.a, "init", "--from-local")
-                self.on(self.b, "pull")
-                self.write(self.a, "config.json", '{"v": "a"}')
-                self.on(self.a, "push")
-                self.write(self.b, "config.json", '{"v": "b"}')
+                self.both_change_config()
                 self.assertEqual(self.on(self.b, "push")[0], 2)
 
                 # Act
@@ -176,12 +175,7 @@ class GitBackendTest(unittest.TestCase):
 
     def test_resolve_refuses_a_file_not_in_conflict(self) -> None:
         # Arrange
-        self.write(self.a, "config.json", '{"v": 0}')
-        self.on(self.a, "init", "--from-local")
-        self.on(self.b, "pull")
-        self.write(self.a, "config.json", '{"v": "a"}')
-        self.on(self.a, "push")
-        self.write(self.b, "config.json", '{"v": "b"}')
+        self.both_change_config()
 
         # Act
         code, out = self.on(self.b, "resolve", "commit-denylist.txt", "--keep", "here")

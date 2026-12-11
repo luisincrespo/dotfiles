@@ -50,6 +50,9 @@ from pathlib import Path
 from typing import Optional
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from ledger import ago, now, old_folder, parse_time, stamp  # noqa: E402  the script beside this one
 
 LONG_HELD = timedelta(minutes=30)
 """Held this long, a lock is worth naming to the user: its session may have died."""
@@ -59,18 +62,13 @@ HELD_ELSEWHERE = 3
 
 def locks() -> Path:
     """@returns the folder of checkout locks on this machine, shared by every harness."""
-    return Path.home() / ".claude" / "cache" / "deliver" / "locks"
+    return old_folder() / "locks"
 
 
 def lock_dir(worktree: str) -> Path:
     """@returns the lock for a worktree: its absolute path with slashes as dashes. Symlinks aren't
     followed, as the skills named the lock before this script did, so both find the same one."""
     return locks() / os.path.abspath(os.path.expanduser(worktree)).replace("/", "-")
-
-
-def now() -> datetime:
-    """@returns the time now, in UTC."""
-    return datetime.now(timezone.utc)
 
 
 def holder(folder: Path) -> Optional[dict]:
@@ -84,18 +82,8 @@ def holder(folder: Path) -> Optional[dict]:
             return owner
     except (OSError, ValueError):
         pass
-    made = datetime.fromtimestamp(folder.stat().st_mtime, timezone.utc)
-    return {"owner": "unknown", "pr": None, "at": made.isoformat(timespec="seconds")}
-
-
-def ago(delta: timedelta) -> str:
-    """@returns a duration the way a report shows it: `45m`, `5h`, `2d`."""
-    minutes = max(int(delta.total_seconds() // 60), 0)
-    if minutes < 120:
-        return f"{minutes}m"
-    if minutes < 48 * 60:
-        return f"{minutes // 60}h"
-    return f"{minutes // (24 * 60)}d"
+    made = folder.stat().st_mtime
+    return {"owner": "unknown", "pr": None, "at": stamp(datetime.fromtimestamp(made, timezone.utc))}
 
 
 def describe(owner: dict, worktree: str) -> str:
@@ -104,10 +92,10 @@ def describe(owner: dict, worktree: str) -> str:
     since = owner.get("at") or "an unknown time"
     line = f"held by {owner.get('owner')}" + (f" (PR {owner['pr']})" if owner.get("pr") else "")
     line += f" since {since}"
-    try:
-        held = now() - datetime.fromisoformat(str(since).replace("Z", "+00:00"))
-    except ValueError:
+    taken = parse_time(since)
+    if taken is None:
         return line
+    held = now() - taken
     if held > LONG_HELD:
         line += (f": held {ago(held)}, so its session may have died. Once it's gone, "
                  f"`checkout.py release {worktree} --token {owner.get('owner')}` frees it")
@@ -179,8 +167,9 @@ def checked_out(worktree: str, branch: str, token: Optional[str], sync: bool) ->
     since `git add -A` would commit them and `worktree remove --force` would destroy them) and no
     merge is in progress. The sync is there because a pushed no-checkout merge or a teammate's push
     leaves the local branch behind otherwise."""
-    if bad_branch(branch):
-        return 2, bad_branch(branch)
+    why = bad_branch(branch)
+    if why:
+        return 2, why
     if token is not None and not holds(worktree, token):
         return 1, "this token doesn't hold the checkout lock: another session may have taken it"
     head = git(worktree, "symbolic-ref", "--quiet", "HEAD")
@@ -231,9 +220,9 @@ def sync_branch(source: str, target: str, repo: str, max_behind: Optional[int] =
     commit is signed when the user signs their commits (`commit.gpgSign`), which `commit-tree`
     doesn't do on its own.
     """
-    for name in (source, target):
-        if bad_branch(name):
-            return 2, bad_branch(name)
+    why = bad_branch(source) or bad_branch(target)
+    if why:
+        return 2, why
     default = git(repo, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD").stdout.strip()
     if source == target or default == f"refs/remotes/origin/{source}":
         return 2, f"won't push to {source}: it's origin's default branch, or the target itself"

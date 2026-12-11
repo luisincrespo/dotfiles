@@ -26,6 +26,7 @@ on stdin (nothing recorded).
 """
 
 import argparse
+import copy
 import fcntl
 import hashlib
 import json
@@ -80,6 +81,8 @@ def state_path(pr: str) -> Path:
 
 def load(path: Path) -> dict:
     """@returns the state, with any field it lacks set to its default; a missing file reads as new.
+    A description fingerprint from before this script (any form but `sha256:`) can't be compared,
+    so it reads as none.
     @raises ValueError: when the file isn't a JSON object."""
     try:
         state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
@@ -87,7 +90,10 @@ def load(path: Path) -> dict:
         raise ValueError(f"can't read {path}: {error}") from error
     if not isinstance(state, dict):
         raise ValueError(f"{path} isn't a state file: not a JSON object")
-    return {**json.loads(json.dumps(DEFAULTS)), **state}
+    state = {**copy.deepcopy(DEFAULTS), **state}
+    if not str(state["managed_body_hash"]).startswith("sha256:"):
+        state["managed_body_hash"] = None
+    return state
 
 
 def save(path: Path, state: dict) -> None:
@@ -106,11 +112,8 @@ def changing() -> Iterator[None]:
     writers changing one PR's state at once don't lose either change."""
     folder().mkdir(parents=True, exist_ok=True)
     with open(folder() / ".pr-state.lock", "a") as file:
-        fcntl.flock(file, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(file, fcntl.LOCK_UN)
+        fcntl.flock(file, fcntl.LOCK_EX)  # closing the file lets the next writer in
+        yield
 
 
 def described(body: str) -> str:
@@ -159,9 +162,9 @@ def body_hash(body: str) -> str:
 def body_ours(path: Path, body: str) -> tuple[int, str]:
     """Whether a description is still the one the skills last wrote.
 
-    A fingerprint from before this script (any other form, or none) can't be compared, so the
-    description is taken as the skills' own and recorded: reading it as a person's edit would stop
-    the description following the code for every PR open when the script arrived.
+    With no fingerprint to compare, the description is taken as the skills' own and recorded:
+    reading it as a person's edit would stop the description following the code for every PR open
+    when this script arrived.
 
     @returns 0 and why when it's still the skills', else 1 and why not.
     """
@@ -169,7 +172,7 @@ def body_ours(path: Path, body: str) -> tuple[int, str]:
     stored, current = state.get("managed_body_hash"), body_hash(body)
     if stored == current:
         return 0, "the description is the one the skills last wrote"
-    if isinstance(stored, str) and stored.startswith("sha256:"):
+    if stored is not None:
         return 1, "someone edited the description since the skills last wrote it"
     state["managed_body_hash"] = current
     save(path, state)
@@ -199,13 +202,16 @@ def main(argv: list[str]) -> int:
     code = 0
     try:
         path = state_path(args.pr)
+        if args.command == "path":
+            print(path)
+            return 0
+        if args.command in ("body-ours", "body-mark"):
+            body = described(sys.stdin.read())
         with changing():
             if args.command == "body-ours":
-                code, said = body_ours(path, described(sys.stdin.read()))
+                code, said = body_ours(path, body)
             elif args.command == "body-mark":
-                said = body_mark(path, described(sys.stdin.read()))
-            elif args.command == "path":
-                said = str(path)
+                said = body_mark(path, body)
             elif args.command == "init":
                 save(path, load(path))
                 said = str(path)

@@ -8,7 +8,7 @@ session on this machine, another machine, a cloud session. Without one it stays 
 
 ## Keeping it in step
 
-- **`ledger.py hold` and `ledger.py list` pull the shared state first.** Read siblings' ledgers
+- **Every `ledger.py` command but `push` pulls the shared state first.** Read siblings' ledgers
   through `list` (`sibling-sessions.md`), not straight from the folder, so they're current.
 - **End every turn that changed the ledger with `ledger.py push <ledger> -m "<what changed>"`.**
   Not after each write: a turn's last state is what another session needs.
