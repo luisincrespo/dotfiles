@@ -1978,6 +1978,22 @@ class SharedRecordTest(unittest.TestCase):
         self.assertIn("NOT SHARED", out)
         self.assertTrue((self.machines["a"] / "state" / "merge-freeze.json").exists())
 
+    def test_a_conflict_in_the_shared_state_holds_the_merge_for_the_user(self) -> None:
+        # Arrange: b changed its copy of the record without sharing it, then a shared another change
+        self.on("a", "set", "--repos", "github/acme-org/*", "--reason", "x")
+        self.on("b", "list")
+        record = self.machines["b"] / "state" / "merge-freeze.json"
+        record.write_text(record.read_text().replace('"x"', '"changed on b"'))
+        self.on("a", "set", "--repos", "github/acme-org/*", "--reason", "changed on a")
+
+        # Act
+        code, out = self.on("b", "check", PR, "main")
+
+        # Assert
+        self.assertEqual(code, 3)
+        self.assertTrue(out.startswith("held: the shared state conflicts"), out)
+        self.assertIn("state.py resolve", out)
+
 
 if __name__ == "__main__":
     unittest.main()

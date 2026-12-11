@@ -26,7 +26,9 @@ Usage:
     freeze.py holds <pr url> <head branch>
 
 `check` prints nothing and exits 0 when no freeze holds the PR. Any other exit means don't merge:
-1 when a freeze holds it, printing which, and 2 when it couldn't tell, printing why. `holds` says
+1 when a freeze holds it, printing which, 2 when it couldn't tell, printing why, and 3 when the
+shared state conflicts, which no wait settles: it prints the file and the command the user settles
+it with. `holds` says
 the same of the PR's own branch, printing one line per hold that covers it, each starting `push:` or
 `ci:`. `allow-push` clears a branch for pushes only. `set` with a `--repos` already frozen replaces
 that freeze, keeping the PRs and branches it cleared and the PRs whose auto-merge it turned off.
@@ -431,6 +433,14 @@ def shared_state():
     return state
 
 
+class SharedConflict(Exception):
+    """Both sides of the shared state changed one file: only the user can settle it."""
+
+
+CONFLICT = 3
+"""`check` and `holds`'s exit code when the shared state conflicts."""
+
+
 def sync(verb: str, message: Optional[str] = None) -> Optional[str]:
     """Bring the shared record here, or send this one's change, when a backend is chosen.
 
@@ -439,6 +449,7 @@ def sync(verb: str, message: Optional[str] = None) -> Optional[str]:
     @param verb: `pull` or `push`.
     @param message: what changed, for the backend's history.
     @returns None when done or not needed, else why the backend couldn't be reached.
+    @raises SharedConflict: when both sides changed one file.
     """
     state = shared_state()
     if state is None or not state.configured():
@@ -447,6 +458,8 @@ def sync(verb: str, message: Optional[str] = None) -> Optional[str]:
         return None
     try:
         state.pull() if verb == "pull" else state.push(message)
+    except state.Conflict as error:
+        raise SharedConflict(str(error)) from error
     except state.StateError as error:
         return str(error)
     return None
@@ -481,7 +494,13 @@ def parse(argv: list[str]) -> argparse.Namespace:
 
 def main(argv: list[str]) -> int:
     args = parse(argv)
-    unshared = sync("pull")
+    try:
+        unshared = sync("pull")
+    except SharedConflict as error:
+        if args.command in {"check", "holds"}:
+            print(f"held: the shared state conflicts, and only the user can settle it: {error}")
+            return CONFLICT
+        unshared = str(error)
     if unshared and args.command in {"check", "holds"}:
         print(f"held: couldn't read the shared freeze record: {unshared}")
         return 2
@@ -489,7 +508,11 @@ def main(argv: list[str]) -> int:
         if args.command in {"set", "lift", "allow", "allow-push", "auto-merge-off"}:
             with locked(FREEZE_FILE):
                 result = change(args)
-            unshared = unshared or sync("push", f"fd-merge-freeze: {args.command}")
+            if not unshared:
+                try:
+                    unshared = sync("push", f"fd-merge-freeze: {args.command}")
+                except SharedConflict as error:
+                    unshared = str(error)
             if unshared:
                 print(f"NOT SHARED, this machine only: {unshared}")
             return result
