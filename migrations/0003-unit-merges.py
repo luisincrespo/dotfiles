@@ -11,8 +11,9 @@ On this machine it:
   needed is dropped. A task closed or dropped is done, and so is one left in post-merge or cleanup
   with its last unit merged. A unit whose PR closed unmerged is dropped in a task that's done, and
   in one still under way stays closed, so the task waits for you to say what becomes of it. A
-  staging result written as `pass: ...` is a pass, a production check marked done is done, and one
-  written as plain text in a finished task is marked `not recorded`.
+  staging result written as `pass: ...` or `PASS (...)` is a pass, a production check marked done
+  or with a time it was checked is done, and one written as plain text in a finished task is marked
+  `not recorded`.
 
 What it can't do: a task still under way can have units that merged before this and still read
 `open`, which would keep its last merge from counting as the last. It names each one, so you can
@@ -36,7 +37,19 @@ ENDED = {"closed", "dropped"}
 PAST_MERGES = {"post-merge", "cleanup"}
 """Older phases a task reached after a merge: `done` once at most one unit is left, and that one's
 merge is the one that brought it there."""
-_RESULT = re.compile(r"\s*(pass|fail)\b\W*(.*)", re.I | re.S)
+_RESULT = re.compile(r"\s*(pass|fail)(?:ed)?\b\W*(.*)", re.I | re.S)
+
+
+def staging_result(text: str):
+    """@returns a staging result written as text (`pass: checkout flow`, `PASS (checkout flow)`) as
+    its result and note, or None when it doesn't start with a pass or a fail."""
+    found = _RESULT.match(text)
+    if not found:
+        return None
+    note = found[2].strip()
+    if note.endswith(")") and "(" not in note:
+        note = note[:-1].rstrip()
+    return found[1].lower(), note
 
 
 def bring_up_to_date(ledger: dict) -> list[str]:
@@ -57,13 +70,17 @@ def bring_up_to_date(ledger: dict) -> list[str]:
         elif status is not None and status not in STATUSES:
             left.append(f"{label} reads `{status}`")
         verified = unit.get("staging_verified")
-        if isinstance(verified, str):
-            found = _RESULT.match(verified)
-            if found:
-                note = found[2].strip()
-                unit["staging_verified"] = {"result": found[1].lower(), **({"note": note} if note else {})}
+        kept = verified if isinstance(verified, dict) else {}
+        written = kept.get("result") if kept else verified
+        if isinstance(written, str) and not (kept and written in ("pass", "fail")):
+            found = staging_result(written)
+            if found is None:
+                left.append(f"{label}'s staging result reads `{written}`")
             else:
-                left.append(f"{label}'s staging result reads `{verified}`")
+                result, note = found
+                if note and kept.get("note"):
+                    note = f"{kept['note']}; {note}"
+                unit["staging_verified"] = {**kept, "result": result, **({"note": note} if note else {})}
     phase = ledger.get("phase")
     unmerged = [u for u in units if u.get("status") in BEFORE_MERGE]
     closed = [u for u in units if u.get("status") == "closed"]
@@ -90,6 +107,9 @@ def bring_up_to_date(ledger: dict) -> list[str]:
                 checks[i] = {"check": check, "result": "not recorded" if over else None}
             elif isinstance(check, dict) and "result" not in check and "done" in check:
                 check["result"] = "done" if check.pop("done") else None
+            elif isinstance(check, dict) and "result" not in check and check.get("checked_at"):
+                seen = check.get("seen")
+                check["result"] = seen if isinstance(seen, str) and seen.strip() else "done"
     return left
 
 
@@ -117,7 +137,8 @@ def plan(ctx) -> list:
         if problems:
             left.append(f"{path.stem} ({', '.join(problems)})")
         if json.dumps(ledger, sort_keys=True) != before:
-            steps += ctx.rewrite(path, record, "its older shapes and its units' merges")
+            steps += ctx.rewrite(path, record, "its older shapes and its units' merges",
+                                 keep_time=True)
         units = [u for u in ledger.get("units") or [] if isinstance(u, dict)]
         opened = [u for u in units if u.get("pr_number") and u.get("status") in BEFORE_MERGE]
         if ledger.get("phase") != "done" and len(units) > 1 and opened:

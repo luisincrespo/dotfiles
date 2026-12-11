@@ -322,9 +322,12 @@ class Context:
         """@returns the path as a report shows it, with ~ for the home folder."""
         return str(path).replace(str(self.home), "~", 1) if path.is_relative_to(self.home) else str(path)
 
-    def rewrite(self, path: Path, transform: Callable[[str], str], what: str) -> list[Step]:
+    def rewrite(self, path: Path, transform: Callable[[str], str], what: str,
+                keep_time: bool = False) -> list[Step]:
         """Plan to change a file outside git by a text transform, after backing it up.
 
+        @param keep_time: keep the file's modification time, for a file whose time says something,
+            such as a ledger from before holds, whose holder was last seen when it last changed.
         @returns one step when the transform changes the file, none when it doesn't.
         """
         try:
@@ -346,7 +349,10 @@ class Context:
                 else self.backups / path.name
             backup.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, backup)
+            before = path.stat()
             path.write_text(changed, encoding="utf-8")
+            if keep_time:
+                os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
         return [self.auto(f"{self.shown(path)}: updated {what} (backup in {self.shown(self.backups)})",
                           apply)]
 

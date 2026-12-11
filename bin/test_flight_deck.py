@@ -606,6 +606,32 @@ class MigrateTest(unittest.TestCase):
         self.assertEqual([c["result"] for c in ledger["units"][0]["prod_checks"]], ["not recorded", "done"])
         self.assertTrue(fd.ledgers().finished(ledger))
 
+    def test_a_finished_tasks_older_results_read_as_recorded_and_its_file_keeps_its_time(self) -> None:
+        # Arrange
+        units = [{"id": 1, "status": "merged", "pr_number": 12, "needs_staging_verification": True,
+                  "staging_verified": {"result": "PASS (checkout flow)", "at": "2026-01-02"},
+                  "prod_checks": [{"what": "error rate", "seen": "flat", "checked_at": "2026-01-03"},
+                                  {"what": "alerts", "checked_at": "2026-01-03"}]},
+                 {"id": 2, "status": "merged", "pr_number": 13, "needs_staging_verification": True,
+                  "staging_verified": {"result": "pass: search", "note": "on staging-2"}}]
+        path = self.local / "state/tasks/acme-web-abc-7.json"
+        write(self.local, "state/tasks/acme-web-abc-7.json", json.dumps({
+            "phase": "done", "units": units,
+            "carried_over": [{"from": "acme-web-abc-6", "item": "flaky test", "tracked_in": "ABC-9"}]}))
+        os.utime(path, (1_700_000_000, 1_700_000_000))
+
+        # Act
+        fd.migrate(False, fd.Report())
+
+        # Assert
+        ledger = json.loads(path.read_text())
+        first, second = ledger["units"]
+        self.assertEqual(first["staging_verified"], {"result": "pass", "note": "checkout flow", "at": "2026-01-02"})
+        self.assertEqual(second["staging_verified"], {"result": "pass", "note": "on staging-2; search"})
+        self.assertEqual([c["result"] for c in first["prod_checks"]], ["flat", "done"])
+        self.assertTrue(fd.ledgers().finished(ledger))
+        self.assertEqual(path.stat().st_mtime, 1_700_000_000)
+
     def test_a_closed_pr_is_dropped_only_in_a_task_thats_done(self) -> None:
         # Arrange
         write(self.local, "state/tasks/acme-web-abc-5.json", json.dumps({"phase": "done", "units": [
