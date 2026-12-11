@@ -74,7 +74,9 @@ sub-skills.
   `fd-understand-task` Step 1), else `null`. `session` names the session holding the task,
   `{harness, id, name, machine, since, seen}`, written only by `ledger.py hold` (`refs/ledger.md`),
   and `touches` the files and contracts (APIs, schemas, events, flags) its units change: they're how
-  sibling tasks on the same project find and read each other (`refs/sibling-sessions.md`).
+  sibling tasks on the same project find and read each other (`refs/sibling-sessions.md`). A
+  unit's `status` goes `pending` → `executing` → `open` → `merged` or `closed`: move it with
+  `ledger.py unit <ledger> <id or branch> <status> [--pr <number>]`, which refuses any other move.
 - `TICKET_SYNC`: **on by default** when `task_ref` has a ticket AND its tracker connector (the
   Atlassian / Linear MCP) is available this session; `--no-ticket-sync` forces it off. Governs the
   `## Ticket status sync` transitions.
@@ -244,8 +246,8 @@ For each unit:
 - Create the unit's branch off its `base` in the task worktree, holding the checkout lock
   (`refs/shared-checkout.md`) until the unit's change is committed. Implement the smallest change
   that satisfies this unit, written as `Skill(fd-write-code)` says. Anything you consciously punt →
-  append to `deferred_items`. Commit (ticket-prefixed if the task has an id). Update the unit
-  `status:"executing"`.
+  append to `deferred_items`. Commit (ticket-prefixed if the task has an id). Move the unit to
+  `executing` (`ledger.py unit <ledger> <id> executing`).
 
 ### B2. Verify
 - **Reassess the split as the code grows**, before fd-self-review: a unit whose diff passes the size
@@ -293,7 +295,8 @@ For each unit:
   with when the next check is due and the command that runs it.
 - **A PR that merged or closed elsewhere:** `fd-pr-babysit --once` returns `merged` or `closed`. For a
   merge, run `Skill(fd-post-merge-cleanup)` for it as `fd-pr-merge` would have (dependents, ledger,
-  branch); for a close, mark the unit `closed` and ask the user what becomes of its work. Either
+  branch); for a close, `ledger.py unit <ledger> <id> closed` and ask the user what becomes of its
+  work. Either
   way, drop its Monitor only.
 - **`fd-pr-merge` does not confirm before merging.** A merge freeze the user announces goes in
   `fd-merge-freeze`'s record, which `fd-pr-merge` enforces. If the user adds another merge precondition
@@ -348,8 +351,10 @@ config.
   Say which of the two you established. For a failure the unit didn't cause,
   `../fd-write-code/refs/regressions.md` says what to find out next: when it broke, whose change it
   was, and whether a gate decides it.
-- **Record the outcome** in `staging_verified` as `{at, sha, result}`. On a fail, report and stop:
-  the fix is a new unit, not an edit to a merged one.
+- **Record the outcome** in `staging_verified` as `{at, sha, result}`, `result` being `pass` or
+  `fail`. On a fail, report and stop: the fix is a new unit, not an edit to a merged one. Once the
+  task's `phase` is `done`, a pass ends with `ledger.py close <ledger>`, which deletes the ledger
+  when nothing else keeps it open.
 - **Record the friction** in `e2e_friction`, as `exercise.md`'s *Note the friction* says.
   `fd-post-merge-cleanup` proposed fixes for what was recorded up to the last merge; once no unit is
   left pending verification, propose fixes for what's been recorded since, the same way (its
@@ -365,9 +370,10 @@ config.
   leaves the label on: report it and end the turn on `needs input:`.
 - **Production checks after it lands.** A unit's PR description can name checks for once it's live
   in production (its "After it lands" section, or the Working signal in its risk table). Staging
-  verification doesn't cover them. Record them on the unit as `prod_checks` at merge, run them once
-  `deploy_state_cmd` shows the unit in production, and record each result. They keep the ledger open
-  like a pending staging verification.
+  verification doesn't cover them. Record them on the unit as `prod_checks` at merge, each
+  `{check, result}`, run them once `deploy_state_cmd` shows the unit in production, and record each
+  result. They keep the ledger open like a pending staging verification, and the last result
+  recorded ends with `ledger.py close <ledger>` the same way.
 
 ## Gates (the only reasons to stop)
 
@@ -393,7 +399,8 @@ another. Push it at the end of every turn that changed it, and let one session a
 **One ledger per task; hand items across explicitly.** When one session runs two tasks, keep each
 task's work in its own ledger and its own loop. When a finished task's ledger should close but an
 item is still pending (a post-deploy check, a reminder), move it into the active task's ledger under
-`carried_over` as `{from, item, owner}`, then close the old one (`phase` `done`). On resume, handle
+`carried_over` as `{from, item, owner}`, then close the old one with `ledger.py close`; one it
+keeps for an item you moved is archived as `fd-post-merge-cleanup` Step 7 says. On resume, handle
 `carried_over` items before the task's own next step, and drop each once done.
 
 ## Project page

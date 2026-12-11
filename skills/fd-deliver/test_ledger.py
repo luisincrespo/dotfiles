@@ -204,6 +204,120 @@ class ListTest(LedgerTestCase):
         self.assertEqual(len(notes), 1)
 
 
+def unit(id: int, status: str, **fields: object) -> dict:
+    return {"id": id, "branch": f"unit-{id}", "status": status, "pr_number": None, **fields}
+
+
+class UnitTest(LedgerTestCase):
+
+    def test_a_unit_moves_along_its_way_found_by_id_or_branch(self) -> None:
+        # Arrange
+        path = self.seed("t", units=[unit(1, "executing")])
+
+        # Act
+        opened = ledger.move_unit(path, "1", "open", 12)
+        merged = ledger.move_unit(path, "unit-1", "merged", None)
+
+        # Assert
+        self.assertEqual((opened[0], merged[0]), (0, 0))
+        self.assertEqual(json.loads(path.read_text())["units"][0],
+                         unit(1, "merged", pr_number=12))
+
+    def test_a_move_it_cant_make_changes_nothing(self) -> None:
+        # Arrange
+        path = self.seed("t", units=[unit(1, "merged", pr_number=12), unit(2, "pending")])
+        before = path.read_text()
+
+        # Act
+        reopened = ledger.move_unit(path, "1", "open", None)
+        no_pr = ledger.move_unit(path, "2", "open", None)
+        other_pr = ledger.move_unit(path, "1", "merged", 13)
+
+        # Assert
+        self.assertEqual([code for code, _ in (reopened, no_pr, other_pr)], [1, 1, 1])
+        self.assertIn("can't go from merged to open", reopened[1])
+        self.assertEqual(path.read_text(), before)
+
+    def test_moving_to_where_it_is_already_writes_nothing(self) -> None:
+        # Arrange
+        path = self.seed("t", units=[unit(1, "open", pr_number=12)])
+        before = path.stat().st_mtime_ns
+
+        # Act
+        code, said = ledger.move_unit(path, "1", "open", 12)
+
+        # Assert
+        self.assertEqual(code, 0)
+        self.assertIn("already", said)
+        self.assertEqual(path.stat().st_mtime_ns, before)
+
+
+class LandedTest(LedgerTestCase):
+
+    def test_it_lands_once_no_unit_is_in_flight_and_one_merged(self) -> None:
+        # Arrange
+        cases = {
+            "merged and closed": [unit(1, "merged"), unit(2, "closed")],
+            "one still open": [unit(1, "merged"), unit(2, "open")],
+            "none merged": [unit(1, "closed")],
+            "no units": [],
+        }
+
+        # Act
+        codes = {name: ledger.landed({"units": units})[0] for name, units in cases.items()}
+
+        # Assert
+        self.assertEqual(codes, {"merged and closed": 0, "one still open": 1, "none merged": 1,
+                                 "no units": 1})
+
+
+class CloseTest(LedgerTestCase):
+
+    def test_a_finished_task_with_nothing_pending_is_deleted(self) -> None:
+        # Arrange
+        path = self.seed("t", units=[unit(1, "merged", needs_staging_verification=True,
+                                          staging_verified={"result": "pass"},
+                                          prod_checks=[{"check": "c", "result": "ok"}])])
+
+        # Act
+        code, said = ledger.close(path)
+
+        # Assert
+        self.assertEqual(code, 0)
+        self.assertIn("deleted", said)
+        self.assertFalse(path.exists())
+
+    def test_a_pending_verification_keeps_it_done_but_kept(self) -> None:
+        # Arrange
+        path = self.seed("t", units=[unit(1, "merged", needs_staging_verification=True,
+                                          staging_verified={"result": "fail"}),
+                                     unit(2, "merged", prod_checks=["alerts quiet"])],
+                         carried_over=[{"item": "x"}])
+
+        # Act
+        code, said = ledger.close(path)
+
+        # Assert
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(path.read_text())["phase"], "done")
+        for reason in ("unit 1 waits for its staging verification",
+                       "unit 2 has 1 production check(s)", "carried over"):
+            self.assertIn(reason, said)
+
+    def test_a_unit_in_flight_leaves_it_alone(self) -> None:
+        # Arrange
+        path = self.seed("t", units=[unit(1, "merged"), unit(2, "open")])
+        before = path.read_text()
+
+        # Act
+        code, said = ledger.close(path)
+
+        # Assert
+        self.assertEqual(code, 1)
+        self.assertIn("unit 2 (open)", said)
+        self.assertEqual(path.read_text(), before)
+
+
 class SharedTest(unittest.TestCase):
     """Two machines sharing their ledgers through a git backend: a bare repo standing in for the remote."""
 

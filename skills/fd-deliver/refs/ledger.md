@@ -49,6 +49,7 @@ branch.
 
 ## Closing it
 
-A task is finished when `fd-post-merge-cleanup` sets `phase` to `done` (every unit merged or closed,
-nothing left to verify), and it deletes the ledger once nothing keeps it open. Either way, the next
-push carries the change, deletion included, to the shared copy.
+A task is finished when no unit is in flight. `fd-post-merge-cleanup` then runs
+`ledger.py close`, which sets `phase` to `done` and deletes the ledger unless something still needs
+it (a pending verification, an item carried over); whoever finishes that item runs it again. Either
+way, the next push carries the change, deletion included, to the shared copy.
