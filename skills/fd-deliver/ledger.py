@@ -42,7 +42,7 @@ Exit codes: 4 when a command can't run (the ledger can't be read, or a name or a
     push    0 shared, or there's no backend; 1 the backend couldn't be reached (this machine only)
     unit    0 moved, or already there; 1 a move a unit can't make (why printed)
     landed  0 yes; 1 no (the units in flight printed, or that none merged)
-    close   0 done (deleted, or kept and why); 1 a unit is still in flight, nothing changed
+    close   0 done (deleted, or kept and for what); 1 a unit is still in flight, nothing changed
 """
 
 import argparse
@@ -407,12 +407,13 @@ def landed(ledger: dict) -> tuple[int, str]:
 
 
 def waiting(ledger: dict) -> list[str]:
-    """@returns what a task marked done still waits for: a unit not yet merged or closed, or what
-    `keeping_open` names. Empty for one not marked done, which is under way."""
+    """@returns what a task marked done still has to do, each as `unit 2's merge`: a unit not yet
+    merged or closed, or what `keeping_open` names. Empty for one not marked done, which is under
+    way."""
     if ledger.get("phase") != "done":
         return []
-    left = in_flight(ledger)
-    return (["still in flight: " + ", ".join(left)] if left else []) + keeping_open(ledger)
+    left = [f"unit {u.get('id')}'s merge" for u in units(ledger) if u.get("status") not in SETTLED]
+    return left + keeping_open(ledger)
 
 
 def finished(ledger: dict) -> bool:
@@ -422,24 +423,27 @@ def finished(ledger: dict) -> bool:
 
 
 def keeping_open(ledger: dict) -> list[str]:
-    """@returns what still needs the ledger once its units are settled: a staging verification
-    without a pass, a production check without a result, or an item carried over from another
-    task. Follow-ups never keep it: `fd-post-merge-cleanup` Step 6 routes each one out."""
+    """@returns what still needs the ledger once its units are settled, each as what's left to do
+    (`unit 1's staging verification`): a staging verification without a pass, a production check
+    without a result, or an item carried over from another task. Follow-ups never keep it:
+    `fd-post-merge-cleanup` Step 6 routes each one out."""
     reasons = []
     for unit in units(ledger):
         label = f"unit {unit.get('id')}"
         verified = unit.get("staging_verified")
         if unit.get("needs_staging_verification") and not (
                 isinstance(verified, dict) and verified.get("result") == "pass"):
-            reasons.append(f"{label} waits for its staging verification")
+            reasons.append(f"{label}'s staging verification")
         checks = unit.get("prod_checks")
         unrecorded = [c for c in checks if not (isinstance(c, dict) and c.get("result"))] \
             if isinstance(checks, list) else []
         if unrecorded:
-            reasons.append(f"{label} has {len(unrecorded)} production check(s) without a result")
+            reasons.append(f"{label}'s production check" if len(unrecorded) == 1
+                           else f"{label}'s {len(unrecorded)} production checks")
     carried = ledger.get("carried_over")
     if isinstance(carried, list) and carried:
-        reasons.append(f"{len(carried)} item(s) carried over from another task")
+        reasons.append("an item carried over from another task" if len(carried) == 1
+                       else f"{len(carried)} items carried over from other tasks")
     return reasons
 
 
@@ -459,7 +463,7 @@ def close(path: Path) -> tuple[int, str]:
         if ledger.get("phase") != "done":
             ledger["phase"] = "done"
             write(path, ledger)
-        return 0, "done, and kept: " + "; ".join(reasons)
+        return 0, "done, and kept for: " + "; ".join(reasons)
     path.unlink()
     return 0, "done, and deleted: nothing keeps it open"
 
@@ -551,6 +555,8 @@ def show(found: list[dict]) -> str:
     lines = [f"Open tasks ({len(open_tasks)}), in {where}:" if open_tasks else f"No open tasks in {where}."]
     for task in open_tasks:
         lines.append(f"  {headline(task)}")
+        if task["waiting"]:
+            lines.append(f"    still to do: {'; '.join(task['waiting'])}")
         if task["paused"]:
             lines.append(f"    paused: {task['paused']}")
         lines.append(f"    held by {task['holder'] or 'nobody'}")

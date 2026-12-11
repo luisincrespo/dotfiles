@@ -240,19 +240,23 @@ class ListTest(LedgerTestCase):
                          ["acme-web-abc-1", "acme-web-abc-2", "acme-web-abc-3", "acme-web-abc-4"])
         self.assertEqual([t["ledger"] for t in every if t["done"]], ["acme-web-abc-5"])
 
-    def test_with_finished_tasks_the_list_has_an_open_group_and_a_done_one(self) -> None:
+    def test_the_list_has_an_open_group_saying_what_is_left_and_a_done_one(self) -> None:
         # Arrange
         self.seed("acme-web-abc-1", repo="acme/web", phase="babysit")
         self.seed("acme-web-abc-2", repo="acme/web", phase="done",
                   units=[{"id": 1, "status": "merged", "pr_number": 12}])
+        self.seed("acme-web-abc-3", repo="acme/web", phase="done",
+                  units=[{"id": 1, "status": "merged", "pr_number": 13, "needs_staging_verification": True},
+                         {"id": 2, "status": "open", "pr_number": 14}])
         found, _ = ledger.tasks(include_done=True)
 
         # Act
         shown = ledger.show(found).splitlines()
 
         # Assert
-        self.assertEqual(shown[0], f"Open tasks (1), in {ledger.folder()}:")
+        self.assertEqual(shown[0], f"Open tasks (2), in {ledger.folder()}:")
         self.assertEqual(shown[1], "  acme-web-abc-1 (babysit)")
+        self.assertIn("    still to do: unit 2's merge; unit 1's staging verification", shown)
         self.assertEqual(shown[-2:], ["Done tasks (1):", "  acme-web-abc-2 (done), units 1 (merged #12)"])
 
     def test_a_path_under_the_home_folder_is_shown_from_tilde(self) -> None:
@@ -427,8 +431,8 @@ class CloseTest(LedgerTestCase):
         # Assert
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(path.read_text())["phase"], "done")
-        for reason in ("unit 1 waits for its staging verification",
-                       "unit 2 has 1 production check(s)", "carried over"):
+        for reason in ("unit 1's staging verification", "unit 2's production check",
+                       "an item carried over from another task"):
             self.assertIn(reason, said)
 
     def test_follow_ups_dont_keep_it_open(self) -> None:
