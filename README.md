@@ -115,6 +115,7 @@ links every directory there as a skill.
 | `AGENTS.md` | the rules | **portable** — the cross-tool standard for agent instructions |
 | `skills/` | the skills | **portable** — `SKILL.md` is the Agent Skills format, read by Claude Code, Codex, Gemini CLI, Cursor, Devin, Copilot and Windsurf |
 | `bin/flight-deck` | the command | set up, update and resume the deck, on any harness; catches up with breaking changes; reports drift |
+| `bin/check` | the checks | every test, and the structure skills rely on (names, references, the scripts they run); run before each push and by CI |
 | `migrations/` | catch-up | one per breaking change: what it does to each machine's own files, once |
 | `tools/claude/` | adapter | installer, settings, machine-local schemas, and the skills only Claude Code can run |
 | `tools/agents/` | adapter | links the assembled skills into `~/.agents/skills/`, read by Codex, Gemini CLI and Cursor, and the rules where those look |
@@ -255,6 +256,9 @@ git config core.hooksPath .githooks
 ```
 
 Override a false positive with `git commit --no-verify`.
+
+A third hook, `pre-push`, runs `bin/check` and stops a push it fails; CI runs the same on every
+push, with the leak audit below.
 
 Hooks only catch content on the way in. `.githooks/leak-audit` scans what is already committed —
 every message and every blob on every ref — for the same patterns. Worth a run after adding denylist
