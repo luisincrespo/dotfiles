@@ -58,10 +58,15 @@ security decision before it's a convenience.
    credential scoped to this store only: a fine-grained token for one repo, a Notion integration
    shared with one page. Never a token in config, in the state, or in a prompt. A harness with no
    credential store doesn't get the state.
-4. **What it keeps.** Git keeps every version, and neither deleting a branch nor a force-push
-   removes it (GitHub keeps old commits fetchable): only deleting the repo does. Notion keeps page
-   history. So nothing goes in that may need deleting: no secrets (`state.py` refuses
-   credential-shaped lines), no customer data, nothing an employer would need purged.
+4. **What it holds, and how it's wiped.** Task ledgers carry the work itself (requirements, plans,
+   links), and the rest names projects, people and internal URLs: for work you do for a company,
+   that company's work goes into the store. So pick one you're allowed to keep that work in, and one
+   you can wipe completely, history included, if you're ever asked to. Git keeps every version, and
+   neither deleting a branch nor a force-push removes it (GitHub keeps old commits fetchable): only
+   deleting the repo does, so a repo of its own is one you can wipe without losing anything else.
+   Notion keeps a page's history until the page is deleted and the trash emptied. Never credentials
+   or secrets, in a ledger or anywhere else in it (`state.py` refuses credential-shaped lines), and
+   never customer data.
 5. **Which harnesses get it.** Every session that can reach the backend sees all of it, and a cloud
    harness's container holds it for the session. Grant access only to harnesses already trusted
    with the work itself.
@@ -70,7 +75,7 @@ security decision before it's a convenience.
 |---|---|---|
 | None | `none` | The default. Nothing leaves the machine; cloud sessions run unconfigured |
 | A private repo of its own | `git:<url>#<branch>` | Its own access list, and deletable without touching anything else. The recommended git choice |
-| A branch of `dotfiles-private` | `git:<its url>#agents-state` | No new repo, but it shares the companion's access list, and purging it means deleting the companion. The leak guard doesn't run on it: it holds employer terms by design |
+| A branch of `dotfiles-private` | `git:<its url>#agents-state` | No new repo, but it shares the companion's access list, and wiping it, history included, means deleting the companion. The leak guard doesn't run on it: it holds employer terms by design |
 | Anything else (Notion, a bucket, a vault) | `exec:<program>` | A program of the user's (below). For Notion: an integration token shared with one private page, never a teamspace |
 
 **An `exec:` program** implements `pull`, `push`, `status` and `init`, called as `<program> <verb>
@@ -81,8 +86,10 @@ from the store on `push`, and one gone from the store goes from the folder on `p
 shared set comes in `AGENTS_STATE_SHARED`, one path a line, so the program needn't keep its own
 copy. Exit 0 when done, 2 when both sides changed one file (left for the user), anything else when
 the store refused or couldn't be reached, with the reason printed. It touches only the shared set.
-`state.py` scans that set for credentials before every push; the program guards its own store. No
-program ships for Notion yet: write one against Notion's API on the user's go.
+`state.py` scans that set for credentials before every push; the program guards its own store.
+None ships with this skill, by design: the platform is the user's choice, so the program is theirs
+too. On their go, write it in their private companion against the platform's own CLI or API. An
+MCP connector can't stand in: `state.py` runs from scripts and hooks, which can't call one.
 
 ## Setup (`setup`)
 
