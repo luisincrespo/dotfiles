@@ -422,9 +422,11 @@ that doesn't compile costs the author a CI round and the comment its credibility
   thread count (a thread resolved without a reply changes nothing else), the state of any other PR a
   comment or a cut draft rests on, and the review, review-comment and issue-comment counts with the
   latest `lastEditedAt` among them, **taken excluding the account this session posts as**, since your
-  own replies would otherwise wake you on your own previous cycle. The edit time is there because a
-  bot that adds findings by editing its comment in place changes no count: an advisory's findings
-  can sit unweighed for days that way. A bot rewriting its summary after a push costs a wake,
+  own replies would otherwise wake you on your own previous cycle. On the user's own PR, whose
+  author's agent posts as that account too, count it and reseed after each post instead: leaving
+  it out would hide every reply the author makes. The edit time is there because a bot that adds
+  findings by editing its comment in place changes no count: an advisory's findings can sit
+  unweighed for days that way. A bot rewriting its summary after a push costs a wake,
   which is the price of seeing it. A comment that only reports status (a preview deploy, test
   results, a tracker linkback) can be left out, by its marker, not its author: one bot account can
   post an advisory's findings too. A gate's verdict or reasoning isn't status: an approval bot
