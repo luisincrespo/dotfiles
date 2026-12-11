@@ -66,6 +66,7 @@ def lock_dir(worktree: str) -> Path:
 
 
 def now() -> datetime:
+    """@returns the time now, in UTC."""
     return datetime.now(timezone.utc)
 
 
@@ -85,6 +86,7 @@ def holder(folder: Path) -> Optional[dict]:
 
 
 def describe(owner: dict) -> str:
+    """@returns who holds a lock and since when, noting a hold long enough that its session may have died."""
     since = owner.get("at") or "an unknown time"
     line = f"held by {owner.get('owner')}" + (f" (PR {owner['pr']})" if owner.get("pr") else "")
     line += f" since {since}"
@@ -112,11 +114,15 @@ def take(worktree: str, purpose: str, pr: Optional[int]) -> tuple[int, str]:
 
 
 def holds(worktree: str, token: str) -> bool:
+    """@returns whether `token` holds the worktree's lock."""
     owner = holder(lock_dir(worktree))
     return bool(owner) and owner.get("owner") == token
 
 
 def release(worktree: str, token: str) -> tuple[int, str]:
+    """Release the worktree's lock when `token` holds it.
+
+    @returns the exit code, and what to say."""
     folder = lock_dir(worktree)
     owner = holder(folder)
     if owner is None:
@@ -129,6 +135,7 @@ def release(worktree: str, token: str) -> tuple[int, str]:
 
 
 def git(cwd: str, *args: str) -> subprocess.CompletedProcess:
+    """Run git in `cwd`, never stopping to prompt for credentials."""
     return subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True,
                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
 

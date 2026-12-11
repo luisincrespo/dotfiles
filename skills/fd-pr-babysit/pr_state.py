@@ -57,6 +57,7 @@ _PR = re.compile(r"^(github|gitlab):(.+)[#!](\d+)$")
 
 
 def folder() -> Path:
+    """@returns the folder PR state files live in on this machine."""
     return Path.home() / ".claude" / "cache" / "deliver"
 
 
@@ -91,6 +92,9 @@ def save(path: Path, state: dict) -> None:
 
 
 def queue(path: Path, what: str) -> str:
+    """Queue work for when the PR's branch is checked out, once per kind of work.
+
+    @returns what to say: `queued`, or `already queued`."""
     state = load(path)
     if any(isinstance(item, dict) and item.get("what") == what for item in state["needs_checkout"]):
         return f"already queued: {what}"
@@ -101,6 +105,9 @@ def queue(path: Path, what: str) -> str:
 
 
 def done(path: Path, what: str) -> str:
+    """Take work off the queue.
+
+    @returns what to say: `done`, or `not queued`."""
     state = load(path)
     left = [i for i in state["needs_checkout"] if not (isinstance(i, dict) and i.get("what") == what)]
     if len(left) == len(state["needs_checkout"]):
@@ -139,6 +146,9 @@ def body_ours(path: Path, body: str) -> tuple[int, str]:
 
 
 def body_mark(path: Path, body: str) -> str:
+    """Record a description as the one the skills wrote.
+
+    @returns what to say."""
     state = load(path)
     state["managed_body_hash"] = body_hash(body)
     save(path, state)
