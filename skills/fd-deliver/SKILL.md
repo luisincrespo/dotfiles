@@ -72,11 +72,10 @@ sub-skills.
   `{tracker, id, url, current_status}` when the task has an associated ticket, else `null`.
   `project_ref` holds `{url, title, source}` when the task has a project background page (see
   `fd-understand-task` Step 1), else `null`. `session` names the session holding the task,
-  `{harness, id, name, machine, since, seen}`, written only by `ledger.py hold` (`refs/ledger.md`),
-  and `touches` the files and contracts (APIs, schemas, events, flags) its units change: they're how
+  written only by `ledger.py hold` (`refs/ledger.md`), and `touches` the files and contracts (APIs, schemas, events, flags) its units change: they're how
   sibling tasks on the same project find and read each other (`refs/sibling-sessions.md`). A
   unit's `status` goes `pending` → `executing` → `open` → `merged` or `closed`: move it with
-  `ledger.py unit <ledger> <id or branch> <status> [--pr <number>]`, which refuses any other move.
+  `ledger.py unit`, which refuses a move that order doesn't allow (a merged unit is final).
 - `TICKET_SYNC`: **on by default** when `task_ref` has a ticket AND its tracker connector (the
   Atlassian / Linear MCP) is available this session; `--no-ticket-sync` forces it off. Governs the
   `## Ticket status sync` transitions.
@@ -296,8 +295,7 @@ For each unit:
 - **A PR that merged or closed elsewhere:** `fd-pr-babysit --once` returns `merged` or `closed`. For a
   merge, run `Skill(fd-post-merge-cleanup)` for it as `fd-pr-merge` would have (dependents, ledger,
   branch); for a close, `ledger.py unit <ledger> <id> closed` and ask the user what becomes of its
-  work. Either
-  way, drop its Monitor only.
+  work. Either way, drop its Monitor only.
 - **`fd-pr-merge` does not confirm before merging.** A merge freeze the user announces goes in
   `fd-merge-freeze`'s record, which `fd-pr-merge` enforces. If the user adds another merge precondition
   the platform can't see (a release in progress) and then steps away, pause the task rather than let the

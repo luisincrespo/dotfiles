@@ -25,7 +25,8 @@ class LedgerTestCase(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.local = Path(self.tmp.name) / "local"
-        self.env = mock.patch.dict(os.environ, {"AGENTS_LOCAL": str(self.local), "AGENTS_STATE": "none"})
+        self.env = mock.patch.dict(os.environ, {"AGENTS_LOCAL": str(self.local), "AGENTS_STATE": "none",
+                                                "HOME": str(Path(self.tmp.name) / "home")})
         self.env.start()
         ledger.folder().mkdir(parents=True)
 
@@ -65,6 +66,7 @@ class HoldTest(LedgerTestCase):
     def test_its_holder_checking_again_soon_writes_nothing(self) -> None:
         # Arrange
         path = self.seed("acme-web-abc-1", session={"id": "s1", "machine": ledger.machine(),
+                                                    "machine_id": ledger.machine_id(),
                                                     "seen": ago(minutes=10)})
         before = path.read_text()
 
@@ -127,18 +129,32 @@ class HoldTest(LedgerTestCase):
         self.assertIn("took it over from web-abc", said)
         self.assertEqual(self.session(path)["id"], "s2")
 
-    def test_a_ledger_from_before_seen_dates_its_holder_by_the_file(self) -> None:
-        # Arrange
-        path = self.seed("acme-web-abc-1", session={"harness": "claude-code", "id": "s1",
+    def test_a_holder_recorded_before_holds_were_checked_is_free(self) -> None:
+        # Arrange: the old prose wrote `session` with whatever id it had, never `since` nor `seen`
+        path = self.seed("acme-web-abc-1", session={"harness": "claude-code", "id": "job-7",
                                                     "name": "web-abc"})
-        old = (datetime.now(timezone.utc) - timedelta(days=2)).timestamp()
-        os.utime(path, (old, old))
+
+        # Act
+        code, said, wrote = ledger.hold(path, "s1", "claude-code", None, take=False)
+
+        # Assert
+        self.assertEqual((code, wrote), (0, True))
+        self.assertIn("nobody held it", said)
+        self.assertEqual((self.session(path)["id"], self.session(path)["name"]), ("s1", "web-abc"))
+
+    def test_a_holder_on_another_machine_of_the_same_name_isnt_called_this_one(self) -> None:
+        # Arrange: cloud containers share a hostname, so the name alone can't tell them apart
+        path = self.seed("acme-web-abc-1", session={"id": "s1", "machine": ledger.machine(),
+                                                    "machine_id": "elsewhere", "since": ago(hours=1),
+                                                    "seen": ago(minutes=5)})
 
         # Act
         _, said, _ = ledger.hold(path, "s2", None, None, take=False)
+        listed = ledger.summary(path, json.loads(path.read_text()), datetime.now(timezone.utc))
 
         # Assert
-        self.assertIn("last seen 2d ago: gone quiet", said)
+        self.assertNotIn("this machine", said)
+        self.assertFalse(listed["here"])
 
     def test_a_missing_ledger_is_an_error(self) -> None:
         # Arrange
@@ -147,6 +163,18 @@ class HoldTest(LedgerTestCase):
         # Act, Assert
         with self.assertRaises(ValueError):
             ledger.hold(path, "s1", None, None, take=False)
+
+    def test_a_missing_ledger_exits_apart_from_a_no(self) -> None:
+        # Arrange
+        out = io.StringIO()
+
+        # Act
+        with contextlib.redirect_stderr(out), contextlib.redirect_stdout(out):
+            codes = [ledger.main([command, "nothing"]) for command in ("landed", "close")]
+            codes.append(ledger.main(["unit", "nothing", "1", "merged", "--pr", "3"]))
+
+        # Assert
+        self.assertEqual(codes, [ledger.CANT_RUN] * 3)
 
 
 class ListTest(LedgerTestCase):
@@ -277,6 +305,18 @@ class UnitTest(LedgerTestCase):
         self.assertEqual(json.loads(path.read_text())["units"][0]["status"], "merged")
 
 
+    def test_a_merge_is_recorded_from_wherever_the_unit_was_left(self) -> None:
+        # Arrange: its PR merged before anyone recorded it open
+        path = self.seed("t", units=[unit(1, "executing", branch="feat/x")])
+
+        # Act
+        code, said = ledger.move_unit(path, "feat/x", "merged", 12)
+
+        # Assert
+        self.assertEqual(code, 0, said)
+        self.assertEqual(json.loads(path.read_text())["units"][0]["status"], "merged")
+
+
 class LandedTest(LedgerTestCase):
 
     def test_it_lands_once_no_unit_is_in_flight_and_one_merged(self) -> None:
@@ -328,6 +368,17 @@ class CloseTest(LedgerTestCase):
         for reason in ("unit 1 waits for its staging verification",
                        "unit 2 has 1 production check(s)", "carried over"):
             self.assertIn(reason, said)
+
+    def test_follow_ups_dont_keep_it_open(self) -> None:
+        # Arrange: Step 6 routes each one out, filed or not
+        path = self.seed("t", units=[unit(1, "merged")], deferred_items=["a"], e2e_friction=["b"])
+
+        # Act
+        code, said = ledger.close(path)
+
+        # Assert
+        self.assertEqual(code, 0)
+        self.assertFalse(path.exists(), said)
 
     def test_a_unit_in_flight_leaves_it_alone(self) -> None:
         # Arrange
@@ -409,13 +460,70 @@ class ResolveTest(LedgerTestCase):
 
     def test_a_bare_name_is_found_in_the_ledger_folder(self) -> None:
         # Arrange
-        names = ["acme-web-abc-1", "acme-web-abc-1.json"]
+        names = ["acme-web-abc-1", "acme-web-abc-1.json", str(ledger.folder() / "acme-web-abc-1.json")]
 
         # Act
         paths = [ledger.resolve(name) for name in names]
 
         # Assert
-        self.assertEqual(paths, [ledger.folder() / "acme-web-abc-1.json"] * 2)
+        self.assertEqual(paths, [ledger.folder() / "acme-web-abc-1.json"] * 3)
+
+    def test_no_name_reaches_a_file_outside_the_ledger_folder(self) -> None:
+        # Arrange
+        outside = Path(self.tmp.name) / "app.json"
+        outside.write_text("{}")
+        names = [str(outside), "../app", "~/app.json", ".acme.json.tmp"]
+
+        # Act, Assert
+        for name in names:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                ledger.resolve(name)
+        self.assertTrue(outside.exists())
+
+    def test_a_file_of_that_name_in_the_current_folder_is_ignored(self) -> None:
+        # Arrange
+        planted = Path(self.tmp.name) / "acme-web-abc-1.json"
+        planted.write_text("{}")
+
+        # Act
+        before = os.getcwd()
+        os.chdir(self.tmp.name)
+        try:
+            path = ledger.resolve("acme-web-abc-1.json")
+        finally:
+            os.chdir(before)
+
+        # Assert
+        self.assertEqual(path, ledger.folder() / "acme-web-abc-1.json")
+
+    def test_a_ledger_left_in_the_old_folder_is_moved_in_when_asked_for(self) -> None:
+        # Arrange
+        old = ledger.old_folder() / "task-acme-web-abc-1.json"
+        old.parent.mkdir(parents=True)
+        old.write_text(json.dumps({"phase": "babysit", "units": []}))
+
+        # Act
+        path = ledger.resolve("acme-web-abc-1")
+
+        # Assert
+        self.assertEqual(json.loads(path.read_text())["phase"], "babysit")
+        self.assertFalse(old.exists())
+
+
+class ShapeTest(LedgerTestCase):
+
+    def test_a_ledger_of_the_wrong_shape_is_noted_not_fatal(self) -> None:
+        # Arrange
+        self.seed("acme-web-abc-1", units=5, carried_over=3)
+        self.seed("acme-web-abc-2")
+
+        # Act
+        found, notes = ledger.tasks()
+        code = ledger.landed(json.loads((ledger.folder() / "acme-web-abc-1.json").read_text()))[0]
+
+        # Assert
+        self.assertEqual([t["ledger"] for t in found], ["acme-web-abc-1", "acme-web-abc-2"])
+        self.assertEqual((notes, code), ([], 1))
 
 
 if __name__ == "__main__":

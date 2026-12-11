@@ -13,8 +13,9 @@ session on this machine, another machine, a cloud session. Without one it stays 
 - **End every turn that changed the ledger with `ledger.py push <ledger> -m "<what changed>"`.**
   Not after each write: a turn's last state is what another session needs.
 - A backend that can't be reached doesn't stop the task: the scripts say so and go on with this
-  machine's copy. Say in the turn's report that other machines won't see the change yet. Exit 2
-  names a file both sides changed: tell the user, and don't pick a side.
+  machine's copy (`push` exits 1 then). Say in the turn's report that other machines won't see the
+  change yet. Exit 2 names a file both sides changed: tell the user, and don't pick a side; once
+  they choose, `../fd-shared-state/state.py resolve <file> --keep here|there` settles it.
 
 ## Holding a task
 
@@ -24,18 +25,20 @@ reply to a question you asked. Under Claude Code it needs nothing more; another 
 `--session <its session id>` and `--harness <name>`. Pass `--name <session name>` once the session
 is named (A1). A new ledger is taken by the first `hold` after it's seeded.
 
-- **Exit 0**: this session holds it. Carry on. `hold` refreshes `seen` at most hourly, so a task
-  whose loop is running never looks quiet.
+- **Exit 0**: this session holds it. Carry on.
 - **Exit 3 on a firing** (the task's loop, a Monitor, `fd-pr-babysit` under `--task-slug`): another
   session took the task over. Stand down: release the checkout lock if this session holds it, stop
   the task's loop and every Monitor of it, write nothing more to the ledger, and say
-  `deliver: task <slug> is held by <holder> now; this session stopped watching it.` A unit branch
+  `result: task <slug> is held by <holder> now; this session stopped watching it.` A unit branch
   here with commits its remote lacks is work the new holder can't see: name each and end the turn
-  on `needs input:`, since pushing it is the user's call.
+  on `needs input:` instead, since pushing it is the user's call.
 - **Exit 3 on a turn the user started**: tell the user who holds it, where, and when it was last
   seen, and ask whether to take it over here; the other session stands down at its next check. Take
   it without asking, saying so in a line, when the holder has gone quiet (`hold` says so: three
   hours unseen) and, on this machine, isn't among the harness's live sessions.
+- **Exit 2 or 4**: it couldn't check: the shared state conflicts, or the ledger can't be read
+  (the task closed since, or the name is wrong). Drive nothing this turn: tell the user what it
+  printed and end the turn on `needs input:`. A loop whose task closed stops itself.
 - **Taking it over** is `ledger.py hold <ledger> --take`. A session continuing another's own
   conversation (a respawn or a fork of it) is that session: it takes the task over without asking.
 
@@ -51,6 +54,6 @@ branch.
 
 A task is finished when no unit is in flight. `fd-post-merge-cleanup` then runs
 `ledger.py close`, which sets `phase` to `done` and deletes the ledger unless something still needs
-it (a pending verification, an item carried over); whoever finishes that item runs it again. It
+it; whoever finishes that item runs it again. It
 pushes the change, deletion included, to the shared copy. A store keeps its history, though: the
 ledger's earlier versions stay in it until the store itself is deleted.
