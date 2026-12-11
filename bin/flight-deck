@@ -73,8 +73,7 @@ PERSONAL_LAYER = (
 )
 """One person's taste, which the README's *Make it yours* table lists: keep the two in step."""
 
-CITED_RULES = (5, 8, 10, 12, 13)
-"""Rules the skills cite by number, which a private rules file must keep."""
+_CITED_RULE = re.compile(r"(?:global rule|`AGENTS\.md` rule) (\d+)")
 
 OVERLAID = ("skills/", "AGENTS.md")
 """Where a private file replaces the public one at its path. The stable settings merge instead."""
@@ -764,13 +763,23 @@ def new_config_keys(local: Path, dry: bool) -> list[str]:
     return new
 
 
+def cited_rules(public: Path = PUBLIC) -> set[int]:
+    """@returns the global rules the platform's skills cite by number, read from the skills
+    themselves so a new citation can't be missed."""
+    cited: set[int] = set()
+    for root in SKILL_ROOTS:
+        for doc in (public / root).rglob("*.md"):
+            cited.update(int(n) for n in _CITED_RULE.findall(doc.read_text(encoding="utf-8")))
+    return cited
+
+
 def missing_cited_rules(private: Path) -> list[int]:
     """@returns the rules the skills cite by number that a private rules file doesn't have."""
     rules = private / "AGENTS.md"
     if not rules.is_file():
         return []
     have = {int(n) for n in re.findall(r"^\s*(\d+)\.\s", rules.read_text(encoding="utf-8"), re.M)}
-    return [n for n in CITED_RULES if n not in have]
+    return sorted(n for n in cited_rules() if n not in have)
 
 
 def can_push(repo: Path) -> Optional[bool]:
