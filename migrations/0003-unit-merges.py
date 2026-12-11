@@ -152,7 +152,7 @@ def plan(ctx) -> list:
             "merge won't run its last-unit steps"))
     if left:
         steps.append(ctx.tell(
-            "these ledgers hold something this couldn't translate, so `flight-deck tasks` lists them "
-            "as open until you settle it: " + "; ".join(left) + ". Settle each unit with "
+            "check these by hand: this couldn't tell how they ended, so they stay on the open list: "
+            + "; ".join(left) + ". Record each unit with "
             "`~/.claude/skills/fd-deliver/ledger.py unit <ledger> <unit> merged|dropped`"))
     return steps
