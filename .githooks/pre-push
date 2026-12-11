@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 #
 # Run the platform's checks (bin/check) on what a push sends, before it leaves the machine: the
-# tests, and the structure the skills rely on. They run on each pushed commit, not on the working
-# tree, which can hold other sessions' uncommitted edits. A repo with no bin/check, such as the
-# private companion, which gets a copy of these hooks, pushes as before.
+# tests, and the structure the skills rely on. They run on the commit at the tip of each ref the push
+# sends, not on the working tree, which can hold other sessions' uncommitted edits, and say nothing
+# unless they fail. A repo with no bin/check, such as the private companion, which gets a copy of
+# these hooks, pushes as before.
 #
 # A failure is something to fix, not to skip: CI runs the same checks on every push.
 
@@ -29,15 +30,16 @@ while read -r _ sha _ _; do
   checked+="$sha "
   where="$root"
   if [[ "$sha" != "$(git -C "$root" rev-parse HEAD)" || -n "$(git -C "$root" status --porcelain)" ]]; then
-    where="$(mktemp -d)/pushed"
-    trees+=("$where")
-    if ! git -C "$root" worktree add --quiet --detach "$where" "$sha"; then
+    spare="$(mktemp -d)" && where="${spare}/pushed" && trees+=("$where")
+    if [[ -z "$spare" ]] || ! git -C "$root" worktree add --quiet --detach "$where" "$sha"; then
       echo "pre-push: couldn't check out ${sha:0:12} to check it, so nothing was pushed." >&2
       exit 1
     fi
   fi
   [[ -x "${where}/bin/check" ]] || continue
-  if ! "${where}/bin/check" >&2; then
+  # stdin is the ref list this loop reads, so the checks get none of it.
+  if ! said="$("${where}/bin/check" 2>&1 </dev/null)"; then
+    printf '%s\n' "$said" >&2
     echo "pre-push: bin/check failed on ${sha:0:12}, so nothing was pushed. Fix what it names, then push again." >&2
     exit 1
   fi

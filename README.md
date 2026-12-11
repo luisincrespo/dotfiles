@@ -258,7 +258,7 @@ git config core.hooksPath .githooks
 Override a false positive with `git commit --no-verify`.
 
 A third hook, `pre-push`, runs `bin/check` and stops a push it fails; CI runs the same on every
-push, with the leak audit below.
+push, with the leak audit below (all but your private denylist, which this public repo never holds).
 
 Hooks only catch content on the way in. `.githooks/leak-audit` scans what is already committed —
 every message and every blob on every ref — for the same patterns. Worth a run after adding denylist
