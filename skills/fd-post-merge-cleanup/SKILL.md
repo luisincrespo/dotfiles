@@ -3,9 +3,9 @@ name: fd-post-merge-cleanup
 description: >-
   Clean up after a merged MR/PR. Advances stacked dependents (retarget off the disappearing base,
   merge forward), deletes the merged branch and its worktree, clears the per-PR state file, moves
-  the tracker ticket to Done, and turns the task's deferred items, and the friction its testing
-  hit, into follow-ups, proposing them for approval before filing anything. Normally triggered by
-  fd-pr-merge.
+  the tracker ticket to Done, marks the Slack review request merged with a reaction, and turns
+  the task's deferred items, and the friction its testing hit, into follow-ups, proposing them
+  for approval before filing anything. Normally triggered by fd-pr-merge.
 allowed-tools:
   - Bash(glab api:*)
   - Bash(glab mr list:*)
@@ -142,6 +142,9 @@ Same gate as Step 5.5. List the other open tickets assigned to the user in the t
 ## Step 5.7: Tell the area's owners
 Every unit, not just the last. When local config `project_roles` has a role, in any project, whose `paths` the merged PR's changed files fall in, leave it a note in its `inbox/` folder (`../fd-own/SKILL.md` Config says where; a new file named `<UTC timestamp>-pr-<number>.md`): the PR's number, title and link, the files in its area, and what changed for it. Push it when the user chose a shared state backend (`../fd-shared-state/SKILL.md`), since the role may run on another machine. When `ListAgents` lists the role's session (its `name`), also send it a one-line nudge with `SendMessage` that its inbox has a new note. The inbox is what keeps the notice: a session can stop before it reads a message, and a role learns what changed in its area this way instead of from a dashboard that reads wrong. No such role → skip silently.
 
+## Step 5.8: Mark the review request merged
+Every unit, when local config `merged_reaction` names an emoji. Find the Slack messages in which the user asked for this PR's review: search the user's own messages for the PR's URL, posted since it opened, and keep only the ones asking for review, not their other mentions of it. React to each with that emoji (`slack_add_reaction`), never a reply: whoever claimed or skimmed the request sees it's merged without one more message in the channel. A request that announced a stack gets the reaction only once every PR it lists has merged, or it tells readers the rest merged too. No request found, or no Slack connector this session → skip silently.
+
 ## Step 6: Raise deferred follow-ups and testing fixes (approval-gated)
 This is the pipeline's loop-closer beyond a plain merge + cleanup. Only run when `--task-slug` is set AND this was the **last** unit of the task (all `units[]` in the ledger are `status:"merged"`). If earlier units remain open, skip for now — the last unit's cleanup will do it.
 
@@ -214,6 +217,6 @@ What recurs at this stage: a stacked-dependent step that needed doing by hand; a
 - Branch/worktree deletion happens ONLY here, only after a confirmed merge, only for the merged `<source_branch>`, always from `<main_root>`. Never delete an unmerged branch. Retarget stacked dependents (Step 1) **before** deleting the base.
 - Never switch branches, and never remove a `fd-deliver` task's worktree while another of its units is unmerged, or any worktree with uncommitted changes. The only branches deleted besides `<source_branch>` are its worktree's `worktree-<name>` placeholder (Step 4) and the ledger's `branch_left` ones, each already confirmed merged.
 - Never `--force` a push. `--no-verify` only for the sanctioned Step-1 forward-merge case. Leave `rm -rf` out of any broad allowlist — `worktree remove --force` covers the normal case; the `rm -rf` fallback stays prompt-gated.
-- **Never file a follow-up ticket/issue without explicit user approval** (Step 6). Never send Slack messages.
+- **Never file a follow-up ticket/issue without explicit user approval** (Step 6). Never send Slack messages: Step 5.8's reaction is the only Slack write, and only on the user's own review request.
 - The **Done** ticket transition (Step 5.5) is forward-only and gated on `ticket_sync.enabled` (a personal-backlog page is exempt) — never move a ticket backward or fight a manual status; skip silently if the tracker MCP is absent.
 - **Permissions note.** `git push origin --delete`, `git worktree unlock`, `git worktree prune`, and `gh issue create` may prompt the first time — expected; an agent can't self-grant them. Add Bash rules yourself for zero-prompt cleanup if desired; keep `rm -rf` out.
