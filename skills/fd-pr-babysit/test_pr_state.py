@@ -119,5 +119,35 @@ class BodyHashTest(unittest.TestCase):
         self.assertEqual(len(hashes), 2)
 
 
+
+class BodyOursTest(StateTestCase):
+
+    def test_the_description_the_skills_wrote_is_theirs_until_someone_edits_it(self) -> None:
+        # Arrange
+        written = "## Summary\nDoes a thing.\n"
+        pr_state.body_mark(self.path, written)
+
+        # Act
+        unchanged = pr_state.body_ours(self.path, written + "\n<!-- pr:screenshots:start -->x<!-- pr:screenshots:end -->")
+        edited = pr_state.body_ours(self.path, "## Summary\nDoes a thing, says a person.\n")
+
+        # Assert
+        self.assertEqual((unchanged[0], edited[0]), (0, 1))
+
+    def test_a_fingerprint_from_before_the_script_carries_over_instead_of_reading_as_an_edit(self) -> None:
+        # Arrange
+        self.path.parent.mkdir(parents=True)
+        self.path.write_text(json.dumps({"metadata_synced_head_sha": "abc", "managed_body_hash": "4f1c9e"}))
+        body = "## Summary\nDoes a thing.\n"
+
+        # Act
+        first = pr_state.body_ours(self.path, body)
+        edited = pr_state.body_ours(self.path, "## Summary\nSomething else.\n")
+
+        # Assert
+        self.assertEqual(first[0], 0)
+        self.assertEqual(self.state()["managed_body_hash"], pr_state.body_hash(body))
+        self.assertEqual(edited[0], 1)
+
 if __name__ == "__main__":
     unittest.main()
