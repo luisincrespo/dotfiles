@@ -132,6 +132,65 @@ class GitBackendTest(unittest.TestCase):
         self.assertIn("config.json", out)
         self.assertEqual((self.b / "config.json").read_text(), '{"v": "b"}')
 
+    def test_a_conflict_is_settled_on_the_side_the_user_keeps(self) -> None:
+        for keep, kept in (("here", '{"v": "b"}'), ("there", '{"v": "a"}')):
+            with self.subTest(keep=keep):
+                # Arrange
+                self.tearDown()
+                self.setUp()
+                self.write(self.a, "config.json", '{"v": 0}')
+                self.on(self.a, "init", "--from-local")
+                self.on(self.b, "pull")
+                self.write(self.a, "config.json", '{"v": "a"}')
+                self.on(self.a, "push")
+                self.write(self.b, "config.json", '{"v": "b"}')
+                self.assertEqual(self.on(self.b, "push")[0], 2)
+
+                # Act
+                code, out = self.on(self.b, "resolve", "config.json", "--keep", keep)
+                self.on(self.a, "pull")
+
+                # Assert
+                self.assertEqual(code, 0, out)
+                self.assertEqual(((self.a / "config.json").read_text(),
+                                  (self.b / "config.json").read_text()), (kept, kept))
+
+    def test_a_deletion_against_a_change_is_settled_too(self) -> None:
+        # Arrange: a task closed on one machine while the other changed its ledger
+        ledger = "state/tasks/acme-web-1.json"
+        self.write(self.a, ledger, '{"phase": "babysit"}')
+        self.on(self.a, "init", "--from-local")
+        self.on(self.b, "pull")
+        (self.a / ledger).unlink()
+        self.on(self.a, "push")
+        self.write(self.b, ledger, '{"phase": "babysit", "session": {"id": "s2"}}')
+        self.assertEqual(self.on(self.b, "push")[0], 2)
+
+        # Act
+        code, out = self.on(self.b, "resolve", ledger, "--keep", "there")
+
+        # Assert
+        self.assertEqual(code, 0, out)
+        self.assertFalse((self.b / ledger).exists())
+        self.assertNotIn(ledger, self.remote_files())
+
+    def test_resolve_refuses_a_file_not_in_conflict(self) -> None:
+        # Arrange
+        self.write(self.a, "config.json", '{"v": 0}')
+        self.on(self.a, "init", "--from-local")
+        self.on(self.b, "pull")
+        self.write(self.a, "config.json", '{"v": "a"}')
+        self.on(self.a, "push")
+        self.write(self.b, "config.json", '{"v": "b"}')
+
+        # Act
+        code, out = self.on(self.b, "resolve", "commit-denylist.txt", "--keep", "here")
+
+        # Assert
+        self.assertEqual(code, 1)
+        self.assertIn("config.json", out)
+        self.assertEqual((self.b / "config.json").read_text(), '{"v": "b"}')
+
     def test_a_task_ledger_reaches_the_other_machine_but_a_half_written_one_doesnt(self) -> None:
         # Arrange
         self.write(self.a, "config.json", "{}")

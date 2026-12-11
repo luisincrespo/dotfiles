@@ -108,7 +108,9 @@ program ships for Notion yet: write one against Notion's API on the user's go.
   (`fd-own` Step 1, its inbox), and before acting on config another session may have updated.
 - **Push right after writing shared state**: role notes and inbox notes (`fd-own` Step 4,
   `fd-post-merge-cleanup`'s note to a role), a config change, a new project skill.
-- **Exit 2** names the file both sides changed: tell the user, and don't pick a side.
+- **Exit 2** names the file both sides changed: tell the user, and don't pick a side. Once they
+  choose, `state.py resolve <file> --keep here` (this machine's copy) or `--keep there` (the shared
+  one) settles it and shares the result; an `exec:` backend's program settles its own.
 - **A refused push** leaves the change on this machine only: say so in the turn's report, since
   other sessions won't see it.
 
