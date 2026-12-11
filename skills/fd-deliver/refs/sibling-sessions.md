@@ -8,16 +8,18 @@ itself.
 
 ## Finding them
 
-A sibling is another open task for the same project: a ledger in the ledger folder whose
-`project_ref.url` matches this one's, with a unit not yet `merged` or `closed`. Its ledger is the
-first source, and any harness can read it: `plan_summary`, its `units` and their branches, and
-`touches`, the files and contracts its work changes. That works even when its session isn't
-running.
+A sibling is another open task for the same project: one `ledger.py list --project <this task's
+project_ref.url>` lists (the script is in this skill's folder; add `--json` to read it), with a unit
+not yet `merged` or `closed`. The list pulls the shared state first, so it includes tasks run on the
+user's other machines and in cloud sessions. Its ledger is the first source, and any harness can
+read it: `plan_summary`, its `units` and their branches, and `touches`, the files and contracts its
+work changes. That works even when its session isn't running.
 
 To ask something the ledger doesn't say, you need its live session: its ledger's `session`, if
-that session is in the harness's list of live sessions on this machine. Without a `session` in its
-ledger, a live session named with the project's prefix (`session_name_prefixes`) is likely it;
-check its ledger agrees before relying on it.
+that session is in the harness's list of live sessions on this machine. One on another machine
+(`session.machine`) can't be reached from here. Without a `session` in its ledger, a live session
+named with the project's prefix (`session_name_prefixes`) is likely it; check its ledger agrees
+before relying on it.
 
 ## Talking to them
 

@@ -31,10 +31,10 @@ implying it ran: a watch nothing re-runs isn't a watch.
 
 ## Where state lives
 
-Everything the skills remember between sessions is files on one machine: local config, role notes
-and inboxes, the freeze record and the run logs under `~/.agents/local/`, and task ledgers under
-`~/.claude/cache/deliver/`, a plain folder any harness on that machine reads despite its name.
-Sessions on one machine share it whatever harness runs them. A cloud session, in a container of its
-own, sees none of it: what it needs reaches it only through the backend the user chose with the
-`fd-shared-state` skill. With none, it runs on the skills' defaults, sees no freeze, and its ledger
-goes with its container: say so when that matters to what it's doing.
+Everything the skills remember between sessions is files on one machine, under `~/.agents/local/`:
+local config, role notes and inboxes, the freeze record, task ledgers and the run logs. Sessions on
+one machine share it whatever harness runs them. A cloud session, in a container of its own, sees
+none of it: what it needs reaches it only through the backend the user chose with the
+`fd-shared-state` skill. With none, it runs on the skills' defaults, sees no freeze, can't resume a
+task started elsewhere, and its own ledger goes with its container: say so when that matters to
+what it's doing.

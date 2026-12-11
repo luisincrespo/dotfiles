@@ -7,6 +7,8 @@ description: >-
   already in flight and enter at the right stage. Composes fd-understand-task, fd-self-review, fd-pr-open,
   fd-pr-babysit, fd-pr-merge and fd-post-merge-cleanup, so reach for those directly only when you want a
   single stage.
+allowed-tools:
+  - Bash(~/.claude/skills/fd-deliver/ledger.py:*)
 ---
 
 # fd-deliver
@@ -56,20 +58,22 @@ sub-skills.
 - `PROTECTED_BRANCHES`: `["main", "master", "stage-*"]` + `protected_branches_extra`. Entries are
   **glob patterns**: a bare name matches exactly, `*` matches any run of characters. A branch is
   protected if it matches any entry.
-- **Task ledger**: `~/.claude/cache/deliver/task-<repo-with-slashes-as-dashes>-<task-slug>.json`
+- **Task ledger**: `~/.agents/local/state/tasks/<repo-with-slashes-as-dashes>-<task-slug>.json`,
+  which the shared state carries to the user's other machines and cloud sessions (`refs/ledger.md`)
   ```json
-  {"task_ref":null,"project_ref":null,"session":null,"touches":[],"requirements":null,"acceptance":null,"plan_summary":null,"phase":"understand","worktree":null,"paused":null,
+  {"repo":null,"task_ref":null,"project_ref":null,"session":null,"touches":[],"requirements":null,"acceptance":null,"plan_summary":null,"phase":"understand","worktree":null,"paused":null,
    "deferred_items":[],"e2e_friction":[],"carried_over":[],
    "ticket_sync":{"enabled":false,"in_progress":false,"in_review":false,"done":false},
    "units":[{"id":1,"title":null,"branch":null,"base":null,"kind":"independent","depends_on":null,"pr_number":null,"status":"pending","needs_staging_verification":false,"staging_watch":null,"staging_verified":null,"prod_checks":[]}]}
   ```
   `task_slug` = the ticket id if there is one (lowercased, e.g. `abc-1234`), else a short kebab slug
-  of the task or branch. `task_ref` holds `{tracker, id, url, current_status}` when the task has an
-  associated ticket, else `null`. `project_ref` holds `{url, title, source}` when the task has a
-  project background page (see `fd-understand-task` Step 1), else `null`. `session` holds
-  `{harness, id, name}` for the session running the task, and `touches` the files and contracts
-  (APIs, schemas, events, flags) its units change: they're how sibling tasks on the same project
-  find and read each other (`refs/sibling-sessions.md`).
+  of the task or branch. `repo` is the repo's path on its host (`owner/name`). `task_ref` holds
+  `{tracker, id, url, current_status}` when the task has an associated ticket, else `null`.
+  `project_ref` holds `{url, title, source}` when the task has a project background page (see
+  `fd-understand-task` Step 1), else `null`. `session` names the session holding the task,
+  `{harness, id, name, machine, since, seen}`, written only by `ledger.py hold` (`refs/ledger.md`),
+  and `touches` the files and contracts (APIs, schemas, events, flags) its units change: they're how
+  sibling tasks on the same project find and read each other (`refs/sibling-sessions.md`).
 - `TICKET_SYNC`: **on by default** when `task_ref` has a ticket AND its tracker connector (the
   Atlassian / Linear MCP) is available this session; `--no-ticket-sync` forces it off. Governs the
   `## Ticket status sync` transitions.
@@ -80,12 +84,18 @@ sub-skills.
 
 ### A0. Entry point — resume, adopt, or start fresh
 `fd-deliver` is a front door from **any** starting point, not just the top. Compute `task_slug`
-(Config) and the ledger path, then resolve where to begin:
+(Config) and the ledger path, then resolve where to begin. A `<task-ref>` naming a ledger file
+(as `flight-deck tasks` lists it) is that ledger. Every turn of a task starts by checking this
+session holds it, as `refs/ledger.md` *Holding a task* says; in a step below that means
+`ledger.py hold`.
 
-0. **A babysit firing** — `--_babysit` → load the ledger and, unless `paused` is set, run one B4
-   cycle for its in-flight units, nothing else. Done.
-1. **Resume** — `--resume`, or a ledger already exists for this task → load it and jump to the first
-   unfinished phase/unit. Done.
+0. **A babysit firing** — `--_babysit` → check the hold, and stand down if another session holds
+   the task. Else load the ledger and, unless `paused` is set, run one B4 cycle for its in-flight
+   units, nothing else. Done.
+1. **Resume** — `--resume`, or a ledger already exists for this task → check the hold, asking
+   before taking the task from a live session, then load it and jump to the first unfinished
+   phase/unit. On another machine than the one it ran on, set up first as `refs/ledger.md`
+   *Picking it up on another machine* says. Done.
 2. **No ledger** — resolve the **entry stage** from the strongest signal available (in precedence),
    then seed a ledger from current reality so the rest of the spine runs unchanged:
    - **Explicit** — `--stage` always wins.
@@ -111,13 +121,13 @@ sub-skills.
      plan, and deferred items*; **git/PR state is authoritative for artifacts** (which commits/PRs
      actually exist), since a long or summarized session can be stale. If they disagree on the
      stage, trust the artifacts and say so; if it's ambiguous or material, ask rather than guess.
-   - **Adopt into the ledger:** set `phase` = entry stage and mark earlier phases done. For every
-     open PR found, add a `unit` with its `branch`, `base` (target branch), `pr_number`, `kind`
-     (`stacked` if base ≠ default branch), `status:"open"`; if the branch has dependent PRs (a
-     stack), adopt them all in stack order. For commits-no-PR, add one unit for the current branch
-     (`status:"pending"`). Record `task_ref` if one was given, and `project_ref` from
-     `--project-ref` or a `project_context` entry for the ticket's project. Then name the session as
-     A1 says.
+   - **Adopt into the ledger:** set `repo`, `phase` = entry stage, and mark earlier phases done. For
+     every open PR found, add a `unit` with its `branch`, `base` (target branch), `pr_number`,
+     `kind` (`stacked` if base ≠ default branch), `status:"open"`; if the branch has dependent PRs
+     (a stack), adopt them all in stack order. For commits-no-PR, add one unit for the current
+     branch (`status:"pending"`). Record `task_ref` if one was given, and `project_ref` from
+     `--project-ref` or a `project_context` entry for the ticket's project. Take it with
+     `ledger.py hold`, then name the session as A1 says.
    - Announce the decision:
      `deliver: adopting <task> at the <stage> stage (<N> existing PR(s): <refs>).`
 
@@ -136,9 +146,10 @@ adopted PR's description to seed `requirements`/`plan_summary` is fine, but don'
   two to four words on the work (`billing-rollout-gate`). Under Claude Code, set it with the
   `fd-session-name` skill, which leaves a name the user gave alone, so a later accepted plan doesn't
   override it either. Elsewhere, propose the name and ask the user to rename the session, once, in a
-  line, without gating on it. Don't rename on later units or resumes. Record it in the ledger's
-  `session` at the same time. It happens here, before the plan checkpoint, because a session waiting
-  on the user there is when its name in the dashboard matters most.
+  line, without gating on it. Don't rename on later units or resumes. Record it in the ledger at the
+  same time, with `ledger.py hold <ledger> --name <name>`. It happens here, before the plan
+  checkpoint, because a session waiting on the user there is when its name in the dashboard matters
+  most.
 
 ### A2. Plan + PR breakdown *(skip when adopting past this stage)*
 - From the brief, form the smallest approach that satisfies the acceptance criteria (reuse existing
@@ -370,14 +381,16 @@ and merging with confidence once every condition holds.
 
 The ledger is the single source of truth for the task's state: at any pause (a gate, `/loop` between
 babysit cycles, end of session) it already holds what a later `fd-deliver --resume`, or a fresh
-session, needs to pick up exactly where this left off. Keep a one-line status when you pause:
+session, needs to pick up exactly where this left off, on this machine or, through the shared state,
+another. Push it at the end of every turn that changed it, and let one session at a time hold it
+(`refs/ledger.md`). Keep a one-line status when you pause:
 `deliver: task <slug> — unit <i>/<N> in <phase>; <what's next>.` With several in flight, name each:
 `units 1 (babysit), 2 (babysit, waiting for a checkout), 3 (execute)`.
 
 **One ledger per task; hand items across explicitly.** When one session runs two tasks, keep each
 task's work in its own ledger and its own loop. When a finished task's ledger should close but an
 item is still pending (a post-deploy check, a reminder), move it into the active task's ledger under
-`carried_over` as `{from, item, owner}`, then close and archive the old one. On resume, handle
+`carried_over` as `{from, item, owner}`, then close the old one (`phase` `done`). On resume, handle
 `carried_over` items before the task's own next step, and drop each once done.
 
 ## Project page
@@ -390,7 +403,7 @@ resolved by `fd-understand-task` Step 1). It is not the ledger, and the two neve
 | **Scope** | this task | the whole project, across tasks |
 | **Holds** | the pipeline's state: stage, units, PRs, deferred items | background: decisions, constraints, direction |
 | **Written by** | this pipeline, constantly | the user, other agents, and this pipeline, narrowly |
-| **Lives** | a private local cache file | a shared page |
+| **Lives** | a private file, in the user's shared state when they chose a backend | a shared page |
 
 So task state never goes on the page, and a project decision never lives only in the ledger, which
 stores the page's link, never its content. Others edit the page too, so what you read is a snapshot.

@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+"""Find, hold and list the tasks fd-deliver runs, each kept in one ledger file.
+
+A task's ledger lives in `~/.agents/local/state/tasks/`, which the shared state carries to the
+user's other machines and cloud sessions when they chose a backend (the `fd-shared-state` skill),
+so any session that reaches it can resume the task. One session at a time holds it, named in the
+ledger's `session`; every turn of the task starts by checking that it still does, so a session
+that another took the task from stands down instead of driving it too.
+
+Usage:
+    ledger.py where                     print the ledger folder
+    ledger.py hold <ledger> [--take] [--session <id>] [--harness <name>] [--name <name>]
+                                        check this session holds the task, taking it when nobody
+                                        does, or from whoever does with --take
+    ledger.py push <ledger> [-m <text>] push the shared state, the ledger's change with it
+    ledger.py list [--all] [--project <url>] [--json]
+                                        the open tasks (--all: finished ones too), each with who
+                                        holds it and how to resume it
+
+`<ledger>` is a file in the ledger folder: its path, or its name with or without `.json`.
+`--session` defaults to `CLAUDE_CODE_SESSION_ID` and `--harness` then to `claude-code`; any other
+harness passes its own session id, or the session's name where it has none.
+
+`hold` and `list` pull the shared state first, and `hold` pushes what it changed. A backend that
+can't be reached doesn't stop either: they say so and go on with this machine's copy. `hold` exits
+0 when this session holds the task, 3 when another does (who, where, and when it was last seen
+printed), 2 when the shared state conflicts, and 1 when the ledger can't be read.
+"""
+
+import argparse
+import json
+import os
+import socket
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Optional
+
+sys.dont_write_bytecode = True
+
+BEAT = timedelta(hours=1)
+"""How often a holder refreshes `seen`: on its first check of the task after this long."""
+
+QUIET = timedelta(hours=3)
+"""How long since a holder was last seen before it counts as gone quiet, which a live holder
+refreshing every BEAT never reaches."""
+
+HELD_ELSEWHERE = 3
+"""`hold`'s exit code when another session holds the task."""
+
+
+def local_dir() -> Path:
+    """@returns the folder the skills keep state in: `AGENTS_LOCAL`, else `~/.agents/local`."""
+    return Path(os.environ.get("AGENTS_LOCAL") or Path.home() / ".agents" / "local")
+
+
+def folder() -> Path:
+    """@returns the ledger folder, the part of the shared state that holds tasks."""
+    return local_dir() / "state" / "tasks"
+
+
+def resolve(name: str) -> Path:
+    """@returns the ledger a path or a name in the ledger folder points at."""
+    path = Path(name).expanduser()
+    if path.parent != Path(".") or path.is_file():
+        return path
+    return folder() / (name if name.endswith(".json") else f"{name}.json")
+
+
+def machine() -> str:
+    """@returns this machine's name, as a holder's `machine` records it."""
+    return socket.gethostname().split(".")[0]
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def stamp(at: datetime) -> str:
+    return at.isoformat(timespec="seconds")
+
+
+def parse_time(text: object) -> Optional[datetime]:
+    try:
+        at = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+
+def ago(delta: timedelta) -> str:
+    """@returns a duration the way a report shows it: `12m`, `5h`, `2d`."""
+    minutes = max(int(delta.total_seconds() // 60), 0)
+    if minutes < 60:
+        return f"{minutes}m"
+    if minutes < 48 * 60:
+        return f"{minutes // 60}h"
+    return f"{minutes // (24 * 60)}d"
+
+
+def read(path: Path) -> dict:
+    """@raises ValueError: when the ledger is missing or isn't a JSON object."""
+    try:
+        ledger = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise ValueError(f"can't read the ledger {path}: {error}") from error
+    if not isinstance(ledger, dict):
+        raise ValueError(f"{path} isn't a ledger: not a JSON object")
+    return ledger
+
+
+def write(path: Path, ledger: dict) -> None:
+    """Replace the ledger in one step, so a reader never sees half of it."""
+    spare = path.with_name(f".{path.name}.tmp")
+    spare.write_text(json.dumps(ledger, indent=2) + "\n", encoding="utf-8")
+    spare.replace(path)
+
+
+def holder(ledger: dict) -> Optional[dict]:
+    """@returns the session holding the task, or None when nobody has taken it."""
+    session = ledger.get("session")
+    return session if isinstance(session, dict) and session.get("id") else None
+
+
+def last_seen(ledger: dict, path: Path) -> datetime:
+    """@returns when the holder last checked the task; for a ledger from before `seen`, its file's
+    last change."""
+    session = holder(ledger) or {}
+    return parse_time(session.get("seen")) or datetime.fromtimestamp(path.stat().st_mtime,
+                                                                     timezone.utc)
+
+
+def describe(session: dict, seen: datetime, at: datetime) -> str:
+    """@returns who holds a task, where, and when it was last seen, in a line."""
+    who = session.get("name") or session.get("id")
+    harness = f"{session['harness']} " if session.get("harness") else ""
+    where = session.get("machine")
+    place = "this machine" if where == machine() else (where or "a machine it didn't name")
+    quiet = ": gone quiet" if at - seen > QUIET else ""
+    return f"{who} ({harness}session {session.get('id')}) on {place}, last seen {ago(at - seen)} ago{quiet}"
+
+
+def shared_state():
+    """@returns the `fd-shared-state` skill's module, beside this skill's folder; None where it's absent."""
+    beside = Path(__file__).resolve().parent.parent / "fd-shared-state"
+    if not (beside / "state.py").is_file():
+        return None
+    if str(beside) not in sys.path:
+        sys.path.insert(0, str(beside))
+    import state
+    return state
+
+
+class Conflict(Exception):
+    """Both sides of the shared state changed one file; the user decides which wins."""
+
+
+def sync(verb: str, message: Optional[str] = None) -> Optional[str]:
+    """Pull the shared state, or push it, when the user chose a backend and the ledgers are in it.
+
+    @param verb: `pull` or `push`.
+    @param message: what changed, for the backend's history.
+    @returns None when done or not needed, else why the backend couldn't be reached.
+    @raises Conflict: when both sides changed one file.
+    """
+    state = shared_state()
+    if state is None or not state.configured() or folder().parent.parent != state.local_dir():
+        return None
+    try:
+        state.pull() if verb == "pull" else state.push(message)
+    except state.Conflict as error:
+        raise Conflict(str(error)) from error
+    except state.StateError as error:
+        return str(error)
+    return None
+
+
+def hold(path: Path, session_id: str, harness: Optional[str], name: Optional[str],
+         take: bool) -> tuple[int, str, bool]:
+    """Check this session holds the task, taking it when free, or from its holder with `take`.
+
+    A holder refreshes `seen` at most every BEAT, so a session checking each turn doesn't write the
+    ledger, and push it, each time.
+
+    @returns the exit code, what to say, and whether the ledger was written.
+    """
+    at = now()
+    ledger = read(path)
+    current = holder(ledger)
+    if current and current.get("id") != session_id and not take:
+        return HELD_ELSEWHERE, "held by " + describe(current, last_seen(ledger, path), at), False
+    mine = bool(current) and current.get("id") == session_id
+    session = dict(current) if mine else {"id": session_id, "since": stamp(at)}
+    session.update({key: value for key, value in (("harness", harness), ("name", name),
+                                                  ("machine", machine())) if value})
+    seen = parse_time(session.get("seen"))
+    if mine and session == current and seen and at - seen < BEAT:
+        return 0, "held by this session", False
+    before = last_seen(ledger, path) if current else None
+    session["seen"] = stamp(at)
+    ledger["session"] = session
+    write(path, ledger)
+    if mine:
+        return 0, "held by this session", True
+    if current:
+        return 0, "took it over from " + describe(current, before, at), True
+    return 0, "took it: nobody held it", True
+
+
+def resume_command(path: Path) -> str:
+    return f"/fd-deliver {path.stem} --resume"
+
+
+def summary(path: Path, ledger: dict, at: datetime) -> dict:
+    """@returns what a listing shows of one task."""
+    units = [u for u in ledger.get("units") or [] if isinstance(u, dict)]
+    session = holder(ledger)
+    seen = last_seen(ledger, path) if session else None
+    return {
+        "ledger": path.stem,
+        "repo": ledger.get("repo"),
+        "phase": ledger.get("phase"),
+        "project": (ledger.get("project_ref") or {}).get("url"),
+        "paused": ledger.get("paused"),
+        "units": [f"{u.get('id')} ({u.get('status')}" + (f" #{u['pr_number']}" if u.get("pr_number") else "")
+                  + ")" for u in units],
+        "session": session,
+        "holder": describe(session, seen, at) if session else None,
+        "here": bool(session) and session.get("machine") == machine(),
+        "quiet": seen is None or at - seen > QUIET,  # nobody holds it, or its holder went quiet
+        "resume": resume_command(path),
+    }
+
+
+def tasks(include_done: bool = False, project: Optional[str] = None) -> tuple[list[dict], list[str]]:
+    """Read every ledger in the folder.
+
+    @param include_done: whether finished tasks (`phase` "done") are listed too.
+    @param project: only tasks for this project page, matched on `project_ref.url`.
+    @returns each task's summary, oldest change first, and a note for each file that couldn't be read.
+    """
+    at, found, notes = now(), [], []
+    if not folder().is_dir():
+        return found, notes
+    for path in sorted(folder().glob("*.json"), key=lambda p: p.stat().st_mtime):
+        try:
+            ledger = read(path)
+        except ValueError as error:
+            notes.append(str(error))
+            continue
+        if ledger.get("phase") == "done" and not include_done:
+            continue
+        if project and (ledger.get("project_ref") or {}).get("url") != project:
+            continue
+        found.append(summary(path, ledger, at))
+    return found, notes
+
+
+def show(found: list[dict]) -> str:
+    """@returns the tasks as `flight-deck tasks` prints them."""
+    if not found:
+        return f"No open tasks in {folder()}."
+    lines = [f"Open tasks ({len(found)}), in {folder()}:"]
+    for task in found:
+        title = f"{task['repo']}: {task['ledger']}" if task["repo"] else task["ledger"]
+        lines.append(f"  {title} ({task['phase'] or 'no phase yet'})"
+                     + (f", units {', '.join(task['units'])}" if task["units"] else ""))
+        if task["paused"]:
+            lines.append(f"    paused: {task['paused']}")
+        lines.append(f"    held by {task['holder']}" if task["holder"] else "    held by nobody")
+        lines.append(f"    resume: {task['resume']}" + (f", in a checkout of {task['repo']}"
+                                                         if task["repo"] else ""))
+    return "\n".join(lines)
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("where")
+    hold_ = commands.add_parser("hold")
+    hold_.add_argument("ledger")
+    hold_.add_argument("--take", action="store_true")
+    hold_.add_argument("--session", default=os.environ.get("CLAUDE_CODE_SESSION_ID"))
+    hold_.add_argument("--harness")
+    hold_.add_argument("--name")
+    push_ = commands.add_parser("push")
+    push_.add_argument("ledger")
+    push_.add_argument("-m", "--message")
+    list_ = commands.add_parser("list")
+    list_.add_argument("--all", action="store_true")
+    list_.add_argument("--project")
+    list_.add_argument("--json", action="store_true")
+    args = parser.parse_args(argv)
+    if args.command == "where":
+        print(folder())
+        return 0
+    try:
+        if args.command == "push":
+            path = resolve(args.ledger)
+            trouble = sync("push", f"task {path.stem}: {args.message or 'updated'}")
+            if trouble:
+                print(f"shared state: {trouble}; the change is on this machine only", file=sys.stderr)
+                return 1
+            state = shared_state()
+            print("shared" if state and state.configured() else "no backend: this machine only")
+            return 0
+        trouble = sync("pull")
+        if trouble:
+            print(f"shared state: {trouble}; going on with this machine's copy", file=sys.stderr)
+        if args.command == "list":
+            found, notes = tasks(args.all, args.project)
+            for note in notes:
+                print(note, file=sys.stderr)
+            print(json.dumps(found, indent=2) if args.json else show(found))
+            return 0
+        if not args.session:
+            print("name this session with --session: its id, or its name where the harness has none",
+                  file=sys.stderr)
+            return 1
+        harness = args.harness or ("claude-code" if os.environ.get("CLAUDE_CODE_SESSION_ID") else None)
+        path = resolve(args.ledger)
+        code, said, wrote = hold(path, args.session, harness, args.name, args.take)
+        print(said)
+        trouble = sync("push", f"task {path.stem}: {said}") if wrote else None
+        if trouble:
+            print(f"shared state: {trouble}; other machines won't see this until a push works",
+                  file=sys.stderr)
+        return code
+    except Conflict as error:
+        print(error, file=sys.stderr)
+        return 2
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

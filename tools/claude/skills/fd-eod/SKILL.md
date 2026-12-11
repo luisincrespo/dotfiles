@@ -58,7 +58,8 @@ session changes nothing: note it for the morning, re-arm nothing, and reply in a
 
 On "I'm back", "resume", or `/fd-eod --back`: read the note, re-arm each thing it lists with its
 recorded arguments, mention anything that arrived overnight, then carry on from the next step.
-Delete the note, and report in one line what you re-armed.
+Re-arm nothing for an `fd-deliver` task another session took over meanwhile: check the hold first,
+as `../fd-deliver/refs/ledger.md` says. Delete the note, and report in one line what you re-armed.
 
 ## Fleet mode
 

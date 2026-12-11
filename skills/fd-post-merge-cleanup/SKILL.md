@@ -73,7 +73,7 @@ Runs after a **confirmed merge**. This is the last stage of the `fd-deliver` pip
 > there keeps the default. `config.json` is machine-local and never committed.
 
 - **PR state file**: `~/.claude/cache/deliver/pr-<platform>-<repo-with-slashes-as-dashes>-<number>.json`
-- **Task ledger**: `~/.claude/cache/deliver/task-<repo-with-slashes-as-dashes>-<slug>.json`
+- **Task ledger**: `~/.agents/local/state/tasks/<repo-with-slashes-as-dashes>-<slug>.json` (`../fd-deliver/refs/ledger.md`)
 
 ## Step 0: Identify the main worktree root
 First entry of `git worktree list` → `<main_root>`. Run every git command below as `git -C <main_root> …` so it doesn't depend on the (possibly about-to-be-deleted) current directory.
@@ -200,7 +200,7 @@ This is the pipeline's loop-closer beyond a plain merge + cleanup. Only run when
 - `🧹 Deleted branch <source_branch> and worktree <wt_path>.` (omit the worktree clause if there wasn't one).
 - **Heads-up if the session ran inside the removed worktree**: that dir no longer exists, so tell the user to `/loop stop` and `cd <main_root>`.
 - **If the merged PR carried the repo's needs-testing label** (`staging_verification.needs_testing_label` in local config), set `needs_staging_verification: true` on its unit, and arm the deploy watch `fd-deliver` B5 describes right away, even while the task's other units are still open: in a stack, waiting for the last merge would leave an early unit's deploy unwatched.
-- Once every unit's PR is merged and cleaned, mark the task ledger done. **Keep the ledger** while any unit still has `needs_staging_verification: true` without a passing `staging_verified`, or unrecorded `prod_checks` — deleting it there would strand the pending verification; delete it once no verification is pending (follow-ups never hold it open; Step 6 routes each one out). If the user wants it closed anyway, move each pending item into the next task's ledger under `carried_over` (`fd-deliver` § Handoff / resume) rather than dropping it, and archive the closed ledger next to the task's evidence instead of only deleting it.
+- Once every unit's PR is merged and cleaned, set the task ledger's `phase` to `done`. **Keep the ledger** while any unit still has `needs_staging_verification: true` without a passing `staging_verified`, or unrecorded `prod_checks` — deleting it there would strand the pending verification; delete it once no verification is pending (follow-ups never hold it open; Step 6 routes each one out). If the user wants it closed anyway, move each pending item into the next task's ledger under `carried_over` (`fd-deliver` § Handoff / resume) rather than dropping it, and archive the closed ledger next to the task's evidence instead of only deleting it.
 
 **Session / integration worktree.** The same recipe (Steps 3–4) applies to the worktree this session runs in once all its PRs are merged/closed. Hard prerequisite: no *unpushed, unmerged* work — verify `git -C <wt> status --porcelain` is empty and its HEAD is merged or still on a remote branch (`git -C <wt> for-each-ref --format='%(upstream:short)' refs/heads/<branch>`) before removing.
 

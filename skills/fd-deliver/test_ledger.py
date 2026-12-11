@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""Tests for ledger.py, fd-deliver's task ledgers. Run: `python3 <this file>`."""
+
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest import mock
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import ledger  # noqa: E402
+
+
+class LedgerTestCase(unittest.TestCase):
+    """A ledger folder of its own, with no shared state backend."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.local = Path(self.tmp.name) / "local"
+        self.env = mock.patch.dict(os.environ, {"AGENTS_LOCAL": str(self.local), "AGENTS_STATE": "none"})
+        self.env.start()
+        ledger.folder().mkdir(parents=True)
+
+    def tearDown(self) -> None:
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def seed(self, name: str, **fields: object) -> Path:
+        path = ledger.folder() / f"{name}.json"
+        path.write_text(json.dumps({"phase": "execute", "session": None, "units": [], **fields}))
+        return path
+
+    def session(self, path: Path) -> dict:
+        return json.loads(path.read_text())["session"]
+
+
+def ago(**delta: float) -> str:
+    return (datetime.now(timezone.utc) - timedelta(**delta)).isoformat(timespec="seconds")
+
+
+class HoldTest(LedgerTestCase):
+
+    def test_a_task_nobody_holds_is_taken(self) -> None:
+        # Arrange
+        path = self.seed("acme-web-abc-1")
+
+        # Act
+        code, said, wrote = ledger.hold(path, "s1", "claude-code", "web-abc", take=False)
+
+        # Assert
+        self.assertEqual((code, wrote), (0, True))
+        self.assertIn("took it", said)
+        held = self.session(path)
+        self.assertEqual((held["id"], held["harness"], held["name"], held["machine"]),
+                         ("s1", "claude-code", "web-abc", ledger.machine()))
+
+    def test_its_holder_checking_again_soon_writes_nothing(self) -> None:
+        # Arrange
+        path = self.seed("acme-web-abc-1", session={"id": "s1", "machine": ledger.machine(),
+                                                    "seen": ago(minutes=10)})
+        before = path.read_text()
+
+        # Act
+        code, said, wrote = ledger.hold(path, "s1", None, None, take=False)
+
+        # Assert
+        self.assertEqual((code, said, wrote), (0, "held by this session", False))
+        self.assertEqual(path.read_text(), before)
+
+    def test_its_holder_refreshes_seen_once_a_beat_has_passed(self) -> None:
+        # Arrange
+        path = self.seed("acme-web-abc-1", session={"id": "s1", "machine": ledger.machine(),
+                                                    "seen": ago(hours=2)})
+
+        # Act
+        code, _, wrote = ledger.hold(path, "s1", None, None, take=False)
+
+        # Assert
+        self.assertEqual((code, wrote), (0, True))
+        seen = ledger.parse_time(self.session(path)["seen"])
+        self.assertLess(datetime.now(timezone.utc) - seen, timedelta(minutes=1))
+
+    def test_another_session_is_told_who_holds_it_and_changes_nothing(self) -> None:
+        # Arrange
+        path = self.seed("acme-web-abc-1", session={"id": "s1", "name": "web-abc",
+                                                    "machine": "mac-mini", "seen": ago(minutes=20)})
+        before = path.read_text()
+
+        # Act
+        code, said, wrote = ledger.hold(path, "s2", None, None, take=False)
+
+        # Assert
+        self.assertEqual((code, wrote), (ledger.HELD_ELSEWHERE, False))
+        self.assertIn("web-abc", said)
+        self.assertIn("mac-mini", said)
+        self.assertNotIn("gone quiet", said)
+        self.assertEqual(path.read_text(), before)
+
+    def test_a_holder_unseen_past_the_quiet_window_is_called_gone_quiet(self) -> None:
+        # Arrange
+        path = self.seed("acme-web-abc-1", session={"id": "s1", "seen": ago(hours=5)})
+
+        # Act
+        _, said, _ = ledger.hold(path, "s2", None, None, take=False)
+
+        # Assert
+        self.assertIn("gone quiet", said)
+
+    def test_take_moves_the_task_to_this_session(self) -> None:
+        # Arrange
+        path = self.seed("acme-web-abc-1", session={"id": "s1", "name": "web-abc",
+                                                    "seen": ago(hours=5)})
+
+        # Act
+        code, said, wrote = ledger.hold(path, "s2", "claude-code", "web-abc-2", take=True)
+
+        # Assert
+        self.assertEqual((code, wrote), (0, True))
+        self.assertIn("took it over from web-abc", said)
+        self.assertEqual(self.session(path)["id"], "s2")
+
+    def test_a_ledger_from_before_seen_dates_its_holder_by_the_file(self) -> None:
+        # Arrange
+        path = self.seed("acme-web-abc-1", session={"harness": "claude-code", "id": "s1",
+                                                    "name": "web-abc"})
+        old = (datetime.now(timezone.utc) - timedelta(days=2)).timestamp()
+        os.utime(path, (old, old))
+
+        # Act
+        _, said, _ = ledger.hold(path, "s2", None, None, take=False)
+
+        # Assert
+        self.assertIn("last seen 2d ago: gone quiet", said)
+
+    def test_a_missing_ledger_is_an_error(self) -> None:
+        # Arrange
+        path = ledger.folder() / "nothing.json"
+
+        # Act, Assert
+        with self.assertRaises(ValueError):
+            ledger.hold(path, "s1", None, None, take=False)
+
+
+class ListTest(LedgerTestCase):
+
+    def test_finished_tasks_are_left_out_unless_asked_for(self) -> None:
+        # Arrange
+        self.seed("acme-web-abc-1", repo="acme/web")
+        self.seed("acme-web-abc-2", repo="acme/web", phase="done")
+
+        # Act
+        open_only, _ = ledger.tasks()
+        every, _ = ledger.tasks(include_done=True)
+
+        # Assert
+        self.assertEqual([t["ledger"] for t in open_only], ["acme-web-abc-1"])
+        self.assertEqual(sorted(t["ledger"] for t in every), ["acme-web-abc-1", "acme-web-abc-2"])
+
+    def test_a_project_narrows_the_list_to_its_tasks(self) -> None:
+        # Arrange
+        self.seed("acme-web-abc-1", project_ref={"url": "https://notes/p1"})
+        self.seed("acme-web-abc-2", project_ref={"url": "https://notes/p2"})
+
+        # Act
+        found, _ = ledger.tasks(project="https://notes/p1")
+
+        # Assert
+        self.assertEqual([t["ledger"] for t in found], ["acme-web-abc-1"])
+
+    def test_each_task_says_who_holds_it_and_how_to_resume_it(self) -> None:
+        # Arrange
+        self.seed("acme-web-abc-1", repo="acme/web", phase="babysit",
+                  units=[{"id": 1, "status": "open", "pr_number": 12}],
+                  session={"id": "s1", "name": "web-abc", "seen": ago(hours=6)})
+
+        # Act
+        found, _ = ledger.tasks()
+        shown = ledger.show(found)
+
+        # Assert
+        self.assertTrue(found[0]["quiet"])
+        self.assertIn("units 1 (open #12)", shown)
+        self.assertIn("web-abc", shown)
+        self.assertIn("resume: /fd-deliver acme-web-abc-1 --resume, in a checkout of acme/web", shown)
+
+    def test_an_unreadable_ledger_is_noted_and_the_rest_listed(self) -> None:
+        # Arrange
+        self.seed("acme-web-abc-1")
+        (ledger.folder() / "broken.json").write_text("{")
+
+        # Act
+        found, notes = ledger.tasks()
+
+        # Assert
+        self.assertEqual([t["ledger"] for t in found], ["acme-web-abc-1"])
+        self.assertEqual(len(notes), 1)
+
+
+class SharedTest(unittest.TestCase):
+    """Two machines sharing their ledgers through a git backend: a bare repo standing in for the remote."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        remote = root / "remote.git"
+        subprocess.run(["git", "init", "--quiet", "--bare", str(remote)], check=True)
+        self.spec = f"git:{remote}#agents-state"
+        self.a, self.b = root / "a" / "local", root / "b" / "local"
+        (self.a / "config.json").parent.mkdir(parents=True)
+        (self.a / "config.json").write_text("{}")
+        self.run_on(self.a, ledger.shared_state().main, ["init", "--from-local"])
+        self.run_on(self.b, ledger.shared_state().main, ["pull"])
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def run_on(self, machine: Path, main, argv: list[str]) -> tuple[int, str]:
+        env = {"AGENTS_STATE": self.spec, "AGENTS_LOCAL": str(machine), "CLAUDE_CODE_SESSION_ID": ""}
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(out):
+            code = main(argv)
+        return code, out.getvalue()
+
+    def test_a_task_taken_on_one_machine_is_held_on_the_other(self) -> None:
+        # Arrange
+        tasks = self.a / "state" / "tasks"
+        tasks.mkdir(parents=True)
+        (tasks / "acme-web-abc-1.json").write_text('{"phase": "babysit", "session": null}')
+        self.run_on(self.a, ledger.main, ["push", "acme-web-abc-1", "-m", "seeded"])
+
+        # Act
+        took, _ = self.run_on(self.a, ledger.main, ["hold", "acme-web-abc-1", "--session", "s1",
+                                                   "--name", "web-abc"])
+        held, said = self.run_on(self.b, ledger.main, ["hold", "acme-web-abc-1", "--session", "s2"])
+
+        # Assert
+        self.assertEqual(took, 0)
+        self.assertEqual(held, ledger.HELD_ELSEWHERE, said)
+        self.assertIn("held by web-abc", said)
+
+
+class ResolveTest(LedgerTestCase):
+
+    def test_a_bare_name_is_found_in_the_ledger_folder(self) -> None:
+        # Arrange
+        names = ["acme-web-abc-1", "acme-web-abc-1.json"]
+
+        # Act
+        paths = [ledger.resolve(name) for name in names]
+
+        # Assert
+        self.assertEqual(paths, [ledger.folder() / "acme-web-abc-1.json"] * 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

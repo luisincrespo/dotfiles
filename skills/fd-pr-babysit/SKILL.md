@@ -67,6 +67,7 @@ allowed-tools:
   - Bash(pnpm install)
   - Bash(jq:*)
   - Bash(~/.claude/skills/fd-merge-freeze/freeze.py:*)
+  - Bash(~/.claude/skills/fd-deliver/ledger.py:*)
   - Bash(curl:*)
   - Bash(mkdir -p:*)
   - Bash(cat:*)
@@ -177,6 +178,11 @@ PR's watch) to this loop's prompt: every firing re-reads it, so piggybacked work
 wrong task's state and blurs which ledger owns it. Give that work its own loop or monitor.
 
 ## Phase 0: Detect platform, resolve MR/PR, load state
+
+**Under a task (`--task-slug`), check first that this session still holds it**:
+`../fd-deliver/ledger.py hold <ledger>`, as `../fd-deliver/refs/ledger.md` *Holding a task* says.
+Held by another session → stand down as it says (this loop and this PR's Monitor included) and
+return. A cycle that changed the ledger ends by pushing it, as that file says.
 
 ### 0.0 Platform
 `git remote get-url origin` → `github.com` ⇒ `github`; `gitlab` ⇒ `gitlab`; else announce and stop. Set `AI_REVIEWER_USERNAMES` from the matching list.

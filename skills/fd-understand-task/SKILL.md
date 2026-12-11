@@ -49,7 +49,7 @@ This is about *your own* upcoming work. It is not a repo-specific ticket triage 
 ## Args (all optional)
 
 - `<task-ref>`: a ticket id/URL (Jira `[A-Z][A-Z0-9]+-\d+`, Linear, GitHub issue), a Slack link, or free-text describing the task. If omitted, use the conversation's stated task.
-- `--task-slug <slug>`: when invoked by `fd-deliver`, write the brief into that task's ledger (`~/.claude/cache/deliver/task-<repo-dashes>-<slug>.json`). Omit to just report inline.
+- `--task-slug <slug>`: when invoked by `fd-deliver`, write the brief into that task's ledger (`~/.agents/local/state/tasks/<repo-dashes>-<slug>.json`). Omit to just report inline.
 - `--project-ref <url>`: the task's project background page — one page, wherever it's hosted (Notion, Linear, Drive, a Slack canvas, …).
 
 ## Step 1 — Load the ground truth
