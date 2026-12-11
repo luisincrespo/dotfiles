@@ -219,6 +219,68 @@ class ListTest(LedgerTestCase):
         self.assertIn("web-abc", shown)
         self.assertIn("resume: /fd-deliver acme-web-abc-1 --resume, in a checkout of acme/web", shown)
 
+    def test_a_task_marked_done_that_still_waits_is_open_not_done(self) -> None:
+        # Arrange
+        self.seed("acme-web-abc-1", phase="done", units=[
+            {"id": 1, "status": "merged", "pr_number": 12, "needs_staging_verification": True}])
+        self.seed("acme-web-abc-2", phase="done", units=[{"id": 1, "status": "open", "pr_number": 13}])
+        self.seed("acme-web-abc-3", phase="done", units=[
+            {"id": 1, "status": "merged", "pr_number": 14, "prod_checks": [{"check": "logs"}]}])
+        self.seed("acme-web-abc-4", phase="done", carried_over=[{"from": "x", "item": "y"}])
+        self.seed("acme-web-abc-5", phase="done", units=[
+            {"id": 1, "status": "merged", "pr_number": 15, "needs_staging_verification": True,
+             "staging_verified": {"result": "pass"}}, {"id": 2, "status": "closed"}])
+
+        # Act
+        open_only, _ = ledger.tasks()
+        every, _ = ledger.tasks(include_done=True)
+
+        # Assert
+        self.assertEqual([t["ledger"] for t in open_only],
+                         ["acme-web-abc-1", "acme-web-abc-2", "acme-web-abc-3", "acme-web-abc-4"])
+        self.assertEqual([t["ledger"] for t in every if t["done"]], ["acme-web-abc-5"])
+
+    def test_with_finished_tasks_the_list_has_an_open_group_and_a_done_one(self) -> None:
+        # Arrange
+        self.seed("acme-web-abc-1", repo="acme/web", phase="babysit")
+        self.seed("acme-web-abc-2", repo="acme/web", phase="done",
+                  units=[{"id": 1, "status": "merged", "pr_number": 12}])
+        found, _ = ledger.tasks(include_done=True)
+
+        # Act
+        shown = ledger.show(found).splitlines()
+
+        # Assert
+        self.assertEqual(shown[0], f"Open tasks (1), in {ledger.folder()}:")
+        self.assertEqual(shown[1], "  acme-web-abc-1 (babysit)")
+        self.assertEqual(shown[-2:], ["Done tasks (1):", "  acme-web-abc-2 (done), units 1 (merged #12)"])
+
+    def test_a_path_under_the_home_folder_is_shown_from_tilde(self) -> None:
+        # Arrange
+        paths = [Path.home() / ".agents" / "local" / "state" / "tasks", Path("/srv/tasks")]
+
+        # Act
+        shown = [ledger.shown(path) for path in paths]
+
+        # Assert
+        self.assertEqual(shown, ["~/.agents/local/state/tasks", "/srv/tasks"])
+
+    def test_the_holder_line_shortens_a_uuid_and_says_just_now_under_a_minute(self) -> None:
+        # Arrange
+        self.seed("acme-web-abc-1", session={
+            "id": "0f3a9c2e-1b2c-4d5e-8f90-123456789abc", "name": "web-abc-5", "harness": "claude-code",
+            "machine": "laptop", "machine_id": "elsewhere", "seen": ago(seconds=20)})
+        self.seed("acme-web-abc-2", session={"id": "0f3a9c2e-1b2c-4d5e-8f90-123456789abc",
+                                             "machine": "laptop", "seen": ago(minutes=5)})
+
+        # Act
+        found, _ = ledger.tasks()
+
+        # Assert
+        self.assertEqual([t["holder"] for t in found], [
+            "web-abc-5 (claude-code, session 0f3a9c2e) on laptop, seen just now",
+            "session 0f3a9c2e on laptop, last seen 5m ago"])
+
     def test_an_unreadable_ledger_is_noted_and_the_rest_listed(self) -> None:
         # Arrange
         self.seed("acme-web-abc-1")

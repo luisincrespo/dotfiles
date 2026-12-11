@@ -50,6 +50,7 @@ import fcntl
 import functools
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -89,6 +90,9 @@ reworked or reopened; a merged unit is final."""
 
 SETTLED = {"merged", "closed"}
 """The statuses of a unit no longer in flight."""
+
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+"""A session id in UUID form, which a report shortens."""
 
 
 def local_dir() -> Path:
@@ -243,13 +247,21 @@ def last_seen(ledger: dict, path: Path) -> datetime:
                                                                      timezone.utc)
 
 
+def short_id(session_id: object) -> str:
+    """@returns a session id as a report shows it: a UUID's first eight characters, else whole."""
+    text = str(session_id)
+    return text[:8] if _UUID.fullmatch(text) else text
+
+
 def describe(session: dict, seen: datetime, at: datetime) -> str:
     """@returns who holds a task, where, and when it was last seen, in a line."""
-    who = session.get("name") or session.get("id")
-    harness = f"{session['harness']} " if session.get("harness") else ""
+    name, sid = session.get("name"), short_id(session.get("id"))
+    details = [d for d in (session.get("harness"), f"session {sid}" if name else None) if d]
+    who = (name or f"session {sid}") + (f" ({', '.join(details)})" if details else "")
     place = "this machine" if here(session) else (session.get("machine") or "a machine it didn't name")
+    when = "seen just now" if at - seen < timedelta(minutes=1) else f"last seen {ago(at - seen)} ago"
     quiet = ": gone quiet" if at - seen > QUIET else ""
-    return f"{who} ({harness}session {session.get('id')}) on {place}, last seen {ago(at - seen)} ago{quiet}"
+    return f"{who} on {place}, {when}{quiet}"
 
 
 def shared_state():
@@ -394,6 +406,21 @@ def landed(ledger: dict) -> tuple[int, str]:
     return 0, "every unit merged or closed"
 
 
+def waiting(ledger: dict) -> list[str]:
+    """@returns what a task marked done still waits for: a unit not yet merged or closed, or what
+    `keeping_open` names. Empty for one not marked done, which is under way."""
+    if ledger.get("phase") != "done":
+        return []
+    left = in_flight(ledger)
+    return (["still in flight: " + ", ".join(left)] if left else []) + keeping_open(ledger)
+
+
+def finished(ledger: dict) -> bool:
+    """@returns whether a task is over: marked done, with nothing it still `waiting` for. A task
+    marked done that still waits for something counts as open."""
+    return ledger.get("phase") == "done" and not waiting(ledger)
+
+
 def keeping_open(ledger: dict) -> list[str]:
     """@returns what still needs the ledger once its units are settled: a staging verification
     without a pass, a production check without a result, or an item carried over from another
@@ -456,6 +483,8 @@ def summary(path: Path, ledger: dict, at: datetime) -> dict:
         "ledger": path.stem,
         "repo": ledger.get("repo"),
         "phase": ledger.get("phase"),
+        "done": finished(ledger),
+        "waiting": waiting(ledger),
         "project": project_url(ledger),
         "paused": ledger.get("paused"),
         "units": [f"{u.get('id')} ({u.get('status')}" + (f" #{u['pr_number']}" if u.get("pr_number") else "")
@@ -471,7 +500,7 @@ def summary(path: Path, ledger: dict, at: datetime) -> dict:
 def tasks(include_done: bool = False, project: Optional[str] = None) -> tuple[list[dict], list[str]]:
     """Read every ledger in the folder.
 
-    @param include_done: whether finished tasks (`phase` "done") are listed too.
+    @param include_done: whether finished tasks (`finished`) are listed too.
     @param project: only tasks for this project page, matched on `project_ref.url`.
     @returns each task's summary, oldest change first, and a note for each file that couldn't be read.
     """
@@ -487,7 +516,7 @@ def tasks(include_done: bool = False, project: Optional[str] = None) -> tuple[li
     for _, path in sorted(dated):
         try:
             ledger = read(path)
-            if ledger.get("phase") == "done" and not include_done:
+            if not include_done and finished(ledger):
                 continue
             if project and project_url(ledger) != project:
                 continue
@@ -499,20 +528,37 @@ def tasks(include_done: bool = False, project: Optional[str] = None) -> tuple[li
     return found, notes
 
 
+def shown(path: Path) -> str:
+    """@returns a path as a report shows it: from `~` when it's under the home folder."""
+    try:
+        return f"~/{path.relative_to(Path.home())}"
+    except ValueError:
+        return str(path)
+
+
+def headline(task: dict) -> str:
+    """@returns a task's first line in a listing: its name, phase and units."""
+    return (f"{task['ledger']} ({task['phase'] or 'no phase yet'})"
+            + (f", units {', '.join(task['units'])}" if task["units"] else ""))
+
+
 def show(found: list[dict]) -> str:
-    """@returns the tasks as `flight-deck tasks` prints them."""
-    if not found:
-        return f"No open tasks in {folder()}."
-    lines = [f"Open tasks ({len(found)}), in {folder()}:"]
-    for task in found:
-        title = f"{task['repo']}: {task['ledger']}" if task["repo"] else task["ledger"]
-        lines.append(f"  {title} ({task['phase'] or 'no phase yet'})"
-                     + (f", units {', '.join(task['units'])}" if task["units"] else ""))
+    """@returns the tasks as `flight-deck tasks` prints them: the open ones with who holds each and
+    how to resume it, then any finished ones on a line each."""
+    where = shown(folder())
+    open_tasks = [task for task in found if not task["done"]]
+    done = [task for task in found if task["done"]]
+    lines = [f"Open tasks ({len(open_tasks)}), in {where}:" if open_tasks else f"No open tasks in {where}."]
+    for task in open_tasks:
+        lines.append(f"  {headline(task)}")
         if task["paused"]:
             lines.append(f"    paused: {task['paused']}")
-        lines.append(f"    held by {task['holder']}" if task["holder"] else "    held by nobody")
+        lines.append(f"    held by {task['holder'] or 'nobody'}")
         lines.append(f"    resume: {task['resume']}" + (f", in a checkout of {task['repo']}"
                                                          if task["repo"] else ""))
+    if done:
+        lines.append(f"Done tasks ({len(done)}):")
+        lines += [f"  {headline(task)}" for task in done]
     return "\n".join(lines)
 
 

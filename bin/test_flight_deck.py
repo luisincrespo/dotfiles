@@ -732,7 +732,7 @@ class TasksTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(len(lines), 1)
-        self.assertIn("nobody is driving: acme-web-abc-1.", lines[0])
+        self.assertTrue(lines[0].startswith("no session is working on acme-web-abc-1. "), lines[0])
 
 
 class SyncTest(unittest.TestCase):
