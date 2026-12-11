@@ -49,7 +49,8 @@ window rather than through a pipe or an agent's shell.
 `flight-deck start` is also the command for every time after: a pull, a reboot, a week away. It
 pulls this repo and the private companion, pulls the shared state, catches this machine up with any
 breaking change it pulled, re-runs the installers, resumes the standing roles that ran here before,
-and lists what drifted. `flight-deck status` shows the same without changing anything.
+and lists what drifted. `flight-deck status` shows the same without changing anything, and
+`flight-deck tasks` lists the open `fd-deliver` tasks, with who holds each and how to resume it.
 
 `flight-deck sync` goes the other way: after you push or pull a change, it re-runs the installers
 and refreshes Devin's copy, then names what can't catch up on its own: running sessions on an old
@@ -155,7 +156,9 @@ It runs on any harness that reads `AGENTS.md` and Agent Skills (Claude Code, Cod
 Cursor, Devin), locally or in the cloud. A harness with fewer features flies it by hand in places:
 one cycle per turn where there are no wakeups, a role's inbox where sessions can't message each
 other. Its state is files on one machine, so it reaches another machine or a cloud session only
-through a backend you choose with `fd-shared-state`, weighed for who can read and write it.
+through a backend you choose with `fd-shared-state`, weighed for who can read and write it. With
+one, a task started anywhere resumes from any session that reaches it, and one session at a time
+holds it.
 
 The flight deck isn't a project: no tracker holds its tickets, and nothing that works over projects
 sees the Air Boss. It's optional, too. Every skill runs without an Air Boss, which only does on one
