@@ -2,8 +2,9 @@
 """Keep a PR's babysitting state: what a cycle has already handled, the work waiting for the PR's
 branch to be checked out, and a fingerprint of the description the skills wrote.
 
-A PR is named `<platform>:<repo_id>#<number>` (e.g. `github:acme/web#12`; `!` for `#`, as the
-babysitter announces it, works too), and its state lives in one file per PR on this machine.
+A PR is named `<platform>:<repo path>#<number>` (e.g. `github:acme/web#12`, `gitlab:group/app#7`:
+the repo's path, not GitLab's numeric project id; `!` for `#` works too), and its state lives in one
+file per PR on this machine.
 
 Usage:
     pr_state.py path <pr>            print the state file's path
@@ -19,17 +20,23 @@ Usage:
 The description is compared by a fingerprint that leaves out its screenshots block, line endings
 and trailing spaces, which change without anyone editing the prose.
 
-Exit codes: 0 done (body-ours: still the skills'); 1 a PR or state file it can't read (body-ours:
-someone edited the prose since).
+Exit codes: 0 done (body-ours: still the skills'); 1 (body-ours only) someone edited the prose
+since; 2 it couldn't run: a PR not named that way, a state file it can't read, or no description
+on stdin (nothing recorded).
 """
 
 import argparse
+import fcntl
 import hashlib
 import json
+import os
 import re
 import sys
+import tempfile
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Iterator
 
 sys.dont_write_bytecode = True
 
@@ -62,11 +69,11 @@ def folder() -> Path:
 
 
 def state_path(pr: str) -> Path:
-    """@returns the state file of a PR named `<platform>:<repo_id>#<number>`.
+    """@returns the state file of a PR named `<platform>:<repo path>#<number>`.
     @raises ValueError: when it isn't named that way."""
     found = _PR.match(pr)
     if not found:
-        raise ValueError(f"name the PR as <platform>:<repo_id>#<number>, e.g. github:acme/web#12, not {pr!r}")
+        raise ValueError(f"name the PR as <platform>:<repo path>#<number>, e.g. github:acme/web#12, not {pr!r}")
     platform, repo, number = found.groups()
     return folder() / f"pr-{platform}-{repo.replace('/', '-')}-{number}.json"
 
@@ -84,11 +91,35 @@ def load(path: Path) -> dict:
 
 
 def save(path: Path, state: dict) -> None:
-    """Replace the file in one step, so a reader never sees half of it."""
+    """Replace the file in one step, so a reader never sees half of it, from a draft of its own."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    spare = path.with_name(f".{path.name}.tmp")
-    spare.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
-    spare.replace(path)
+    handle, spare = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    with os.fdopen(handle, "w", encoding="utf-8") as file:
+        file.write(json.dumps(state, indent=2) + "\n")
+    os.chmod(spare, 0o644)
+    os.replace(spare, path)
+
+
+@contextmanager
+def changing() -> Iterator[None]:
+    """Hold this machine's lock on PR state while a file is read, changed and written, so a
+    babysitter and a merge queuing work at once don't lose one of the two."""
+    folder().mkdir(parents=True, exist_ok=True)
+    with open(folder() / ".pr-state.lock", "a") as file:
+        fcntl.flock(file, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(file, fcntl.LOCK_UN)
+
+
+def described(body: str) -> str:
+    """@returns the description read from stdin.
+    @raises ValueError: when there's none, as when reading it from the platform failed."""
+    if not body.strip():
+        raise ValueError("no description on stdin, so nothing was compared or recorded: read it "
+                         "from the platform again")
+    return body
 
 
 def queue(path: Path, what: str) -> str:
@@ -168,26 +199,27 @@ def main(argv: list[str]) -> int:
     code = 0
     try:
         path = state_path(args.pr)
-        if args.command == "body-ours":
-            code, said = body_ours(path, sys.stdin.read())
-        elif args.command == "body-mark":
-            said = body_mark(path, sys.stdin.read())
-        elif args.command == "path":
-            said = str(path)
-        elif args.command == "init":
-            save(path, load(path))
-            said = str(path)
-        elif args.command == "remove":
-            existed = path.exists()
-            path.unlink(missing_ok=True)
-            said = "removed" if existed else "there was none"
-        elif args.command == "queue":
-            said = queue(path, args.what)
-        else:
-            said = done(path, args.what)
+        with changing():
+            if args.command == "body-ours":
+                code, said = body_ours(path, described(sys.stdin.read()))
+            elif args.command == "body-mark":
+                said = body_mark(path, described(sys.stdin.read()))
+            elif args.command == "path":
+                said = str(path)
+            elif args.command == "init":
+                save(path, load(path))
+                said = str(path)
+            elif args.command == "remove":
+                existed = path.exists()
+                path.unlink(missing_ok=True)
+                said = "removed" if existed else "there was none"
+            elif args.command == "queue":
+                said = queue(path, args.what)
+            else:
+                said = done(path, args.what)
     except ValueError as error:
         print(error, file=sys.stderr)
-        return 1
+        return 2
     print(said)
     return code
 

@@ -51,10 +51,11 @@ class PathTest(StateTestCase):
         named = "acme/web#12"
 
         # Act
-        code = pr_state.main(["path", named])
+        with mock.patch("sys.stderr"):
+            code = pr_state.main(["path", named])
 
         # Assert
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 2)
 
 
 class InitTest(StateTestCase):
@@ -148,6 +149,22 @@ class BodyOursTest(StateTestCase):
         self.assertEqual(first[0], 0)
         self.assertEqual(self.state()["managed_body_hash"], pr_state.body_hash(body))
         self.assertEqual(edited[0], 1)
+
+    def test_no_description_on_stdin_is_neither_an_edit_nor_recorded(self) -> None:
+        # Arrange: reading it from the platform failed inside a pipe
+        pr_state.body_mark(self.path, "## Summary\nDoes a thing.\n")
+        before = self.state()["managed_body_hash"]
+
+        # Act
+        codes = []
+        for command in ("body-ours", "body-mark"):
+            with mock.patch("sys.stdin", new=__import__("io").StringIO("  \n")), mock.patch("sys.stderr"):
+                codes.append(pr_state.main([command, PR]))
+
+        # Assert
+        self.assertEqual(codes, [2, 2])
+        self.assertEqual(self.state()["managed_body_hash"], before)
+
 
 if __name__ == "__main__":
     unittest.main()
