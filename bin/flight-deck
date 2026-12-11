@@ -31,6 +31,8 @@ Usage:
                                                 app copies behind their skill
     flight-deck migrate [--dry-run]             catch up with the breaking changes pulled, alone
     flight-deck changes                         every breaking change, and whether it's run here
+    flight-deck tasks [--all] [--json]          the open fd-deliver tasks, here and in the shared
+                                                state, each with who holds it and how to resume it
     flight-deck reconcile                       the drift, each item with its fix
     flight-deck adopt <path>...                 move local edits of the platform's files into your
                                                 companion (taste as your copy, a skill edit as an
@@ -625,6 +627,32 @@ def uploads_behind(local: Path, now: Optional[datetime] = None) -> list[str]:
     return found
 
 
+def ledgers():
+    """@returns fd-deliver's `ledger.py`, which finds, holds and lists the task ledgers."""
+    loader = SourceFileLoader("fd_ledger", str(PUBLIC / "skills" / "fd-deliver" / "ledger.py"))
+    module = module_from_spec(spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
+
+
+def undriven_tasks(paused_sessions: Optional[set[str]] = None) -> list[str]:
+    """@returns a line naming the open tasks nobody drives: none holds them, or the holder went
+    quiet. Neither a task paused on purpose nor one whose session is paused for the day (`fd-eod`)
+    is one of them. Reads this machine's copy only.
+
+    @param paused_sessions: the names of the sessions paused for the day; found when not given.
+    """
+    found, _ = ledgers().tasks()
+    if paused_sessions is None:
+        paused_sessions = set(Context().paused_sessions())
+    names = [task["ledger"] for task in found if task["quiet"] and not task["paused"]
+             and (task["session"] or {}).get("name") not in paused_sessions]
+    if not names:
+        return []
+    return [f"open tasks nobody is driving: {', '.join(names)}. `flight-deck tasks` says who held "
+            "each and how to resume it"]
+
+
 def rules_files() -> set[Path]:
     """@returns the files the rules sessions start with are built from, in both repos."""
     private = private_root()
@@ -1051,6 +1079,7 @@ COMMANDS = {
     "changes": (set(), False),
     "reconcile": (set(), False),
     "adopt": (set(), True),
+    "tasks": ({"--all", "--json"}, False),
 }
 """Each command's options, and whether it takes paths."""
 
@@ -1085,6 +1114,8 @@ def main(argv: list[str]) -> int:
         return adopt(args[1:]) if args[1:] else (print("adopt <path>...", file=sys.stderr) or 2)
     if command == "changes":
         return changes()
+    if command == "tasks":
+        return ledgers().main(["list", *sorted(flags & {"--all", "--json"})])
     report = Report()
     if command == "migrate" and "--check" in flags:
         pending = migrate(dry, report, check=True)
@@ -1125,7 +1156,7 @@ def main(argv: list[str]) -> int:
         for mid in migrate(True, report, check=True):
             report.needs_you.append(f"not caught up with migration {mid}: `flight-deck changes` says "
                                     "what it does, `flight-deck start` runs it")
-        report.next_steps += uploads_behind(local_dir())
+        report.next_steps += uploads_behind(local_dir()) + undriven_tasks()
     if command in {"start", "status"}:
         resume(dry, report, start=command == "start")
         found = [name for name, has in harnesses().items() if has]

@@ -2,6 +2,7 @@
 """Tests for flight-deck's pull, migrate, drift and resume logic. Run: `python3 <this file>`."""
 
 import contextlib
+import io
 import json
 import os
 import subprocess
@@ -10,6 +11,7 @@ import time
 import unittest
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -662,6 +664,52 @@ class MainTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(found, self.public.resolve().parent / "dotfiles-private")
+
+
+class TasksTest(unittest.TestCase):
+    """The open tasks, as `flight-deck tasks` and `status` show them."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.local = Path(self.tmp.name) / "local"
+        self.env = mock.patch.dict(os.environ, {"AGENTS_LOCAL": str(self.local), "AGENTS_STATE": "none"})
+        self.env.start()
+
+    def tearDown(self) -> None:
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def test_tasks_lists_each_open_one_with_how_to_resume_it(self) -> None:
+        # Arrange
+        write(self.local, "state/tasks/acme-web-abc-1.json",
+              json.dumps({"repo": "acme/web", "phase": "babysit", "session": None}))
+        out = io.StringIO()
+
+        # Act
+        with contextlib.redirect_stdout(out):
+            code = fd.main(["tasks"])
+
+        # Assert
+        self.assertEqual(code, 0)
+        self.assertIn("resume: /fd-deliver acme-web-abc-1 --resume, in a checkout of acme/web",
+                      out.getvalue())
+
+    def test_status_names_the_tasks_nobody_drives_but_not_paused_ones(self) -> None:
+        # Arrange
+        write(self.local, "state/tasks/acme-web-abc-1.json", json.dumps({"phase": "execute"}))
+        write(self.local, "state/tasks/acme-web-abc-2.json",
+              json.dumps({"phase": "babysit", "paused": "RC cut"}))
+        write(self.local, "state/tasks/acme-web-abc-3.json", json.dumps({"phase": "babysit", "session": {
+            "id": "s1", "seen": datetime.now(timezone.utc).isoformat(timespec="seconds")}}))
+        write(self.local, "state/tasks/acme-web-abc-4.json", json.dumps({"phase": "babysit", "session": {
+            "id": "s2", "name": "web-abc-4", "seen": "2026-01-01T00:00:00+00:00"}}))
+
+        # Act
+        lines = fd.undriven_tasks(paused_sessions={"web-abc-4"})
+
+        # Assert
+        self.assertEqual(len(lines), 1)
+        self.assertIn("nobody is driving: acme-web-abc-1.", lines[0])
 
 
 class SyncTest(unittest.TestCase):
