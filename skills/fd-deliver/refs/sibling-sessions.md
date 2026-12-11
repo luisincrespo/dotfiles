@@ -9,7 +9,7 @@ itself.
 ## Finding them
 
 A sibling is another open task for the same project: one `../fd-deliver/ledger.py list --project
-<the project page's url>` lists (add `--json` to read it), with a unit not yet `merged` or `closed`.
+<the project page's url>` lists (add `--json` to read it), with a unit not yet `merged` or `dropped`.
 The list pulls the shared state first, so it includes tasks run on the user's other machines and in
 cloud sessions. A skill without that script pre-approved (`fd-pr-review`) reads the ledgers in
 `~/.agents/local/state/tasks/` instead, as this machine last pulled them. Its ledger is the first source, and any harness can

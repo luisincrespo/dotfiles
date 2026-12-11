@@ -1926,6 +1926,7 @@ class SharedRecordTest(unittest.TestCase):
         subprocess.run(["git", "init", "--quiet", "--bare", str(self.remote)], check=True)
         self.real_file = freeze.FREEZE_FILE
         self.machines = {name: root / name / "local" for name in ("a", "b")}
+        self.on("a", "agree")
 
     def tearDown(self) -> None:
         freeze.FREEZE_FILE = self.real_file
@@ -1938,7 +1939,8 @@ class SharedRecordTest(unittest.TestCase):
         freeze.FREEZE_FILE = local / "state" / "merge-freeze.json"
         out = io.StringIO()
         with mock.patch.dict(os.environ, env), redirect_stdout(out):
-            code = freeze.main(list(argv))
+            code = (freeze.shared_state().main(["agree"]) if argv == ("agree",)
+                    else freeze.main(list(argv)))
         return code, out.getvalue()
 
     def test_a_freeze_set_on_one_machine_holds_a_merge_on_the_other(self) -> None:

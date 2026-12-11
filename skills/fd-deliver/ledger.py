@@ -78,19 +78,21 @@ CANT_RUN = 4
 """The exit code of a command that can't run: the ledger can't be read, or a name is wrong."""
 
 MOVES = {
-    "pending": {"executing", "open", "merged", "closed"},
-    "executing": {"open", "merged", "closed"},
-    "open": {"merged", "closed"},
-    "closed": {"executing", "open", "merged"},
+    "pending": {"executing", "open", "merged", "closed", "dropped"},
+    "executing": {"open", "merged", "closed", "dropped"},
+    "open": {"merged", "closed", "dropped"},
+    "closed": {"executing", "open", "merged", "dropped"},
     "merged": set(),
+    "dropped": set(),
 }
 """Where a unit's status can go from each one: built, opened as a PR, then merged or closed. A
-merge is the platform's fact, so it's recorded from wherever the unit was left; a closed unit can be
-reworked or reopened; a merged unit is final. A status this doesn't know (an older ledger's) can
-still be settled: merged or closed."""
+merge is the platform's fact, so it's recorded from wherever the unit was left. A closed PR is still
+in flight until the user says what becomes of its work: reworked or reopened, or `dropped`, which is
+their call alone. Merged and dropped are final. A status this doesn't know (an older ledger's) can
+still be settled: merged or dropped."""
 
-SETTLED = {"merged", "closed"}
-"""The statuses of a unit no longer in flight."""
+SETTLED = {"merged", "dropped"}
+"""The statuses of a unit no longer in flight. A closed unit isn't one: it waits on the user."""
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 """A session id in UUID form, which a report shortens."""
@@ -386,7 +388,7 @@ def move_unit(path: Path, name: str, status: str, pr: Optional[int],
 
 
 def in_flight(ledger: dict) -> list[str]:
-    """@returns each unit not yet merged or closed, as `unit <id> (<status>)`."""
+    """@returns each unit not yet merged or dropped, as `unit <id> (<status>)`."""
     return [f"unit {u.get('id')} ({u.get('status') or 'pending'})" for u in units(ledger)
             if u.get("status") not in SETTLED]
 
@@ -403,17 +405,18 @@ def landed(ledger: dict) -> tuple[int, str]:
     if left:
         return 1, "still in flight: " + ", ".join(left)
     if not any(u.get("status") == "merged" for u in units(ledger)):
-        return 1, "every unit closed and none merged: ask the user what becomes of the task"
-    return 0, "every unit merged or closed"
+        return 1, "every unit dropped and none merged: ask the user what becomes of the task"
+    return 0, "every unit merged or dropped"
 
 
 def waiting(ledger: dict) -> list[str]:
     """@returns what a task marked done still has to do, each as `unit 2's merge`: a unit not yet
-    merged or closed, or what `keeping_open` names. Empty for one not marked done, which is under
-    way."""
+    merged or dropped (`a decision on unit 3's closed PR`, for one whose PR closed), or what
+    `keeping_open` names. Empty for one not marked done, which is under way."""
     if ledger.get("phase") != "done":
         return []
-    left = [f"unit {u.get('id')}'s merge" for u in units(ledger) if u.get("status") not in SETTLED]
+    left = [f"a decision on unit {u.get('id')}'s closed PR" if u.get("status") == "closed"
+            else f"unit {u.get('id')}'s merge" for u in units(ledger) if u.get("status") not in SETTLED]
     return left + keeping_open(ledger)
 
 

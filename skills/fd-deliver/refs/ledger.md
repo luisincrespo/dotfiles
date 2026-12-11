@@ -15,7 +15,9 @@ session on this machine, another machine, a cloud session. Without one it stays 
 - A backend that can't be reached doesn't stop the task: the scripts say so and go on with this
   machine's copy (`push` exits 1 then). Say in the turn's report that other machines won't see the
   change yet. Exit 2 names a file both sides changed: tell the user, and don't pick a side; once
-  they choose, `../fd-shared-state/state.py resolve <file> --keep here|there` settles it.
+  they choose, `../fd-shared-state/state.py resolve <file> --keep here|there` settles it. A push
+  that says the user hasn't agreed to the backend sent nothing: ask them as `fd-shared-state`
+  *Before anything is sent* says.
 
 ## Holding a task
 

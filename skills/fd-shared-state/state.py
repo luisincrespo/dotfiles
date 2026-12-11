@@ -15,6 +15,7 @@ The backend is named by `AGENTS_STATE`, or else by the one line of `~/.agents/st
 
 Usage:
     state.py where              print the backend, or `none`
+    state.py agree              record the user's yes to sending the shared set to this backend
     state.py pull               bring the shared copy here (cloning it the first time)
     state.py push [-m <text>]   send this machine's changes to the shared set
     state.py status             say what's changed on either side
@@ -24,14 +25,22 @@ Usage:
                                 settle files both sides changed, as the user chose: this machine's
                                 copy, or the shared one (a git backend; an exec one settles its own)
 
+Nothing is sent to a backend until the user has agreed to it, after the warning
+`fd-shared-state` puts to them: `push`, `init --from-local` and `resolve` exit 3 until then, and
+send nothing. Their yes is kept in the shared set (`AGREED`), so it travels to the machines that
+pull from that backend, and a new backend, or a wider shared set, asks again.
+
 `pull` and `push` exit 0 when done or when there's no backend, 1 when the backend refused or
-couldn't be reached (the reason printed), and 2 when both sides changed one file, which is left
-for the user. A git backend never rewrites the branch's history: both sides' changes are merged.
-Sessions on one machine take turns: each command waits for the one before it to finish.
+couldn't be reached (the reason printed), 2 when both sides changed one file, which is left for the
+user, and 3 when the user hasn't agreed to the backend yet. A git backend never rewrites the
+branch's history: both sides' changes are merged. Sessions on one machine take turns: each command
+waits for the one before it to finish.
 """
 
 import argparse
 import fcntl
+import hashlib
+import json
 import os
 import re
 import subprocess
@@ -50,9 +59,14 @@ SHARED = (
     "skills/",
     "state/merge-freeze.json",
     "state/roles/",
+    "state/sharing/",
     "state/tasks/",
 )
 """What a backend carries, relative to the local folder. Logs, caches and locks stay per machine."""
+
+AGREED = "state/sharing/"
+"""Where the user's yes to each backend is kept, one file a backend: the backend and the paths they
+agreed to send it."""
 
 NETWORK_TIMEOUT = 30
 """Seconds a fetch or push may take before the backend counts as unreachable."""
@@ -76,6 +90,10 @@ class StateError(Exception):
 
 class Conflict(StateError):
     """Both sides changed the same file; the user decides which wins."""
+
+
+class NotAgreed(StateError):
+    """The user hasn't agreed to send the shared set to this backend yet."""
 
 
 def local_dir() -> Path:
@@ -112,6 +130,39 @@ def backend_spec() -> str:
 def configured() -> bool:
     """@returns whether a backend other than `none` is named."""
     return backend_spec() != "none"
+
+
+def agreement(spec: str) -> Path:
+    """@returns the file that keeps the user's yes to `spec`, named for it."""
+    return local_dir() / AGREED / f"{hashlib.sha256(spec.encode()).hexdigest()[:16]}.json"
+
+
+def agree() -> str:
+    """Record the user's yes to sending the shared set to the backend they named. Two machines that
+    both agree to one backend write the same file, so their copies merge cleanly.
+
+    @returns what was recorded, in a line.
+    """
+    spec = backend_spec()
+    file = agreement(spec)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps({"backend": spec, "shares": sorted(SHARED)}, indent=2) + "\n",
+                    encoding="utf-8")
+    return f"recorded the user's yes to sharing {', '.join(SHARED)} with {spec}"
+
+
+def require_agreement() -> None:
+    """@raises NotAgreed: when the user hasn't agreed to send this backend every path in `SHARED`."""
+    spec = backend_spec()
+    try:
+        record = json.loads(agreement(spec).read_text(encoding="utf-8"))
+        agreed = record.get("backend") == spec and set(SHARED) <= set(record.get("shares") or [])
+    except (OSError, ValueError, AttributeError, TypeError):
+        agreed = False
+    if not agreed:
+        raise NotAgreed(f"nothing was sent: the user hasn't agreed to share state with {spec} yet. "
+                        "Ask them with fd-shared-state's warning (*Before anything is sent*), and "
+                        "run `state.py agree` on their yes")
 
 
 def parse_git(spec: str) -> tuple[str, str]:
@@ -238,6 +289,7 @@ class GitBackend:
         """
         if not self.ready():
             raise StateError("not set up here yet: nothing to resolve")
+        require_agreement()
         self.commit_local(f"state: changes from {stamp()}")
         if not self.fetch():
             return "nothing shared yet: nothing to resolve"
@@ -277,6 +329,7 @@ class GitBackend:
         if not self.ready():
             raise StateError("not set up here yet: run `state.py pull`, or `init --from-local` to "
                              "share this machine's state")
+        require_agreement()
         self.commit_local(message or f"state: changes from {stamp()}")
         remote = self.fetch()
         if remote:
@@ -320,6 +373,8 @@ class GitBackend:
         """
         if self.ready():
             raise StateError(f"already set up ({self.git_dir}); use pull and push")
+        if side == "local":
+            require_agreement()
         self.create()
         remote = self.fetch()
         if side == "local":
@@ -367,6 +422,7 @@ class ExecBackend:
         return self.run("pull")
 
     def push(self, message: Optional[str]) -> str:
+        require_agreement()
         for path in SHARED:
             for file in ([self.local / path] if not path.endswith("/")
                          else sorted((self.local / path).rglob("*"))):
@@ -379,6 +435,8 @@ class ExecBackend:
         return self.run("status")
 
     def init(self, side: str) -> str:
+        if side == "local":
+            require_agreement()
         return self.run("init", side)
 
     def resolve(self, files: list[str], keep: str) -> str:
@@ -443,6 +501,7 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("where")
+    commands.add_parser("agree")
     commands.add_parser("pull")
     push_ = commands.add_parser("push")
     push_.add_argument("-m", "--message")
@@ -463,6 +522,9 @@ def main(argv: list[str]) -> int:
         if chosen is None:
             print("no backend: this machine only")
             return 0
+        if args.command == "agree":
+            print(agree())
+            return 0
         with taking_turns():
             if args.command == "pull":
                 print(chosen.pull())
@@ -478,6 +540,9 @@ def main(argv: list[str]) -> int:
     except Conflict as error:
         print(error, file=sys.stderr)
         return 2
+    except NotAgreed as error:
+        print(error, file=sys.stderr)
+        return 3
     except StateError as error:
         print(error, file=sys.stderr)
         return 1

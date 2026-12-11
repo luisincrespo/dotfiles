@@ -214,18 +214,6 @@ def pull_state(dry: bool, report: Report) -> None:
     (report.done if run.returncode == 0 else report.needs_you).append(f"shared state: {said}")
 
 
-def push_state(message: str, report: Report) -> None:
-    """Send what changed in the shared files to the shared state, when the user chose a backend."""
-    script = PUBLIC / "skills" / "fd-shared-state" / "state.py"
-    where = subprocess.run([sys.executable, str(script), "where"], capture_output=True, text=True)
-    if (where.stdout.strip() or "none") == "none":
-        return
-    run = subprocess.run([sys.executable, str(script), "push", "-m", message], capture_output=True,
-                         text=True)
-    said = (run.stdout or run.stderr).strip()
-    (report.done if run.returncode == 0 else report.needs_you).append(f"shared state: {said}")
-
-
 # --- 3. migrate ---------------------------------------------------------------------------------------
 
 def machine_state(local: Path) -> dict:
@@ -425,7 +413,7 @@ def migrate(dry: bool, report: Report, check: bool = False) -> list[str]:
     local = local_dir()
     state = machine_state(local)
     ran = state.setdefault("migrations", {})
-    pending, applied = [], False
+    pending = []
     for mid, path in migrations():
         if mid in ran:
             continue
@@ -471,9 +459,6 @@ def migrate(dry: bool, report: Report, check: bool = False) -> list[str]:
         report.next_steps += [f"{mid}: {s.says}" for s in steps if s.kind == "tell"]
         ran[mid] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         save_machine_state(local, state)
-        applied = True
-    if applied:
-        push_state("flight-deck migrations", report)
     return [mid for mid in pending if check or mid not in ran]
 
 
@@ -646,7 +631,8 @@ def undriven_tasks(paused_sessions: Optional[set[str]] = None,
     """@returns a line naming the open tasks nobody drives: none holds them, or the holder went
     quiet. Neither a task paused on purpose, one whose session is paused for the day (`fd-eod`),
     nor one whose holder is a session live on this machine (waiting on the user, say) is one of
-    them. Reads this machine's copy only, so `status` changes nothing.
+    them. A holder with no machine, from before holds recorded one, counts as this machine's:
+    ledgers stayed on their own machine then. Reads this machine's copy only, so `status` changes nothing.
 
     @param paused_sessions: the names of the sessions paused for the day; found when not given.
     @param live_sessions: the names of the sessions running on this machine; found when not given.
@@ -660,9 +646,12 @@ def undriven_tasks(paused_sessions: Optional[set[str]] = None,
         paused_sessions = set(context.paused_sessions())
     if live_sessions is None:
         live_sessions = context.running_sessions()
-    names = [task["ledger"] for task in found
-             if (task["session"] or {}).get("name") not in paused_sessions
-             and not (task["here"] and task["session"].get("name") in live_sessions)]
+    names = []
+    for task in found:
+        session = task["session"] or {}
+        here = task["here"] or not session.get("machine_id")
+        if session.get("name") not in paused_sessions and not (here and session.get("name") in live_sessions):
+            names.append(task["ledger"])
     if not names:
         return []
     return [f"no session is working on {', '.join(names)}. `flight-deck tasks` shows who had each "
