@@ -89,7 +89,9 @@ holds the files it restarts the session from. List:
 - **Running workflows**: run ID and script path.
 - **Background commands and subagents**: for reference, marked "carry over — don't restart".
 - **Cron jobs**: from `CronList`, to check against after the restart.
-- **The task in progress**: what's done and the exact next step, or "none".
+- **The task in progress**: what's done and the exact next step, or "none". For an `fd-deliver`
+  task, its ledger: a copy under a new session ID takes it over first (`ledger.py hold --take`,
+  `../fd-deliver/refs/ledger.md`).
 - **The worktree you're in**, if you entered one.
 
 ## Step 2 — Start the restart and end the turn

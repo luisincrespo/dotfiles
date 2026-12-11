@@ -508,6 +508,62 @@ class MigrateTest(unittest.TestCase):
         self.assertIn("paused for the day and come back knowing the old names: lead-b", told)
 
 
+    def test_ledgers_move_where_shared_state_carries_them_and_the_pr_files_stay(self) -> None:
+        # Arrange
+        cache = self.home / ".claude" / "cache" / "deliver"
+        write(cache, "task-acme-web-abc-1.json", '{"phase": "babysit"}')
+        write(cache, "pr-github-acme-web-12.json", "{}")
+        write(self.local, "skills/acme/deploy/SKILL.md", "read ~/.claude/cache/deliver/task-<x>.json\n")
+        note = self.home / ".claude" / "jobs" / "abc-123" / "tmp" / "eod-resume.md"
+        write(note.parent, note.name, "ledger: ~/.claude/cache/deliver/task-acme-web-abc-1.json\n")
+
+        # Act
+        with mock.patch.object(fd.Context, "paused_sessions", return_value={"web-abc": note}):
+            stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        self.assertEqual(stuck, [])
+        self.assertEqual((self.local / "state/tasks/acme-web-abc-1.json").read_text(),
+                         '{"phase": "babysit"}')
+        self.assertFalse((cache / "task-acme-web-abc-1.json").exists())
+        self.assertTrue((cache / "pr-github-acme-web-12.json").exists())
+        self.assertEqual((self.local / "skills/acme/deploy/SKILL.md").read_text(),
+                         "read ~/.agents/local/state/tasks/<x>.json\n")
+        self.assertEqual(note.read_text(), "ledger: ~/.agents/local/state/tasks/acme-web-abc-1.json\n")
+        self.assertIn("0002-task-ledgers", self.ran())
+
+    def test_a_ledger_in_both_places_that_differs_is_left_for_the_user(self) -> None:
+        # Arrange
+        cache = self.home / ".claude" / "cache" / "deliver"
+        write(cache, "task-acme-web-abc-1.json", '{"phase": "babysit"}')
+        write(self.local, "state/tasks/acme-web-abc-1.json", '{"phase": "execute"}')
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(stuck, ["0002-task-ledgers"])
+        self.assertTrue((cache / "task-acme-web-abc-1.json").exists())
+        self.assertIn("are both there and differ", "\n".join(report.needs_you))
+        self.assertNotIn("0002-task-ledgers", self.ran())
+
+    def test_a_running_session_with_a_task_is_told_where_its_ledger_went(self) -> None:
+        # Arrange
+        cache = self.home / ".claude" / "cache" / "deliver"
+        write(cache, "task-acme-web-abc-1.json", json.dumps({"session": {"id": "s1", "name": "web-abc"}}))
+        report = fd.Report()
+
+        # Act
+        with mock.patch.object(fd, "running_names", return_value={"web-abc", "area-a"}), \
+                mock.patch.object(fd.shutil, "which", return_value="/usr/bin/claude"):
+            fd.migrate(False, report)
+
+        # Assert
+        told = "\n".join(report.next_steps)
+        self.assertIn("still write their ledgers to ~/.claude/cache/deliver/: web-abc.", told)
+
+
 class MainTest(unittest.TestCase):
     """Which runs main lets through to a command, and from where."""
 
