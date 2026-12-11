@@ -586,6 +586,46 @@ class MigrateTest(unittest.TestCase):
         self.assertIn("0003-unit-merges", self.ran())
 
 
+    def test_older_ledger_shapes_are_brought_into_the_ones_the_scripts_read(self) -> None:
+        # Arrange
+        units = [{"id": 1, "status": "open", "pr_number": 12, "staging_verified": "pass: checkout flow",
+                  "prod_checks": ["error rate flat", {"check": "alerts quiet", "done": True}]},
+                 {"id": 2, "status": "deferred"}, {"id": 3, "status": "not_needed"},
+                 {"id": 4, "status": "closed-not-merged", "pr_number": 14}]
+        write(self.local, "state/tasks/acme-web-abc-3.json", json.dumps({"phase": "post-merge", "units": units}))
+
+        # Act
+        stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        ledger = json.loads((self.local / "state/tasks/acme-web-abc-3.json").read_text())
+        self.assertEqual(stuck, [])
+        self.assertEqual(ledger["phase"], "done")
+        self.assertEqual([u["status"] for u in ledger["units"]], ["merged", "closed", "closed", "closed"])
+        self.assertEqual([u.get("closed_as") for u in ledger["units"][1:]],
+                         ["deferred", "not_needed", "closed-not-merged"])
+        self.assertEqual(ledger["units"][0]["staging_verified"], {"result": "pass", "note": "checkout flow"})
+        self.assertEqual([c["result"] for c in ledger["units"][0]["prod_checks"]], ["not recorded", "done"])
+        self.assertTrue(fd.ledgers().finished(ledger))
+
+    def test_what_it_cant_translate_is_named_and_left_as_it_was(self) -> None:
+        # Arrange
+        units = [{"id": 1, "status": "open", "pr_number": 20}, {"id": 2, "status": "parked"},
+                 {"id": 3, "status": "pending"}]
+        write(self.local, "state/tasks/acme-web-abc-4.json", json.dumps({"phase": "dropped", "units": units}))
+        report = fd.Report()
+
+        # Act
+        fd.migrate(False, report)
+
+        # Assert
+        ledger = json.loads((self.local / "state/tasks/acme-web-abc-4.json").read_text())
+        self.assertEqual((ledger["phase"], ledger["ended_as"]), ("done", "dropped"))
+        self.assertEqual([u["status"] for u in ledger["units"]], ["open", "parked", "closed"])
+        self.assertIn("acme-web-abc-4 (unit 2 reads `parked`, unit 1 still reads open, PR 20)",
+                      "\n".join(report.next_steps))
+
+
 class MainTest(unittest.TestCase):
     """Which runs main lets through to a command, and from where."""
 

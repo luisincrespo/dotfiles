@@ -86,7 +86,8 @@ MOVES = {
 }
 """Where a unit's status can go from each one: built, opened as a PR, then merged or closed. A
 merge is the platform's fact, so it's recorded from wherever the unit was left; a closed unit can be
-reworked or reopened; a merged unit is final."""
+reworked or reopened; a merged unit is final. A status this doesn't know (an older ledger's) can
+still be settled: merged or closed."""
 
 SETTLED = {"merged", "closed"}
 """The statuses of a unit no longer in flight."""
@@ -373,7 +374,7 @@ def move_unit(path: Path, name: str, status: str, pr: Optional[int],
         return 1, f"{label} has no PR to be {status}: pass --pr"
     if status == was and (pr is None or pr == number) and branch in (None, unit.get("branch")):
         return 0, f"{label} is already {status}"
-    if status != was and status not in MOVES.get(was, set()):
+    if status != was and status not in MOVES.get(was, SETTLED):
         return 1, f"{label} can't go from {was} to {status}"
     unit["status"] = status
     if pr is not None:
