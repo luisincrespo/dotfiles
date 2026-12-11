@@ -305,8 +305,9 @@ For each unit:
   `dropped` to leave it. Until then the unit stays in flight, so another unit's merge can't finish
   the task without it. A unit still `closed` when the task resumes asks again. When a drop leaves the
   task landed (`ledger.py landed <ledger>` exits 0), the last merge's cleanup skipped the last-unit
-  steps waiting for this answer: run `fd-post-merge-cleanup` Steps 3 and 5.5 to 7 now, with
-  `--task-slug`, for the last unit that merged. Either way, drop its Monitor only.
+  steps waiting for this answer: run `fd-post-merge-cleanup`'s last-unit steps now (3, 5.5, 5.6, 6
+  and Step 7's `ledger.py close`), with `--task-slug`, for the last unit that merged. Its
+  every-unit steps already ran at that merge. Either way, drop its Monitor only.
 - **`fd-pr-merge` does not confirm before merging.** A merge freeze the user announces goes in
   `fd-merge-freeze`'s record, which `fd-pr-merge` enforces. If the user adds another merge precondition
   the platform can't see (an RC cut) and then steps away, pause the task rather than let the
