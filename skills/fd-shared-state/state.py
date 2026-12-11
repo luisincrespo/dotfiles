@@ -3,14 +3,15 @@
 
 The skills keep what they remember in `~/.agents/local/`, which only sessions on one machine see. A
 backend carries a fixed set of it (`SHARED`) to wherever else sessions run: local config, the merge
-freeze record, the roles' notes and inboxes, project skills, and the leak guard's lists. Nothing
-outside that set is ever sent, whatever else the folder holds.
+freeze record, the roles' notes and inboxes, the task ledgers, project skills, and the leak guard's
+lists. Nothing outside that set is ever sent, whatever else the folder holds.
 
 The backend is named by `AGENTS_STATE`, or else by the one line of `~/.agents/state-backend`:
 
     none                    the default: this machine only
     git:<url>#<branch>      a branch of a private git repo, reached with git's own credentials
-    exec:<path>             a program of the user's, run as `<path> pull|push|status|init <local dir>`
+    exec:<path>             a program of the user's, run as `<path> pull|push|status|init <local dir>`,
+                            with the shared set in `AGENTS_STATE_SHARED`, one path a line
 
 Usage:
     state.py where              print the backend, or `none`
@@ -43,6 +44,7 @@ SHARED = (
     "skills/",
     "state/merge-freeze.json",
     "state/roles/",
+    "state/tasks/",
 )
 """What a backend carries, relative to the local folder. Logs, caches and locks stay per machine."""
 
@@ -152,7 +154,7 @@ class GitBackend:
 
     def write_exclude(self) -> None:
         """Hide everything but `SHARED` from git, so a status or an add can't take more."""
-        lines = ["/*", "!/state/", "/state/*", *(f"!/{path}" for path in SHARED), ".DS_Store"]
+        lines = ["/*", "!/state/", "/state/*", *(f"!/{path}" for path in SHARED), ".DS_Store", "*.tmp"]
         (self.git_dir / "info").mkdir(exist_ok=True)
         (self.git_dir / "info" / "exclude").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -174,6 +176,7 @@ class GitBackend:
         @returns whether there was anything to commit.
         @raises StateError: when a changed file holds a credential.
         """
+        self.write_exclude()  # a machine set up before `SHARED` grew would refuse the new paths
         present = [p for p in SHARED if (self.local / p).exists()]
         if present:
             self.git("add", "--all", "--", *present)
@@ -240,6 +243,7 @@ class GitBackend:
     def status(self) -> str:
         if not self.ready():
             return f"{self.url}#{self.branch}: not set up here yet"
+        self.write_exclude()
         changed = self.git("status", "--porcelain", "--", *SHARED).stdout.strip()
         remote = self.fetch()
         behind = ahead = "0"
@@ -292,7 +296,8 @@ class ExecBackend:
     def run(self, verb: str, *extra: str) -> str:
         try:
             run = subprocess.run([self.program, verb, str(self.local), *extra], capture_output=True,
-                                 text=True, timeout=NETWORK_TIMEOUT * 4)
+                                 text=True, timeout=NETWORK_TIMEOUT * 4,
+                                 env={**os.environ, "AGENTS_STATE_SHARED": "\n".join(SHARED)})
         except (OSError, subprocess.TimeoutExpired) as error:
             raise StateError(f"`{self.program} {verb}` didn't run: {error}") from error
         if run.returncode == 2:

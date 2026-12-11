@@ -3,11 +3,11 @@ name: fd-shared-state
 description: >-
   Choose, set up and run the backend that carries the flight deck's state between the user's
   machines and cloud sessions on any harness: local config, the merge freeze record, roles' notes
-  and inboxes, project skills and the leak guard's lists. The user picks where it lives (nowhere
-  but this machine, a private git repo or branch, or a store of their own such as Notion), with
-  privacy and security weighed first. Use for "share state with cloud sessions", "set up shared
-  state", "where does the state live", "/fd-shared-state setup|status|pull|push", or when another
-  skill says to pull or push shared state.
+  and inboxes, task ledgers, project skills and the leak guard's lists. The user picks where it
+  lives (nowhere but this machine, a private git repo or branch, or a store of their own such as
+  Notion), with privacy and security weighed first. Use for "share state with cloud sessions", "set
+  up shared state", "where does the state live", "/fd-shared-state setup|status|pull|push", or when
+  another skill says to pull or push shared state.
 allowed-tools:
   - Bash(~/.claude/skills/fd-shared-state/state.py:*)
 ---
@@ -20,9 +20,10 @@ two disagree.
 
 Everything the skills remember between sessions sits in `~/.agents/local/`, which only sessions on
 one machine see. A cloud session starts in a container of its own: no config, no freeze record, no
-role notes, so it runs on the skills' defaults and merges through a freeze set anywhere else. A
-backend carries a fixed set of that folder between the places sessions run. With none chosen,
-nothing leaves the machine, which stays the default.
+role notes, no task ledgers, so it runs on the skills' defaults, merges through a freeze set
+anywhere else, and can't resume a task started elsewhere. A backend carries a fixed set of that
+folder between the places sessions run. With none chosen, nothing leaves the machine, which stays
+the default.
 
 `state.py`, in this skill's folder, does every read and write; its docstring has the usage.
 
@@ -32,8 +33,9 @@ nothing leaves the machine, which stays the default.
 |---|---|
 | `config.json` | logs: the run log, the review-pass log, usage reports |
 | `state/merge-freeze.json` | caches, locks, PR watch state |
-| `state/roles/` (notes, inboxes, punted lists, role scripts) | task ledgers (`~/.claude/cache/deliver/`): a cloud task's ledger lives and dies with its container |
-| `skills/` (project skills) | `config.example.json` and other seeds `install.sh` rewrites |
+| `state/roles/` (notes, inboxes, punted lists, role scripts) | `config.example.json` and other seeds `install.sh` rewrites |
+| `state/tasks/` (`fd-deliver`'s task ledgers: requirements, plans, units, links) | |
+| `skills/` (project skills) | |
 | `commit-denylist.txt`, `placeholder-roster.txt` | |
 
 Widening the set is consequential (global rule 13): it changes what leaves the machine.
@@ -41,8 +43,9 @@ Widening the set is consequential (global rule 13): it changes what leaves the m
 ## Choosing a backend
 
 **The user chooses, never this skill.** Put these five to them, with what the answer means, before
-anything is created. The state names employers, projects, people and internal URLs, and some of it
-steers every session, so where it lives is a security decision before it's a convenience.
+anything is created. The state names employers, projects, people and internal URLs, its task ledgers
+hold the work's requirements and plans, and some of it steers every session, so where it lives is a
+security decision before it's a convenience.
 
 1. **Who can read it.** Only the user: not a team space, not a repo others read, not an
    org-scoped store. Work state may belong in the employer's own systems (a private page in the
@@ -72,9 +75,10 @@ steers every session, so where it lives is a security decision before it's a con
 
 **An `exec:` program** implements `pull`, `push`, `status` and `init`, called as `<program> <verb>
 <local dir> [<message> | local|remote]`: `pull` brings the store's copy of the shared set into the
-folder, `push` sends the folder's, and `init local|remote` says which side wins the first time.
-Exit 0 when done, 2 when both sides changed one file (left for the user), anything else when the
-store refused or couldn't be reached, with the reason printed. It touches only the shared set.
+folder, `push` sends the folder's, and `init local|remote` says which side wins the first time. The
+shared set comes in `AGENTS_STATE_SHARED`, one path a line, so the program needn't keep its own
+copy. Exit 0 when done, 2 when both sides changed one file (left for the user), anything else when
+the store refused or couldn't be reached, with the reason printed. It touches only the shared set.
 `state.py` scans that set for credentials before every push; the program guards its own store. No
 program ships for Notion yet: write one against Notion's API on the user's go.
 
@@ -96,6 +100,8 @@ program ships for Notion yet: write one against Notion's API on the user's go.
 
 - **`fd-merge-freeze`'s `freeze.py` syncs itself**: every command pulls first and every change
   pushes. A `check` that can't reach the backend holds the PR, as an unreadable record does.
+- **`fd-deliver`'s `ledger.py` syncs the ledgers**: holding a task and listing them pull first,
+  and a turn that changed a ledger ends by pushing it (`fd-deliver/refs/ledger.md`).
 - **Pull before reading what another machine may have changed**: a role's load and each wake
   (`fd-own` Step 1, its inbox), and before acting on config another session may have updated.
 - **Push right after writing shared state**: role notes and inbox notes (`fd-own` Step 4,

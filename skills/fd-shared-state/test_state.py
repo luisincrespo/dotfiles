@@ -132,6 +132,39 @@ class GitBackendTest(unittest.TestCase):
         self.assertIn("config.json", out)
         self.assertEqual((self.b / "config.json").read_text(), '{"v": "b"}')
 
+    def test_a_task_ledger_reaches_the_other_machine_but_a_half_written_one_doesnt(self) -> None:
+        # Arrange
+        self.write(self.a, "config.json", "{}")
+        self.on(self.a, "init", "--from-local")
+        self.on(self.b, "pull")
+        self.write(self.a, "state/tasks/acme-web-abc-1.json", '{"phase": "babysit"}')
+        self.write(self.a, "state/tasks/.acme-web-abc-2.json.tmp", "{")
+
+        # Act
+        self.on(self.a, "push")
+        code, out = self.on(self.b, "pull")
+
+        # Assert
+        self.assertEqual(code, 0, out)
+        self.assertEqual((self.b / "state/tasks/acme-web-abc-1.json").read_text(),
+                         '{"phase": "babysit"}')
+        self.assertNotIn("state/tasks/.acme-web-abc-2.json.tmp", self.remote_files())
+
+    def test_a_machine_set_up_before_the_set_grew_shares_the_new_paths(self) -> None:
+        # Arrange
+        self.write(self.a, "config.json", "{}")
+        self.on(self.a, "init", "--from-local")
+        exclude = self.a.parent / "state.git" / "info" / "exclude"
+        exclude.write_text(exclude.read_text().replace("!/state/tasks/\n", ""))
+        self.write(self.a, "state/tasks/acme-web-abc-1.json", "{}")
+
+        # Act
+        code, out = self.on(self.a, "push")
+
+        # Assert
+        self.assertEqual(code, 0, out)
+        self.assertIn("state/tasks/acme-web-abc-1.json", self.remote_files())
+
     def test_a_credential_is_never_committed(self) -> None:
         # Arrange
         self.write(self.a, "config.json", "{}")
@@ -232,6 +265,20 @@ class ChoosingTest(unittest.TestCase):
             with self.assertRaises(state.Conflict) as caught:
                 state.pull()
         self.assertIn(f"pull {self.local}", str(caught.exception))
+
+    def test_an_exec_backend_is_told_the_shared_set(self) -> None:
+        # Arrange
+        program = Path(self.tmp.name) / "store"
+        program.write_text("#!/bin/sh\nprintf '%s' \"$AGENTS_STATE_SHARED\"\n")
+        program.chmod(0o755)
+        env = {"AGENTS_LOCAL": str(self.local), "AGENTS_STATE": f"exec:{program}"}
+
+        # Act
+        with mock.patch.dict(os.environ, env):
+            said = state.pull()
+
+        # Assert
+        self.assertEqual(said.splitlines(), list(state.SHARED))
 
 
 class _Capture:
