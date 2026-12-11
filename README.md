@@ -49,7 +49,8 @@ window rather than through a pipe or an agent's shell.
 `flight-deck start` is also the command for every time after: a pull, a reboot, a week away. It
 pulls this repo and the private companion, pulls the shared state, catches this machine up with any
 breaking change it pulled, re-runs the installers, resumes the standing roles that ran here before,
-and lists what drifted. `flight-deck status` shows the same without changing anything.
+and lists what drifted. `flight-deck status` shows the same without changing anything, and
+`flight-deck tasks` lists the open `fd-deliver` tasks, with who holds each and how to resume it.
 
 `flight-deck sync` goes the other way: after you push or pull a change, it re-runs the installers
 and refreshes Devin's copy, then names what can't catch up on its own: running sessions on an old
@@ -114,6 +115,7 @@ links every directory there as a skill.
 | `AGENTS.md` | the rules | **portable** — the cross-tool standard for agent instructions |
 | `skills/` | the skills | **portable** — `SKILL.md` is the Agent Skills format, read by Claude Code, Codex, Gemini CLI, Cursor, Devin, Copilot and Windsurf |
 | `bin/flight-deck` | the command | set up, update and resume the deck, on any harness; catches up with breaking changes; reports drift |
+| `bin/check` | the checks | every test, and the structure skills rely on (names, references, the scripts they run); run before each push and by CI |
 | `migrations/` | catch-up | one per breaking change: what it does to each machine's own files, once |
 | `tools/claude/` | adapter | installer, settings, machine-local schemas, and the skills only Claude Code can run |
 | `tools/agents/` | adapter | links the assembled skills into `~/.agents/skills/`, read by Codex, Gemini CLI and Cursor, and the rules where those look |
@@ -155,7 +157,9 @@ It runs on any harness that reads `AGENTS.md` and Agent Skills (Claude Code, Cod
 Cursor, Devin), locally or in the cloud. A harness with fewer features flies it by hand in places:
 one cycle per turn where there are no wakeups, a role's inbox where sessions can't message each
 other. Its state is files on one machine, so it reaches another machine or a cloud session only
-through a backend you choose with `fd-shared-state`, weighed for who can read and write it.
+through a backend you choose with `fd-shared-state`, weighed for who can read and write it. With
+one, a task started anywhere resumes from any session that reaches it, and one session at a time
+holds it.
 
 The flight deck isn't a project: no tracker holds its tickets, and nothing that works over projects
 sees the Air Boss. It's optional, too. Every skill runs without an Air Boss, which only does on one
@@ -172,7 +176,7 @@ are Luis's, kept here as working defaults.
 
 | Personal-layer file | What it holds |
 |---|---|
-| `AGENTS.md` | The rules every session loads: workflow, git and PR conventions, code style, how much the agent does without asking. The skills cite rules 5, 8, 10, 12 and 13 by number |
+| `AGENTS.md` | The rules every session loads: workflow, git and PR conventions, code style, how much the agent does without asking. The skills cite some rules by number, so a copy keeps those numbers: `flight-deck reconcile` names any it drops |
 | `skills/fd-my-voice/refs/principles.md` | How you write. `fd-my-voice` drafts PR descriptions, review comments and messages in it |
 | `skills/fd-my-voice/refs/examples-*.md` | Real messages of yours, the voice's ground truth. Private by nature, so they only ever live in the private companion |
 | `skills/fd-pr-review/refs/style.md` | How you review: what's worth a comment, where comments go, how they read, how drafts are shown to you |
@@ -252,6 +256,9 @@ git config core.hooksPath .githooks
 ```
 
 Override a false positive with `git commit --no-verify`.
+
+A third hook, `pre-push`, runs `bin/check` and stops a push it fails; CI runs the same on every
+push, with the leak audit below (all but your private denylist, which this public repo never holds).
 
 Hooks only catch content on the way in. `.githooks/leak-audit` scans what is already committed —
 every message and every blob on every ref — for the same patterns. Worth a run after adding denylist

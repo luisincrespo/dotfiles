@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+"""Check the platform before a change leaves the machine: its tests, and the structure skills rely on.
+
+What it checks is what breaks without a sound: a skill whose name no longer matches its folder, a
+reference to a file that moved, a script a skill runs or pre-approves that isn't there, a migration
+that won't load, a rule the skills cite by number that the rules file lost, and every test. It is
+the minimum worth running on each push, not a full suite: the pre-push hook and CI run it, and so
+can you.
+
+Usage:
+    bin/check           every check, the tests included
+    bin/check --lint    the structure checks alone, in a second
+
+Exits 0 when everything passes and 1 when anything fails, each failure named with its file.
+"""
+
+import json
+import os
+import py_compile
+import re
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+from typing import Callable
+
+sys.dont_write_bytecode = True
+
+ROOT = Path(__file__).resolve().parent.parent
+
+HARNESS_SKILLS = {"claude-api", "code-review", "loop", "run", "security-review", "simplify"}
+"""Skills the docs call that the harness ships (Claude Code's), not this repo."""
+
+SUPPLIED_ELSEWHERE = {"yours.md", "examples-slack.md", "examples-pr-comments.md",
+                      "examples-pr-descriptions.md", "chat-copy.md"}
+"""Files a skill reads that the private companion or a chat app's copy supplies, not this repo."""
+
+DESCRIPTION_LIMIT = 1024
+"""The longest description the Agent Skills format allows."""
+
+_REFERENCE = re.compile(r"(?<![\w./~-])((?:\.\./[\w-]+/)?(?:(?:refs|passes)/[\w./-]+\.md|SKILL\.md"
+                        r"|[\w-]+\.(?:py|sh)))(?![\w/-])")
+_SKILL_CALL = re.compile(r"Skill\(([\w:-]+)|`/?(fd-[a-z]+(?:-[a-z]+)*)`"
+                         r"|(?<![\w/.-])/(fd-[a-z]+(?:-[a-z]+)*)(?![\w-])")
+_INSTALLED_PATH = re.compile(r"~/\.(?:claude|agents)/skills/([\w-]+)/([\w./-]*\w)")
+_INTERPRETER = re.compile(r"\b(?:python3?|bash|sh)(?: -\w+)* $")
+
+
+def tracked() -> list[str]:
+    """@returns the repo's tracked files, relative to its root."""
+    return subprocess.run(["git", "-C", str(ROOT), "ls-files"], capture_output=True, text=True,
+                          check=True).stdout.split()
+
+
+def load(path: Path, name: str):
+    """@returns a Python file without a `.py` name, such as `bin/flight-deck`, loaded as a module."""
+    loader = SourceFileLoader(name, str(path))
+    module = module_from_spec(spec_from_loader(name, loader))
+    loader.exec_module(module)
+    return module
+
+
+FLIGHT_DECK = load(ROOT / "bin" / "flight-deck", "flight_deck")
+
+
+def skills() -> dict[str, list[Path]]:
+    """@returns each skill's folders by name, across both skill roots."""
+    found: dict[str, list[Path]] = {}
+    for root in FLIGHT_DECK.SKILL_ROOTS:
+        for doc in sorted((ROOT / root).glob("*/SKILL.md")):
+            found.setdefault(doc.parent.name, []).append(doc.parent)
+    return found
+
+
+def shown(path: Path) -> str:
+    """@returns a path as a report shows it: relative to the repo."""
+    return str(path.relative_to(ROOT))
+
+
+def description(front: str) -> str:
+    """@returns a frontmatter's `description`, whether inline (quoted or not) or a block scalar
+    (`>`, `>-`, `|`, `|-` and the rest), joined into one line; empty when there's none."""
+    lines = front.splitlines()
+    start = next((i for i, line in enumerate(lines) if re.match(r"description:", line)), None)
+    if start is None:
+        return ""
+    value = lines[start][len("description:"):].strip()
+    if value and not re.fullmatch(r"[>|][0-9+-]*", value):
+        return value.strip("'\"").strip()
+    body = []
+    for line in lines[start + 1:]:
+        if line.strip() and not line[0].isspace():
+            break
+        body.append(line.strip())
+    return " ".join(part for part in body if part)
+
+
+def check_skills() -> list[str]:
+    """Each skill's frontmatter names it after its folder and says when to use it."""
+    failures = []
+    for name, folders in skills().items():
+        if len(folders) > 1:
+            failures.append(f"{name}: in two skill roots ({', '.join(map(shown, folders))})")
+        doc = folders[0] / "SKILL.md"
+        found = re.match(r"---\n(.*?)\n---\n", doc.read_text(encoding="utf-8"), re.S)
+        if not found:
+            failures.append(f"{shown(doc)}: no frontmatter")
+            continue
+        front = found.group(1)
+        named = re.search(r"^name:\s*(\S+)\s*$", front, re.M)
+        if not named or named.group(1) != name:
+            failures.append(f"{shown(doc)}: its name isn't its folder's, `{name}`")
+        text = description(front)
+        if not text:
+            failures.append(f"{shown(doc)}: no description")
+        elif len(text) > DESCRIPTION_LIMIT:
+            failures.append(f"{shown(doc)}: description is {len(text)} characters, over {DESCRIPTION_LIMIT}")
+    return failures
+
+
+def check_references() -> list[str]:
+    """Every file a skill's docs point at, or a skill it calls, exists."""
+    known = skills()
+    everywhere = {Path(f).name for f in tracked()}
+    failures = []
+    for name, folders in known.items():
+        for doc in sorted(folders[0].rglob("*.md")):
+            text = doc.read_text(encoding="utf-8")
+            for ref in {m.group(1) for m in _REFERENCE.finditer(text)}:
+                if Path(ref).name in SUPPLIED_ELSEWHERE:
+                    continue
+                if ref.startswith("../"):
+                    other, rest = ref[3:].split("/", 1)
+                    if other not in known:
+                        failures.append(f"{shown(doc)}: `{ref}` names a skill that doesn't exist")
+                        continue
+                    places = [folder / rest for folder in known[other]]
+                elif "/" not in ref and not ref.endswith(".md"):
+                    places = [folders[0] / ref, doc.parent / ref] if ref not in everywhere else []
+                else:  # a skill's own file, or one it names another skill for in prose
+                    places = [folders[0] / ref, doc.parent / ref] + [
+                        f / ref for fs in known.values() for f in fs]
+                if places and not any(p.exists() for p in places):
+                    failures.append(f"{shown(doc)}: `{ref}` isn't there")
+            for found in _SKILL_CALL.finditer(text):
+                called = next(g for g in found.groups() if g)
+                if called not in known and called not in HARNESS_SKILLS:
+                    failures.append(f"{shown(doc)}: calls a skill that doesn't exist, `{called}`")
+    return sorted(set(failures))
+
+
+def check_installed_paths() -> list[str]:
+    """Every script a skill runs or pre-approves by its installed path is there, and runs."""
+    known = skills()
+    failures = []
+    for rel in tracked():
+        if rel.startswith(("migrations/", ".githooks/")) or Path(rel).name.startswith("test_"):
+            continue  # migrations and tests name the old layouts on purpose
+        try:
+            text = (ROOT / rel).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        for found in _INSTALLED_PATH.finditer(text):
+            skill, rest = found.groups()
+            target = next((f / rest for f in known.get(skill, []) if (f / rest).exists()), None)
+            if target is None:
+                failures.append(f"{rel}: `{found.group(0)}` isn't in the repo")
+            elif target.suffix in (".py", ".sh") and not os.access(target, os.X_OK) \
+                    and not _INTERPRETER.search(text[max(found.start() - 24, 0):found.start()]):
+                failures.append(f"{rel}: `{found.group(0)}` runs as a command but isn't executable")
+    return sorted(set(failures))
+
+
+def check_sources() -> list[str]:
+    """Python compiles, shell parses, and JSON loads."""
+    failures = []
+    for rel in tracked():
+        path = ROOT / rel
+        first = path.read_bytes()[:64] if path.is_file() else b""
+        if rel.endswith(".py") or first.startswith(b"#!/usr/bin/env python3"):
+            try:
+                with tempfile.TemporaryDirectory() as scratch:
+                    py_compile.compile(str(path), cfile=str(Path(scratch) / "c.pyc"), doraise=True)
+            except py_compile.PyCompileError as error:
+                failures.append(f"{rel}: {error.msg.strip().splitlines()[-1]}")
+        elif rel.endswith(".sh") or first.startswith((b"#!/usr/bin/env bash", b"#!/bin/bash")):
+            run = subprocess.run(["bash", "-n", str(path)], capture_output=True, text=True)
+            if run.returncode:
+                failures.append(f"{rel}: {run.stderr.strip().splitlines()[-1]}")
+        elif rel.endswith(".json"):
+            try:
+                json.loads(path.read_text(encoding="utf-8"))
+            except ValueError as error:
+                failures.append(f"{rel}: {error}")
+    return failures
+
+
+def check_migrations() -> list[str]:
+    """Migrations are numbered in order without gaps, and each loads with a plan and a title."""
+    failures = []
+    found = FLIGHT_DECK.migrations()
+    numbers = [int(mid[:4]) for mid, _ in found]
+    if numbers != list(range(1, len(numbers) + 1)):
+        failures.append(f"migrations/: numbered {numbers}, not 1 to {len(numbers)} in order")
+    for mid, path in found:
+        try:
+            module = load(path, f"check_{mid.replace('-', '_')}")
+        except Exception as error:  # what the CLI would hit
+            failures.append(f"{shown(path)}: doesn't load: {error}")
+            continue
+        if not callable(getattr(module, "plan", None)):
+            failures.append(f"{shown(path)}: no plan(ctx)")
+        if not (module.__doc__ or "").strip():
+            failures.append(f"{shown(path)}: no docstring, which is what users read")
+    return failures
+
+
+def check_layout() -> list[str]:
+    """The rules keep every number the skills cite, and the personal layer's files are where
+    flight-deck looks for them."""
+    have = FLIGHT_DECK.rule_numbers((ROOT / "AGENTS.md").read_text(encoding="utf-8"))
+    failures = [f"AGENTS.md: no rule {n}, which the skills cite" for n in
+                sorted(FLIGHT_DECK.cited_rules(ROOT) - have)]
+    failures += [f"{rel}: listed in flight-deck's PERSONAL_LAYER, but not there"
+                 for rel in FLIGHT_DECK.PERSONAL_LAYER if not (ROOT / rel).exists()]
+    return failures
+
+
+LINT: list[tuple[str, Callable[[], list[str]]]] = [
+    ("skills", check_skills),
+    ("references", check_references),
+    ("installed paths", check_installed_paths),
+    ("sources", check_sources),
+    ("migrations", check_migrations),
+    ("rules and layout", check_layout),
+]
+
+
+def run_test(rel: str, home: Path) -> tuple[str, bool, str]:
+    """Run one test file in its folder, in a home of its own so it can't reach this machine's state."""
+    path = ROOT / rel
+    env = {key: value for key, value in os.environ.items()  # git exports GIT_DIR and the like to
+           if not key.startswith(("AGENTS_", "CLAUDE_CODE_", "DOTFILES_", "GIT_"))}  # its hooks
+    env["HOME"] = str(home)
+    run = subprocess.run([sys.executable, path.name], cwd=path.parent, capture_output=True, text=True,
+                         env=env, timeout=600)
+    return rel, run.returncode == 0, (run.stdout + run.stderr).strip()
+
+
+def run_tests() -> list[str]:
+    """Run every test file, in parallel, each in a home of its own.
+
+    @returns a failure for each file whose tests failed, with the end of its output."""
+    tests = [rel for rel in tracked() if re.search(r"(^|/)test_[^/]+\.py$", rel)]
+    failures = []
+    with tempfile.TemporaryDirectory() as scratch:
+        homes = []
+        for n, _ in enumerate(tests):
+            home = Path(scratch) / f"home{n}"
+            home.mkdir()
+            homes.append(home)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for rel, passed, said in pool.map(run_test, tests, homes):
+                summary = said.splitlines()[-1] if said else ""
+                print(f"  {'ok  ' if passed else 'FAIL'} {rel}: {summary}")
+                if not passed:
+                    failures.append(f"{rel}:\n" + "\n".join("    " + line for line in said.splitlines()[-30:]))
+    return failures
+
+
+def main(argv: list[str]) -> int:
+    if argv and argv[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0
+    if argv not in ([], ["--lint"]):
+        print(__doc__, file=sys.stderr)
+        return 2
+    failures = []
+    for label, check in LINT:
+        found = check()
+        print(f"  {'ok  ' if not found else 'FAIL'} {label}")
+        failures += found
+    if argv != ["--lint"]:
+        failures += run_tests()
+    if failures:
+        print("\nbin/check failed:\n" + "\n".join(f"- {failure}" for failure in failures), file=sys.stderr)
+        return 1
+    print("bin/check: all clear")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

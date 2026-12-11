@@ -20,45 +20,43 @@ remote-tracking ref and checks out the old code.
 Anyone about to change the checkout takes the lock **first**, then checks the state below while
 holding it, so nothing can change between the check and the work. That includes the `fd-deliver`
 session: it holds the lock while it switches branches or has uncommitted changes, and releases it
-once those are committed.
+once those are committed. `checkout.py`, in `fd-deliver`'s folder, does every step; its docstring
+has the usage.
 
-- **Its owner** is a token unique to each acquisition: `<skill>:<pr or task>:<random>`, made when
-  the lock is taken. A skill holding it passes it to a skill it calls directly with
-  `--lock-token <token>` (`fd-deliver` to `fd-pr-babysit --once`, `fd-pr-babysit` to `fd-pr-merge`, `fd-pr-merge`
-  to `fd-post-merge-cleanup`), and the callee treats a lock naming that token as its own: it carries on
-  without taking it again, and leaves releasing it to the taker. Anyone else, a sibling agent
-  included, contends for it normally.
-- **Take it:** `mkdir -p ~/.claude/cache/deliver/locks`, then
-  `mkdir ~/.claude/cache/deliver/locks/<worktree-path-with-slashes-as-dashes>` (a plain `mkdir`
-  fails when it already exists, which is what makes it a lock), then write
-  `{"owner": "<token>", "pr": <number or null>, "at": "<time>"}` into `owner.json` inside it.
-- **Release it** on every path out, failures included, and only when `owner.json` still names you:
-  `rm -f …/owner.json` and `rmdir`.
-- **Held by another owner** → treat the PR as not checked out this cycle. Never take over a lock
-  because it's old: a long build or conflict resolution can hold it for a while. Held for over 30
-  minutes → say once who holds it and since when, so the user can clear it if its session died.
+- **Take it:** `checkout.py lock <worktree> --for <skill>:<pr or task> [--pr <number>]`. It prints
+  the token that now owns it. A skill holding it passes that token to a skill it calls directly
+  with `--lock-token <token>` (`fd-deliver` to `fd-pr-babysit --once`, `fd-pr-babysit` to
+  `fd-pr-merge`, `fd-pr-merge` to `fd-post-merge-cleanup`), and the callee uses it as its own: it
+  carries on without taking the lock again, and leaves releasing it to the taker. Anyone else, a
+  sibling agent included, contends for it normally.
+- **Release it** on every path out, failures included: `checkout.py release <worktree> --token
+  <token>`, which releases it only while that token still holds it.
+- **Held by another owner** (exit 3, naming who and since when) → treat the PR as not checked out
+  this cycle. Never take over a lock because it's old: a long build or conflict resolution can hold
+  it for a while. When it says its session may have died, pass that line on to the user once: it
+  says how long, and how they free it if that session is gone.
+- **Lost while working**: `release` exiting 3, or `checked-out --token` saying the token doesn't
+  hold it, means someone cleared or took the lock mid-work, so another writer may have touched the
+  checkout. Tell the user, and change nothing more there this cycle.
 
 ## When a PR counts as checked out
 
-With the lock held, `checked_out` holds for a PR when all of these do:
+With the lock held, `checkout.py checked-out <worktree> <source_branch> --token <token> --sync`
+decides, and brings the branch to origin's head without rebasing; its docstring says what counts.
 
-- the checkout has the PR's `source_branch` checked out;
-- the tree is clean: `git status --porcelain` prints nothing, untracked files included, since
-  `git add -A` would commit them and `worktree remove --force` would destroy them;
-- no merge is in progress (no `MERGE_HEAD`).
+- **Exit 0**: checked out and current. When it says the branch moved, read the PR again before
+  going on, so every later step works on the head that's checked out.
+- **Exit 1**: not checked out (it says why). Queue the work that needs the files.
+- **Exit 2**: it couldn't tell, or couldn't sync: batch what it printed for the user, and skip the
+  work this cycle. A conflict between the branch's own local and remote commits is one no automated
+  step should pick between: it aborted the merge, so make no local change to this PR until it's
+  resolved. A worktree that isn't a checkout here (the ledger's, from another machine) needs setting
+  up first (`ledger.md` *Picking it up on another machine*).
 
-**Before working in it, bring it to the PR's head:** `git fetch origin <source_branch>`, then
-`git merge --ff-only origin/<source_branch>`. If local commits make it diverge, merge without
-rebasing. A conflict there is between the branch's own local and remote commits, which no automated
-step should pick between: `git merge --abort`, batch it for the user, and make no local change to
-this PR until it's resolved. A pushed no-checkout merge or a teammate's push all leave the local
-branch behind otherwise. If this moved the checkout past the head the cycle
-read, read the PR again before going on, so every later step works on the head that's checked
-out.
-
-**Work that needs the PR's files runs only when checked out:** CI fixes, AI-reviewer fixes, Danger coverage tests, conflict resolution, screenshots, and `fd-pr-merge`'s
-local verification. Every push from the checkout fetches and merges `origin/<source_branch>` just
-before it, and verifies again when that changed the tree.
+**Work that needs the PR's files runs only when checked out:** CI fixes, AI-reviewer fixes, Danger
+coverage tests, conflict resolution, screenshots, and `fd-pr-merge`'s local verification. Every
+push from the checkout fetches and merges `origin/<source_branch>` just before it, and verifies
+again when that changed the tree.
 
 **Work that needs no checkout runs regardless:** reading CI, comments and annotations; reading a
 file at the PR's head with `git show <head_sha>:<path>` (never the checkout, which may hold another
@@ -69,51 +67,33 @@ keeping the branch current with its base (below).
 ## Queuing work for a checkout
 
 Work that needs the files but can't run now goes into the PR's state file, under `needs_checkout`,
-as `{"what": "<the work>", "since": "<time>"}`, once per kind of work:
+once per kind of work: `../fd-pr-babysit/pr_state.py queue <platform>:<repo path>#<number> "<the
+work>"`. It writes it at once, since a cycle that returns early would otherwise lose it, and creates
+the state file when there's none yet (a dependent never babysat, a PR merged straight from
+`fd-pr-merge`).
 
-- **Write it to disk when you queue it,** not at the end of the cycle: a cycle that returns early
-  otherwise loses it.
-- **The state file may not exist yet** (a dependent never babysat, a PR merged straight from
-  `fd-pr-merge`). Create it with `fd-pr-babysit`'s initial state (its Phase 0.4) first, then add the item.
-- **Say once** that it's waiting for a checkout of `source_branch`. Don't batch it again every cycle.
+- **Say once** that it's waiting for a checkout of `source_branch`: when it says `queued`, not
+  `already queued`. Don't batch it again every cycle.
 
 `fd-pr-babysit` runs queued items first whenever it finds the PR checked out (its Phase 0.6), and
 removes each one once it's done or no longer applies.
 
 ## Keeping a branch current without a checkout
 
-For a repo that syncs by merging (not in `REBASE_SYNC_REPOS`). This pushes objects, never touches
-the checkout, and so needs no lock:
+For a repo that syncs by merging (not in `REBASE_SYNC_REPOS`), `checkout.py sync-branch
+<source_branch> <target_branch> --repo <worktree>` merges `origin/<target_branch>` into
+`origin/<source_branch>` and pushes the merge. It pushes objects and never touches the checkout, so
+it needs no lock. Act on its exit:
 
-```bash
-git fetch origin <target_branch> <source_branch> || exit 2
-src=$(git rev-parse --verify origin/<source_branch>) || exit 2
-tgt=$(git rev-parse --verify origin/<target_branch>) || exit 2
-if git merge-base --is-ancestor "$tgt" "$src"; then echo "already current"; exit 0; fi
-out=$(git merge-tree --write-tree "$src" "$tgt"); rc=$?    # never pipe it: a pipe hides rc
-if [ "$rc" -eq 1 ]; then echo "conflicts"; exit 1; fi
-if [ "$rc" -ne 0 ]; then echo "merge-tree failed ($rc)"; exit 2; fi
-tree=${out%%$'\n'*}
-sha=$(git commit-tree "$tree" -p "$src" -p "$tgt" -m "Merge origin/<target_branch> into <source_branch>") || exit 2
-[ "${#sha}" -eq 40 ] || { echo "no commit to push"; exit 2; }
-git push origin "${sha}:refs/heads/<source_branch>"
-```
+- **0**: merged and pushed, or already current.
+- **1**: a conflict. Queue `resolve conflicts with <target_branch>`. A lockfile conflict lands here
+  too, since regenerating one needs the files.
+- **2**: an error, the remote refusing the push (a protected branch, a push rule) included. Batch it.
+- **3**: the branch moved since the fetch, so the push lost a race. Try again next cycle.
 
-Run it as one command and act on its exit: 0 is done or already current, 1 is a conflict, 2 is an
-error, anything else is a rejected push. **Never let the push run with an empty SHA:**
-`git push origin ":refs/heads/<source_branch>"` deletes the branch.
-
-- **Pin both SHAs once** and use them for the merge and the parents. Re-reading
-  `origin/<source_branch>` in between could pair the old tree with a newer parent, and that push
-  would fast-forward while dropping the newer commit.
-- On a conflict, queue `resolve conflicts with <target_branch>`; on an error, batch it. A lockfile
-  conflict lands here too, since regenerating one needs the files.
-- A plain push, never forced. Rejected means the branch moved since the fetch: start again from the
-  fetch next cycle.
-- Keep the braces in `"${sha}:refs/…"`: in zsh, `$sha:r` is a modifier that strips the value, and
-  the push sends a mangled ref.
-- `commit-tree` runs no hooks. That's acceptable for a base merge, whose content is already on the
-  base branch, and CI still runs on the push; it's also what keeps the merge off the checkout.
+Its merge commit runs no commit hooks (the push still runs the repo's pre-push hook). That's
+acceptable for a base merge, whose content is already on the base branch, and CI still runs on the
+push; it's also what keeps the merge off the checkout.
 
 A `REBASE_SYNC_REPOS` repo rebases and force-pushes with a lease, which needs the checkout: queue
 it.
@@ -123,13 +103,14 @@ it.
 The `fd-deliver` session runs it, between its own steps, holding the lock, and never with uncommitted
 changes. For each in-flight unit whose state file has `needs_checkout` items:
 
-1. Note the branch checked out now, then check out the unit's branch, in the ledger's `worktree`
-   (`git -C <worktree> …`).
+1. Take the lock (`checkout.py lock <worktree> --for fd-deliver:<slug>`; held elsewhere → leave
+   it for a later step). Note the branch checked out now, then check out the unit's branch, in the
+   ledger's `worktree` (`git -C <worktree> …`).
 2. Run `Skill(fd-pr-babysit) <pr> --once --task-slug <slug> --lock-token <token>`. It finds the PR
    checked out, runs the queued items first, and a merge-ready PR goes on to `fd-pr-merge` the usual
    way, after a fresh read of CI and comments.
 3. Re-read the ledger. If the worktree is still registered (`git worktree list`), check the noted
    branch back out there; if the last unit's cleanup removed it, there's nothing to restore.
-4. Release the lock, and say what ran.
+4. Release the lock (`checkout.py release <worktree> --token <token>`), and say what ran.
 
 Outside `fd-deliver`, `fd-pr-babysit` says which branch to check out to let it do the work, once.

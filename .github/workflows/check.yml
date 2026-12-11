@@ -1,0 +1,25 @@
+# The same checks the pre-push hook runs (bin/check), on every push, so a push made without the hook
+# still gets them. The leak audit here runs every check but the private denylist of names, which this
+# public repo never holds.
+name: check
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Tests and the skills' structure
+        run: bin/check
+      - name: Leak audit, every commit
+        run: .githooks/leak-audit
