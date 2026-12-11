@@ -184,11 +184,14 @@ Complete it, or say why you left it.
 
 ## Step 6 — Push, then bring this machine up to date
 
-`git push` in each repo with commits to send. Then, after any round that pushed or pulled, first
-list the files the round's commits changed (`git diff --name-only <Step 1's HEAD>..HEAD` in each
-repo) that alter what a skill does: not a `Trim`, a rewrap or a wording fix, nor `fd-my-voice`'s
-principles or examples, which it re-reads before every draft and which change most rounds. Then
-run `bin/flight-deck sync` with their absolute paths, or with none when there are none.
+`git push` in each repo with commits to send. The public repo's pre-push hook runs `bin/check`
+first: when it fails, nothing was pushed. Fix what it names, commit, and push again. A failure the
+round's change didn't cause (a test that broke upstream) goes to the user, never past the hook.
+Then, after any round that pushed or pulled, first list the files the round's commits changed
+(`git diff --name-only <Step 1's HEAD>..HEAD` in each repo) that alter what a skill does: not a
+`Trim`, a rewrap or a wording fix, nor `fd-my-voice`'s principles or examples, which it re-reads
+before every draft and which change most rounds. Then run `bin/flight-deck sync` with their absolute
+paths, or with none when there are none.
 
 It re-runs the installers (a skill added, renamed or removed has no link until then, and the
 private overlay and joined rules are assembled at install), refreshes the local Devin plugin, and

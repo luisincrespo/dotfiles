@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+#
+# Run the platform's checks (bin/check) before a push leaves the machine: the tests, and the
+# structure the skills rely on. A repo with no bin/check, such as the private companion, which gets a
+# copy of these hooks, pushes as before.
+#
+# A failure is something to fix, not to skip: CI runs the same checks on every push.
+
+set -uo pipefail
+root="$(git rev-parse --show-toplevel)"
+[[ -x "${root}/bin/check" ]] || exit 0
+if ! "${root}/bin/check" >&2; then
+  echo "pre-push: bin/check failed, so nothing was pushed. Fix what it names, then push again." >&2
+  exit 1
+fi
