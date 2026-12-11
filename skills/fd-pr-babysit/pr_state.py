@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Keep a PR's babysitting state: what a cycle has already handled, the work waiting for the PR's
+branch to be checked out, and a fingerprint of the description the skills wrote.
+
+A PR is named `<platform>:<repo_id>#<number>` (e.g. `github:acme/web#12`; `!` for `#`, as the
+babysitter announces it, works too), and its state lives in one file per PR on this machine.
+
+Usage:
+    pr_state.py path <pr>            print the state file's path
+    pr_state.py init <pr>            create the state file, or add the fields an older one lacks
+    pr_state.py remove <pr>          delete it, once the PR merged or closed
+    pr_state.py queue <pr> <what>    queue work that needs the checkout, written at once; says
+                                     `queued` the first time and `already queued` after
+    pr_state.py done <pr> <what>     take it off the queue, once it ran or no longer applies
+    pr_state.py body-hash            fingerprint the description on stdin, its screenshots
+                                     block left out
+
+Exit codes: 0 done; 1 a PR or state file it can't read.
+"""
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+DEFAULTS = {
+    "addressed_thread_ids": [],
+    "seen_human_note_ids": [],
+    "shown_but_unaddressed_thread_ids": [],
+    "last_pipeline_id": None,
+    "failed_fix_counts": {},
+    "e2e_retry_counts": {},
+    "metadata_synced_head_sha": None,
+    "managed_title": None,
+    "managed_body_hash": None,
+    "screenshot_nudged": False,
+    "head_seen_at": None,
+    "re_reviewed_head": None,
+    "needs_checkout": [],
+}
+"""Every field of a new state file, and the value an older file that lacks one gets."""
+
+SCREENSHOTS = re.compile(r"<!-- pr:screenshots:start -->.*?<!-- pr:screenshots:end -->", re.S)
+"""The skill-owned screenshots block in a description, which the skills replace on their own."""
+
+_PR = re.compile(r"^(github|gitlab):(.+)[#!](\d+)$")
+
+
+def folder() -> Path:
+    return Path.home() / ".claude" / "cache" / "deliver"
+
+
+def state_path(pr: str) -> Path:
+    """@returns the state file of a PR named `<platform>:<repo_id>#<number>`.
+    @raises ValueError: when it isn't named that way."""
+    found = _PR.match(pr)
+    if not found:
+        raise ValueError(f"name the PR as <platform>:<repo_id>#<number>, e.g. github:acme/web#12, not {pr!r}")
+    platform, repo, number = found.groups()
+    return folder() / f"pr-{platform}-{repo.replace('/', '-')}-{number}.json"
+
+
+def load(path: Path) -> dict:
+    """@returns the state, with any field it lacks set to its default; a missing file reads as new.
+    @raises ValueError: when the file isn't a JSON object."""
+    try:
+        state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except (OSError, ValueError) as error:
+        raise ValueError(f"can't read {path}: {error}") from error
+    if not isinstance(state, dict):
+        raise ValueError(f"{path} isn't a state file: not a JSON object")
+    return {**json.loads(json.dumps(DEFAULTS)), **state}
+
+
+def save(path: Path, state: dict) -> None:
+    """Replace the file in one step, so a reader never sees half of it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    spare = path.with_name(f".{path.name}.tmp")
+    spare.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+    spare.replace(path)
+
+
+def queue(path: Path, what: str) -> str:
+    state = load(path)
+    if any(isinstance(item, dict) and item.get("what") == what for item in state["needs_checkout"]):
+        return f"already queued: {what}"
+    since = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    state["needs_checkout"].append({"what": what, "since": since})
+    save(path, state)
+    return f"queued: {what}"
+
+
+def done(path: Path, what: str) -> str:
+    state = load(path)
+    left = [i for i in state["needs_checkout"] if not (isinstance(i, dict) and i.get("what") == what)]
+    if len(left) == len(state["needs_checkout"]):
+        return f"not queued: {what}"
+    state["needs_checkout"] = left
+    save(path, state)
+    return f"done: {what}"
+
+
+def body_hash(body: str) -> str:
+    """@returns a fingerprint of a description that ignores its screenshots block, line endings and
+    trailing whitespace, which a platform's editor can change without anyone editing the prose."""
+    text = SCREENSHOTS.sub("", body.replace("\r\n", "\n").replace("\r", "\n"))
+    text = "\n".join(line.rstrip() for line in text.split("\n")).strip()
+    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("path", "init", "remove"):
+        commands.add_parser(name).add_argument("pr")
+    for name in ("queue", "done"):
+        command = commands.add_parser(name)
+        command.add_argument("pr")
+        command.add_argument("what")
+    commands.add_parser("body-hash")
+    args = parser.parse_args(argv)
+    if args.command == "body-hash":
+        print(body_hash(sys.stdin.read()))
+        return 0
+    try:
+        path = state_path(args.pr)
+        if args.command == "path":
+            said = str(path)
+        elif args.command == "init":
+            save(path, load(path))
+            said = str(path)
+        elif args.command == "remove":
+            existed = path.exists()
+            path.unlink(missing_ok=True)
+            said = "removed" if existed else "there was none"
+        elif args.command == "queue":
+            said = queue(path, args.what)
+        else:
+            said = done(path, args.what)
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 1
+    print(said)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
