@@ -14,6 +14,10 @@ Other sessions may be driving their own stacks from sibling worktrees. Only star
 reconfigure the instance belonging to the checkout you're running, and treat anything shared
 between them (a database, a container, a fixed port) as yours to read but not to reset.
 
+A run on scratch data points every place the program finds its state at the scratch copy, not
+only `HOME`: a variable it reads, a folder it looks for beside the checkout. A migration run with
+only `HOME` moved found the real companion repo next to the checkout and rewrote files in it.
+
 ## What to check
 
 Drive the actual path, and check two things, not one: **the change works as intended**, and **the
