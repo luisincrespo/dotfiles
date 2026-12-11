@@ -88,8 +88,7 @@ copy. Exit 0 when done, 2 when both sides changed one file (left for the user), 
 the store refused or couldn't be reached, with the reason printed. It touches only the shared set.
 `state.py` scans that set for credentials before every push; the program guards its own store.
 None ships with this skill, by design: the platform is the user's choice, so the program is theirs
-too. On their go, write it in their private companion against the platform's own CLI or API. An
-MCP connector can't stand in: `state.py` runs from scripts and hooks, which can't call one.
+too. On their go, write it in their private companion against the platform's own CLI or API.
 
 ## Setup (`setup`)
 
