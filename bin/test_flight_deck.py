@@ -165,13 +165,14 @@ class DriftTest(unittest.TestCase):
 
     def test_a_private_rules_file_missing_a_cited_rule_is_named(self) -> None:
         # Arrange
-        write(self.private, "AGENTS.md", "\n".join(f"{n}. rule" for n in range(1, 13)))
+        cited = sorted(fd.cited_rules())
+        write(self.private, "AGENTS.md", "\n".join(f"{n}. rule" for n in range(1, 40) if n != cited[-1]))
 
         # Act
         missing = fd.missing_cited_rules(self.private)
 
         # Assert
-        self.assertEqual(missing, [13])
+        self.assertEqual(missing, [cited[-1]])
 
 
 class ResumeTest(unittest.TestCase):
