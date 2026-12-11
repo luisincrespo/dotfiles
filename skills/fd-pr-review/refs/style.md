@@ -13,9 +13,9 @@
   with conviction (recommend / borderline / nit) and whether it's blocking (usually nothing is). A
   break of a rule the code states but nothing checks is blocking even when nothing fails yet: the
   first change that relies on the rule is the one that breaks.
-- Missing documentation for telemetry the change adds (a span's attributes in the semantic
-  conventions, an event's row in the data-handling doc) is blocking: dashboards and monitors are
-  built from those docs, and nothing fails when one is missing.
+- Missing or wrong documentation for telemetry the change adds or changes (a span's attributes in
+  the semantic conventions, an event's row in the data-handling doc) is blocking: dashboards and
+  monitors are built from those docs, and nothing fails when one is missing or stale.
 - Give a recommendation, not a survey of options.
 - When the PR moves duplicated code into its shared home (a package the other copies will switch
   to), ask for a fix in the shared copy only. The copies it replaces go away when their callers
