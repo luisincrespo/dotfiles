@@ -22,9 +22,7 @@ allowed-tools:
   - Bash(git fetch origin:*)
   - Bash(git merge-base:*)
   - Bash(git merge-tree:*)
-  - Bash(mkdir ~/.claude/cache/deliver/locks/:*)
-  - Bash(rmdir ~/.claude/cache/deliver/locks/:*)
-  - Bash(rm -f ~/.claude/cache/deliver/locks/:*)
+  - Bash(~/.claude/skills/fd-deliver/checkout.py:*)
   - Bash(git merge --no-ff:*)
   - Bash(git merge --abort)
   - Bash(git rebase origin/:*)
@@ -115,7 +113,7 @@ CI passed on the source alone; a semantic conflict with the current target can s
 
 1. Announce: `✅ !<number> looks mergeable. Running pre-merge local verification...`
 2. **Pre-merge local verification**:
-   - Preconditions: the PR is `checked_out` as `../fd-deliver/refs/shared-checkout.md` defines it (its branch checked out here, a clean tree, no merge in progress, nobody else holding the checkout lock). This skill never switches branches: in a `fd-deliver` task another unit's branch may be checked out. Not checked out → queue `merge (ready)` in the PR's state file `needs_checkout`, announce it, and return without merging; the `fd-deliver` session runs it once it has the branch checked out. Otherwise take the checkout lock for the verification below, unless `--lock-token` names the one already held, and release a lock you took on every path out.
+   - Preconditions: the PR is checked out, as `../fd-deliver/refs/shared-checkout.md` says. This skill never switches branches: in a `fd-deliver` task another unit's branch may be checked out. `<worktree>` is the ledger's `worktree` under `--task-slug`, else this checkout's root. Unless `--lock-token` names the lock already held, take it first: `../fd-deliver/checkout.py lock <worktree> --for fd-pr-merge:<number> --pr <number>`. Then `../fd-deliver/checkout.py checked-out <worktree> <source_branch> --token <token> --sync`; when it says the branch moved, read the PR again and re-check the conditions on the new head. The lock held elsewhere (exit 3), or not checked out (exit 1 or 2) → release a lock you took, queue `merge (ready)` in the PR's state file `needs_checkout`, announce it, and return without merging; the `fd-deliver` session runs it once it has the branch checked out. Release a lock you took on every path out: `../fd-deliver/checkout.py release <worktree> --token <token>`.
    - **Scope the risk first: intersect the two changed-file sets.** `merge-tree` only finds *textual*
      conflicts, and the dangerous ones are semantic — `CLEAN` + approved + green and still wrong.
      ```bash

@@ -9,6 +9,7 @@ description: >-
   single stage.
 allowed-tools:
   - Bash(~/.claude/skills/fd-deliver/ledger.py:*)
+  - Bash(~/.claude/skills/fd-deliver/checkout.py:*)
 ---
 
 # fd-deliver
@@ -192,8 +193,9 @@ notes in local config before running that setup: they record this machine's know
 only one branch is checked out, so `fd-pr-babysit`, `fd-pr-merge` and `fd-post-merge-cleanup` never switch
 branches: work that needs a PR's files waits in its state file until that branch is checked out
 here. Read `refs/shared-checkout.md` (the rules, and how this session runs that queued work) before
-the first switch. Take the checkout lock before switching branches or changing files, and release it
-once the change is committed.
+the first switch. Take the checkout lock before switching branches or changing files
+(`checkout.py lock <worktree> --for fd-deliver:<slug>`), and release it once the change is
+committed (`checkout.py release <worktree> --token <token>`).
 
 **Follow the repo's location convention even when you skip its setup steps.** "I won't need a
 running stack" is a prediction about work you haven't done, and the location is not where it pays

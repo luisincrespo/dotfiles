@@ -116,7 +116,7 @@ def check_references() -> list[str]:
                     other, rest = ref[3:].split("/", 1)
                     places = [folder / rest for folder in known.get(other, [])]
                 elif "/" not in ref and not ref.endswith(".md"):
-                    places = [doc.parent / ref] if ref not in everywhere else []
+                    places = [folders[0] / ref, doc.parent / ref] if ref not in everywhere else []
                 else:  # a skill's own file, or one it names another skill for in prose
                     places = [folders[0] / ref, doc.parent / ref] + [
                         f / ref for fs in known.values() for f in fs]

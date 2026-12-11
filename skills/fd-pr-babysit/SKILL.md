@@ -35,11 +35,7 @@ allowed-tools:
   - Bash(git merge-base:*)
   - Bash(git merge origin/:*)
   - Bash(git merge --ff-only origin/:*)
-  - Bash(git merge-tree --write-tree:*)
-  - Bash(git commit-tree:*)
-  - Bash(mkdir ~/.claude/cache/deliver/locks/:*)
-  - Bash(rmdir ~/.claude/cache/deliver/locks/:*)
-  - Bash(rm -f ~/.claude/cache/deliver/locks/:*)
+  - Bash(~/.claude/skills/fd-deliver/checkout.py:*)
   - Bash(git merge --abort)
   - Bash(git merge --no-edit:*)
   - Bash(git rebase origin/:*)
@@ -221,7 +217,7 @@ Path above. Initialize if missing:
 ```
 
 ### 0.4b Checkout
-Take the checkout lock, then derive `checked_out` while holding it, as `shared-checkout.md` defines it: `source_branch` checked out here, a clean tree (untracked files included), no merge in progress. Checked out → bring it to the PR's head as that file says, and re-run 0.1 if that moved the checkout past the head 0.1 read. Not checked out, or the lock held by another owner → release it if you took it; every phase below then works without the files. Release the lock on every path out of the cycle.
+`<worktree>` is the ledger's `worktree` under `--task-slug`, else this checkout's root. With `--lock-token`, that's your token; otherwise take the lock with `../fd-deliver/checkout.py lock <worktree> --for fd-pr-babysit:<number> --pr <number>` (exit 3: someone else holds it, so not `checked_out` this cycle). Then `../fd-deliver/checkout.py checked-out <worktree> <source_branch> --token <token> --sync` decides, as `shared-checkout.md` says: exit 0 sets `checked_out`, and re-run 0.1 when it says the branch moved; exit 1 or 2 → not `checked_out` (exit 2 for a conflict between local and remote commits also batches it for the user). Not checked out → release a lock you took; every phase below then works without the files. Release a lock you took on every path out of the cycle: `../fd-deliver/checkout.py release <worktree> --token <token>`.
 
 ### 0.5 Announce + derive flags
 Announce: `Babysitting <platform>:<repo_id>!<number> (<source_branch> → <target_branch>): <title>`.
@@ -251,7 +247,7 @@ Conflicts or a stale base must be fixed first. After resolving, skip Phases 1-2 
 4. **`SYNC_STRATEGY == "rebase"`**: `PRE=$(git rev-parse HEAD)`; `git rebase origin/<target_branch>` (conflict → `git rebase --abort` + skip to Phase 1); `git push --force-with-lease origin <source_branch>`. Lease rejected → `git reset --hard $PRE`, batch `Branch advanced on the remote — skipped rebase+force-push to avoid clobbering; needs a look`, skip to Phase 3. Else announce `✅ Rebased and force-pushed with lease as <sha>. Approval may reset (expected).`, skip to Phase 3.
 
 ### 0.5c — not checked out, and `has_conflicts` or `is_behind`
-`has_conflicts` → queue `resolve conflicts with <target_branch>` in `needs_checkout`, then Phase 1. `is_behind` → keep the branch current without a checkout, as `shared-checkout.md` shows. A conflict there, a stale branch (over 50 commits behind), or a `REBASE_SYNC_REPOS` repo → queue it. A successful push announces `✅ Merged origin/<target_branch> forward as <sha> (no checkout)` and skips to Phase 3, as 0.5a/0.5b do: the snapshot from 0.1 is stale now. Neither flag → Phase 1.
+`has_conflicts` → queue `resolve conflicts with <target_branch>` in `needs_checkout`, then Phase 1. `is_behind` → a `REBASE_SYNC_REPOS` repo queues it; otherwise `../fd-deliver/checkout.py sync-branch <source_branch> <target_branch> --repo <worktree> --max-behind 50`: exit 1 (a conflict, or a stale branch) → queue it, 2 → batch it, 3 → try again next cycle. A successful push announces `✅ Merged origin/<target_branch> forward as <sha> (no checkout)` and skips to Phase 3, as 0.5a/0.5b do: the snapshot from 0.1 is stale now. Neither flag → Phase 1.
 
 **Order:** both true → 0.5a. Both false → Phase 1.
 
