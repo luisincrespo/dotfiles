@@ -73,7 +73,7 @@ PERSONAL_LAYER = (
 )
 """One person's taste, which the README's *Make it yours* table lists: keep the two in step."""
 
-_CITED_RULE = re.compile(r"(?:global rule|`AGENTS\.md` rule) (\d+)")
+_CITED_RULE = re.compile(r"(?:global|`AGENTS\.md`)\s+rule\s+(\d+)")
 
 OVERLAID = ("skills/", "AGENTS.md")
 """Where a private file replaces the public one at its path. The stable settings merge instead."""
@@ -411,8 +411,9 @@ def migrate(dry: bool, report: Report, check: bool = False) -> list[str]:
     user changes nothing until that's done, and neither does any after it.
 
     @param check: only report which are pending, changing nothing; the installer asks this.
-    @returns the ids of those still to run: with `check`, those with something to change or tell;
-        else those that stopped on something, or wait on the user.
+    @returns the ids of those still to run: with `check`, those with something to change, which is
+        what the installer waits for (a note to the user waits for the next run instead); else
+        those that stopped on something, or wait on the user.
     """
     local = local_dir()
     state = machine_state(local)
@@ -430,7 +431,7 @@ def migrate(dry: bool, report: Report, check: bool = False) -> list[str]:
             pending.append(mid)
             break
         work = [s for s in steps if s.kind in ("auto", "ask")]
-        if steps:
+        if work:
             pending.append(mid)
         if check:
             continue
@@ -639,19 +640,26 @@ def ledgers():
 def undriven_tasks(paused_sessions: Optional[set[str]] = None) -> list[str]:
     """@returns a line naming the open tasks nobody drives: none holds them, or the holder went
     quiet. Neither a task paused on purpose nor one whose session is paused for the day (`fd-eod`)
-    is one of them. Reads this machine's copy only.
+    is one of them. Pulls the shared state first, since a holder on another machine refreshes its
+    copy there; when the pull fails, says the list is as of this machine's copy.
 
     @param paused_sessions: the names of the sessions paused for the day; found when not given.
     """
-    found, _ = ledgers().tasks()
+    tasks = ledgers()
+    try:
+        trouble = tasks.sync("pull")
+    except tasks.Conflict as error:
+        trouble = str(error)
+    found, _ = tasks.tasks()
     if paused_sessions is None:
         paused_sessions = set(Context().paused_sessions())
     names = [task["ledger"] for task in found if task["quiet"] and not task["paused"]
              and (task["session"] or {}).get("name") not in paused_sessions]
     if not names:
         return []
-    return [f"open tasks nobody is driving: {', '.join(names)}. `flight-deck tasks` says who held "
-            "each and how to resume it"]
+    stale = f" (as of this machine's copy: the shared state couldn't be pulled, {trouble})" if trouble else ""
+    return [f"open tasks nobody is driving{stale}: {', '.join(names)}. `flight-deck tasks` says who "
+            "held each and how to resume it"]
 
 
 def rules_files() -> set[Path]:
