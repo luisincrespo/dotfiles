@@ -383,6 +383,20 @@ class UnitTest(LedgerTestCase):
         self.assertEqual(json.loads(path.read_text())["units"][0]["status"], "merged")
 
 
+    def test_a_status_from_an_older_ledger_can_still_be_settled(self) -> None:
+        # Arrange
+        path = self.seed("t", units=[unit(4, "parked")])
+
+        # Act
+        reopened = ledger.move_unit(path, "4", "open", 12)
+        settled = ledger.move_unit(path, "4", "closed", None)
+
+        # Assert
+        self.assertEqual(reopened, (1, "unit 4 can't go from parked to open"))
+        self.assertEqual(settled[0], 0)
+        self.assertEqual(json.loads(path.read_text())["units"][0]["status"], "closed")
+
+
 class LandedTest(LedgerTestCase):
 
     def test_it_lands_once_no_unit_is_in_flight_and_one_merged(self) -> None:
