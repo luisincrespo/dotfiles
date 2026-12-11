@@ -162,8 +162,9 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   Internal words (`unfiled`, `chip`, "the PRs"), a name from their own other work ("board format 2",
   to a teammate who never touched it), how the code holds a thing ("the board file", "a stable key")
   told to someone who knows it only from the screen, shorthand that made sense while writing ("merge
-  bottom up", `A → this → C`) and labels for the work coined in the session ("a design pass") read
-  as noise, or as wrong, to someone meeting it once: say what changed instead. Worst is a coined
+  bottom up", `A → this → C`), labels for the work coined in the session ("a design pass") and an
+  example pinned on them that they never gave ("mistakes like your 'Snow space' one") read as noise,
+  or as wrong, to someone meeting it once: say what changed instead. Worst is a coined
   label that collides with a term the team already uses: "pilot workspaces" (the ones a rollout
   picked up) read as the company's customer pilots, so say "the workspaces the 25% rollout picked
   up". A bare "the rollout" to readers outside the project reads as everyone: give its scope in the
@@ -267,8 +268,11 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   the right decision is to lose access if they upgrade"), not as what the system does. Replying to
   their answer to your own question, take up that answer first ("good to know nothing's needed on
   our side!"), then the question they closed on: answering only that reads as if their answer went
-  unread. When they question a design choice, or suggest a fix you'd rather leave to a later ticket,
-  give your view in a clause of why and say you're open to changing it, rather than walking them
+  unread. When they question a choice you've since walked back yourself, say how you got there, first
+  person (what you weighed, what you tried and why it was worse, that you went back), and where it
+  stands now: a bare "you're right" credits them with a call you'd already made. When they question
+  a design choice, or suggest a fix you'd rather leave to a later ticket, give your view in a clause
+  of why and say you're open to changing it, rather than walking them
   through the mechanism. That holds even when you'd rather keep your way: say you lean towards it,
   and that you'd change it if they feel strongly, and stop there. Don't spell out the alternative
   you'd fall back to ("In that case, I'd rather …"): it's a concession offered before they've asked

@@ -85,6 +85,9 @@
   "//review_request_handle": "Group handle to open that draft with. Preferred over naming individuals — it reaches whoever is free, which is how a claim-by-reaction channel works. Unset falls back to whoever the user names, else an @<reviewer> placeholder.",
   "review_request_handle": "",
 
+  "//merged_reaction": "Emoji name, without colons, that fd-post-merge-cleanup reacts with on the user's own Slack review request once its PR merges, so whoever claimed it sees it landed. Use the one the team already reacts with, since custom emoji are a workspace's own. Unset skips the reaction.",
+  "merged_reaction": "",
+
   "//review_queue": "Where requests for the user's review arrive, read by fd-pr-review --next: a list of sources, merged. Unset means [{\"kind\": \"github-review-requests\"}]. Kinds: 'github-review-requests' (open PRs requesting the user's review, directly or through a team); 'github-search' with a 'query' added to 'is:pr is:open' (e.g. 'assignee:@me', 'label:needs-review org:acme'); 'gitlab-reviewer' with an optional 'host' (open MRs listing the user as reviewer; gitlab.com when unset); 'gitlab-search' with 'host' and 'params', GitLab's merge request list parameters (e.g. 'labels=needs-review'); 'slack-channel' with 'channel' (name and id) and an optional 'days' (7 when unset): PR and MR links posted there that name the user or review_request_handle, or that nobody has claimed by a reaction or a reply.",
   "review_queue": [
     { "kind": "github-review-requests" },
