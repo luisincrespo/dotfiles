@@ -67,7 +67,6 @@ allowed-tools:
   - Bash(curl:*)
   - Bash(mkdir -p:*)
   - Bash(cat:*)
-  - Bash(rm -f ~/.claude/cache/deliver/:*)
   - Bash(~/.claude/skills/fd-pr-babysit/pr_state.py:*)
   - Skill(loop)
   - Skill(fd-pr-merge)
@@ -115,7 +114,7 @@ The babysit stage of the `fd-deliver` pipeline (creation is `fd-pr-open`, mergin
 - `BOT_NOISE_BODY_MARKERS` (skip on match): `<!-- STORYBOOK SNAPSHOT MESSAGE`, `<!-- STORYBOOK PREVIEW MESSAGE`, `<!-- SNAPSHOT MESSAGE`, `<!-- build-artifacts`, `<!-- definition-of-ready-status -->` + `bot_noise_body_markers_extra`
 - `BOT_ACTIONABLE_BODY_MARKERS`: `["DangerID: danger-id-Danger", "dangerJS"]` (2.1's DangerJS rule)
 - `REBASE_SYNC_REPOS`: `[]` + `rebase_sync_repos` — repos whose `CLAUDE.md` mandates rebase-before-push. For these, sync/conflict steps **rebase onto the target and force-push with `--force-with-lease`** instead of merging forward. Derive `SYNC_STRATEGY = "rebase"` if `repo_id` matches, else `"merge"`.
-- **State file**: `~/.claude/cache/deliver/pr-<platform>-<repo-with-slashes-as-dashes>-<number>.json` (the `fd-deliver`-family namespace). `pr_state.py`, in this skill's folder, keeps it; it names the PR `<pr>` = `<platform>:<repo_id>#<number>`, and its docstring has the usage.
+- **State file**: `~/.claude/cache/deliver/pr-<platform>-<repo-with-slashes-as-dashes>-<number>.json` (the `fd-deliver`-family namespace). `pr_state.py`, in this skill's folder, keeps it; it names the PR `<pr>` = `<platform>:<repo path>#<number>`, the repo's path (`<owner>/<repo>`, or the GitLab project's path, never its numeric id, so the file keeps the name it always had), and its docstring has the usage.
 
 ## Shared checkout
 
@@ -178,9 +177,10 @@ wrong task's state and blurs which ledger owns it. Give that work its own loop o
 ## Phase 0: Detect platform, resolve MR/PR, load state
 
 **Under a task (`--task-slug`), check first that this session still holds it**:
-`../fd-deliver/ledger.py hold <ledger>`, as `../fd-deliver/refs/ledger.md` *Holding a task* says.
-Held by another session → stand down as it says (this loop and this PR's Monitor included) and
-return. Skip the check when this turn already ran it for the task (`fd-deliver`'s loop, or its
+`../fd-deliver/ledger.py hold <ledger>` (`<ledger>` is `<repo-with-slashes-as-dashes>-<task-slug>`),
+as `../fd-deliver/refs/ledger.md` *Holding a task* says. Held by another session → stand down as it
+says (this loop and this PR's Monitor included) and return; any other exit but 0 → as that file
+says too. Skip the check when this turn already ran it for the task (`fd-deliver`'s loop, or its
 queued checkout work, calling this cycle): it pulls the shared state each time. A cycle that
 changed the ledger ends by pushing it, as that file says.
 
@@ -218,7 +218,7 @@ A merged/closed MR/PR won't be revisited — **delete its state file and stop** 
 `pr_state.py init <pr>` creates it, or adds the fields an older one lacks.
 
 ### 0.4b Checkout
-`<worktree>` is the ledger's `worktree` under `--task-slug`, else this checkout's root. With `--lock-token`, that's your token; otherwise take the lock with `../fd-deliver/checkout.py lock <worktree> --for fd-pr-babysit:<number> --pr <number>` (exit 3: someone else holds it, so not `checked_out` this cycle). Then `../fd-deliver/checkout.py checked-out <worktree> <source_branch> --token <token> --sync` decides, as `shared-checkout.md` says: exit 0 sets `checked_out`, and re-run 0.1 when it says the branch moved; exit 1 or 2 → not `checked_out` (exit 2 for a conflict between local and remote commits also batches it for the user). Not checked out → release a lock you took; every phase below then works without the files. Release a lock you took on every path out of the cycle: `../fd-deliver/checkout.py release <worktree> --token <token>`.
+`<worktree>` is the ledger's `worktree` under `--task-slug`, else this checkout's root. With `--lock-token`, that's your token; otherwise take the lock with `../fd-deliver/checkout.py lock <worktree> --for fd-pr-babysit:<number> --pr <number>` (exit 3: someone else holds it, so not `checked_out` this cycle). Then `../fd-deliver/checkout.py checked-out <worktree> <source_branch> --token <token> --sync` decides, as `shared-checkout.md` says: exit 0 sets `checked_out`, and re-run 0.1 when it says the branch moved; exit 1 or 2 → not `checked_out` (exit 2, which couldn't tell or couldn't sync, also batches what it printed for the user). Not checked out → release a lock you took; every phase below then works without the files. Checked out, every git command and file edit below that needs the files runs in `<worktree>` (`git -C <worktree>`), which may not be this session's directory. Release a lock you took on every path out of the cycle: `../fd-deliver/checkout.py release <worktree> --token <token>`.
 
 ### 0.5 Announce + derive flags
 Announce: `Babysitting <platform>:<repo_id>!<number> (<source_branch> → <target_branch>): <title>`.
@@ -364,8 +364,8 @@ Reconcile metadata with the diff as commits land — **without clobbering human 
 - **2.5.1** `git fetch origin <target> <source_branch>`, then re-derive intended title/description against `origin/<target>...origin/<source_branch>`, never `HEAD`, exactly as `fd-pr-open` Steps 2-3 would; determine whether snapshottable UI changed (Step 4 gate).
 - **2.5.2 Screenshots** (capturing needs `checked_out`, since it runs Storybook from the files; else queue it): a story is stale when the component it renders changed, not only its stories file, so a commit to a component re-captures its co-located stories, the description's screenshots and any repo gallery comment (e.g. `storybook-screens`) alike. GitLab — the `SCREENSHOT_MARKER` block is skill-owned; re-capture/re-embed if in-scope stories changed, remove if UI no longer in scope, else leave. GitHub — if the in-scope set changed, re-capture and upload through the description editor in Chrome as `fd-pr-open` Step 4 does, replacing the stale images in place; with no Chrome automation, copy the captures to `~/Desktop/pr-screenshots-<branch>/` and batch `UI changed — refreshed screenshots; re-attach on GitHub and ask me to organize them.` Don't touch a block the user arranged.
 - **2.5.3 Title**: current == `managed_title` and re-derived differs materially → update (GitLab `glab mr update <number> --title`; GitHub `gh pr edit <number> --title`), set `managed_title`. Human renamed → don't touch (batch one line if clearly stale).
-- **2.5.4 Description**: pipe the current description to `pr_state.py body-ours <pr>`. Exit 0 (still the one the skills wrote) → regenerate body + re-attach screenshots block, update, then read it back from the platform and pipe that to `pr_state.py body-mark <pr>`. Exit 1, a human edited the prose → leave prose; still swap only the marker-delimited screenshots block if 2.5.2 changed it (batch one line if prose clearly stale).
-- **2.5.5** Set `metadata_synced_head_sha = head_sha` + updated managed fields. Announce `📝 Updated <title|description|screenshots> to match new commits.`
+- **2.5.4 Description**: pipe the current description to `pr_state.py body-ours <pr>`. Exit 0 (still the one the skills wrote) → regenerate body + re-attach screenshots block, update, then read it back from the platform and pipe that to `pr_state.py body-mark <pr>`. Exit 1, a human edited the prose → leave prose; still swap only the marker-delimited screenshots block if 2.5.2 changed it (batch one line if prose clearly stale). Exit 2 (no description read, or state it can't read) → change nothing this cycle and batch what it printed.
+- **2.5.5** Set `metadata_synced_head_sha = head_sha`, and `managed_title` when 2.5.3 changed it. Announce `📝 Updated <title|description|screenshots> to match new commits.`
 
 ## Phase 2.6: Screenshots for UI PRs — auto-size attached, else nudge
 
@@ -375,7 +375,7 @@ Runs every cycle. Read `refs/storybook-screenshots.md` (Step 7) for the sizing a
 
 ## Phase 3: Write state + report
 
-1. Persist state.
+1. Persist what this cycle changed, writing only those fields (with `jq`) into the file as it is now: `needs_checkout` and `managed_body_hash` are `pr_state.py`'s, already written, and writing back the copy read at 0.4 would undo them.
 2. Header: `Cycle: pipeline <status> [(fixed N jobs)], <N> new batch items.` New `needs_checkout` items → one line: `Waiting for a checkout of <source_branch>: <items>`, said once per item.
 3. Batch non-empty → list items with indices, ask **"Go through these now, or keep watching?"** ("Go through" → walk one-by-one, proposing fixes, awaiting approval; "Keep watching" → return, /loop schedules next). **Skip Phase 4.**
 4. Batch empty → continue to Phase 4.
@@ -387,7 +387,7 @@ Runs every cycle. Read `refs/storybook-screenshots.md` (Step 7) for the sizing a
 - **First, ask a label-triggered reviewer to review a head it skipped.** When the repo's `auto_approval` entry has a `re_review` and that reviewer hasn't reviewed the current head 15 minutes after this loop first saw it (record `head_seen_at` with the head in the state file), ask it once for that head: its `opt_in` when the label isn't on the PR (it only requests a review, so it needs no ask), else `re_review`. Record it as `re_reviewed_head`, and say so in the report. Some bots never review a push on their own, and re-adding a label that's still on does nothing, so without this the PR waits on a verdict that won't come (`fd-pr-merge` condition 10, or the only approval it has). This runs even when a skip below applies.
 - Skip (keep looping) if any of: `held_by_freeze` (0.7; the report says the PR is held by the freeze, with its reason), `is_draft == true`, `state != opened`, batch non-empty this cycle (Phase 3 already gated), `state.last_pipeline_id` status is not `success`, a question to the user about this PR (reviewers, scope) is still unanswered, or **no approval has landed yet** — GitHub `reviewDecision` ∈ {`REVIEW_REQUIRED`, `CHANGES_REQUESTED`} (already in the 0.1 payload, so free), GitLab an empty `approved_by`. Approval is `fd-pr-merge`'s first gate, so without one the handoff can only load the skill, re-run local pre-merge verification and come back "not ready", every cycle the review sits unclaimed. **Fail open**: no cheap approval signal ⇒ hand off anyway.
 - **Not `checked_out`?** `fd-pr-merge` verifies against the merged state in the files, so it can't run: queue `merge (ready)` in `needs_checkout` and keep looping.
-- Otherwise invoke `Skill(fd-pr-merge)` with `<mr-ref>` (this MR/PR), `--task-slug <slug>` if set and `--lock-token <token>` (the checkout lock you hold), and remove any `merge (ready)` item from `needs_checkout`. It re-verifies every condition and either merges (→ `fd-post-merge-cleanup`) or returns "not ready — keep watching." A "needs the user's call" return (its automated reviewers disagree) goes in this cycle's batch as a question about this PR, asked once; while it's unanswered, the skip above holds. Either way this cycle ends; `/loop` re-checks next cycle (Phase 0.3 catches a successful merge and stops the loop).
+- Otherwise invoke `Skill(fd-pr-merge)` with `<mr-ref>` (this MR/PR), `--task-slug <slug>` if set and `--lock-token <token>` (the checkout lock you hold), and take any `merge (ready)` item off the queue (`pr_state.py done <pr> "merge (ready)"`). It re-verifies every condition and either merges (→ `fd-post-merge-cleanup`) or returns "not ready — keep watching." A "needs the user's call" return (its automated reviewers disagree) goes in this cycle's batch as a question about this PR, asked once; while it's unanswered, the skip above holds. Either way this cycle ends; `/loop` re-checks next cycle (Phase 0.3 catches a successful merge and stops the loop).
 
 ## Phase 5: Capture learnings (self-educate)
 Once the PR hands off or you stop polling, ask whether anything about how this ran warrants a durable edit. Usually nothing does: say so in a line, and never invent one. When something does, route and apply it as `../fd-deliver/refs/self-educate.md` says. Then log the run as `../fd-usage-insights/refs/run-log.md` says, whether or not there was anything to capture.

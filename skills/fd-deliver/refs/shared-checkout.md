@@ -33,24 +33,25 @@ has the usage.
   <token>`, which releases it only while that token still holds it.
 - **Held by another owner** (exit 3, naming who and since when) → treat the PR as not checked out
   this cycle. Never take over a lock because it's old: a long build or conflict resolution can hold
-  it for a while. When it says it's been held over 30 minutes, say once who holds it and since
-  when, so the user can clear it if its session died.
+  it for a while. When it says its session may have died, pass that line on to the user once: it
+  says how long, and how they free it if that session is gone.
+- **Lost while working**: `release` exiting 3, or `checked-out --token` saying the token doesn't
+  hold it, means someone cleared or took the lock mid-work, so another writer may have touched the
+  checkout. Tell the user, and change nothing more there this cycle.
 
 ## When a PR counts as checked out
 
 With the lock held, `checkout.py checked-out <worktree> <source_branch> --token <token> --sync`
-decides. It counts the PR checked out when its branch is checked out there, the tree is clean
-(untracked files included, since `git add -A` would commit them and `worktree remove --force` would
-destroy them) and no merge is in progress, and it then brings the branch to origin's head, merging
-when local commits diverge, never rebasing: a pushed no-checkout merge or a teammate's push leaves
-the local branch behind otherwise.
+decides, and brings the branch to origin's head without rebasing; its docstring says what counts.
 
 - **Exit 0**: checked out and current. When it says the branch moved, read the PR again before
   going on, so every later step works on the head that's checked out.
 - **Exit 1**: not checked out (it says why). Queue the work that needs the files.
-- **Exit 2**: it couldn't sync. A conflict between the branch's own local and remote commits is
-  one no automated step should pick between: it aborted the merge, so batch it for the user and make
-  no local change to this PR until it's resolved. A failed fetch skips the work this cycle.
+- **Exit 2**: it couldn't tell, or couldn't sync: batch what it printed for the user, and skip the
+  work this cycle. A conflict between the branch's own local and remote commits is one no automated
+  step should pick between: it aborted the merge, so make no local change to this PR until it's
+  resolved. A worktree that isn't a checkout here (the ledger's, from another machine) needs setting
+  up first (`ledger.md` *Picking it up on another machine*).
 
 **Work that needs the PR's files runs only when checked out:** CI fixes, AI-reviewer fixes, Danger
 coverage tests, conflict resolution, screenshots, and `fd-pr-merge`'s local verification. Every
@@ -66,7 +67,7 @@ keeping the branch current with its base (below).
 ## Queuing work for a checkout
 
 Work that needs the files but can't run now goes into the PR's state file, under `needs_checkout`,
-once per kind of work: `../fd-pr-babysit/pr_state.py queue <platform>:<repo_id>#<number> "<the
+once per kind of work: `../fd-pr-babysit/pr_state.py queue <platform>:<repo path>#<number> "<the
 work>"`. It writes it at once, since a cycle that returns early would otherwise lose it, and creates
 the state file when there's none yet (a dependent never babysat, a PR merged straight from
 `fd-pr-merge`).
@@ -87,11 +88,12 @@ it needs no lock. Act on its exit:
 - **0**: merged and pushed, or already current.
 - **1**: a conflict. Queue `resolve conflicts with <target_branch>`. A lockfile conflict lands here
   too, since regenerating one needs the files.
-- **2**: an error. Batch it.
-- **3**: the push was rejected, so the branch moved since the fetch. Try again next cycle.
+- **2**: an error, the remote refusing the push (a protected branch, a push rule) included. Batch it.
+- **3**: the branch moved since the fetch, so the push lost a race. Try again next cycle.
 
-Its merge commit runs no hooks. That's acceptable for a base merge, whose content is already on the
-base branch, and CI still runs on the push; it's also what keeps the merge off the checkout.
+Its merge commit runs no commit hooks (the push still runs the repo's pre-push hook). That's
+acceptable for a base merge, whose content is already on the base branch, and CI still runs on the
+push; it's also what keeps the merge off the checkout.
 
 A `REBASE_SYNC_REPOS` repo rebases and force-pushes with a lease, which needs the checkout: queue
 it.

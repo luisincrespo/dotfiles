@@ -95,6 +95,7 @@ class LockTest(Repos):
         # Assert
         self.assertEqual(code, checkout.HELD_ELSEWHERE)
         self.assertIn("may have died", said)
+        self.assertIn(f"checkout.py release {self.work} --token fd-pr-merge:12:ab", said)
 
     def test_a_taker_that_died_before_recording_itself_still_holds_it(self) -> None:
         # Arrange
@@ -183,7 +184,84 @@ class CheckedOutTest(Repos):
         self.assertEqual((self.work / "b.txt").read_text(), "local\n")
 
 
+class WhereItCantTellTest(Repos):
+
+    def test_a_worktree_that_isnt_a_checkout_here_is_no_detached_head(self) -> None:
+        # Arrange: the ledger's worktree, from another machine
+        gone = str(Path(self.tmp.name) / "elsewhere")
+
+        # Act
+        code, said = checkout.checked_out(gone, "feature", None, sync=False)
+
+        # Assert
+        self.assertEqual(code, 2)
+        self.assertIn("isn't a git checkout here", said)
+
+    def test_a_branch_named_like_a_tag_still_counts(self) -> None:
+        # Arrange
+        sh(self.work, "tag", "feature")
+
+        # Act
+        code, said = checkout.checked_out(str(self.work), "feature", None, sync=False)
+
+        # Assert
+        self.assertEqual(code, 0, said)
+
+    def test_a_branch_name_that_reads_as_an_option_is_refused(self) -> None:
+        # Act
+        results = [checkout.checked_out(str(self.work), "--upload-pack=x", None, sync=False),
+                   checkout.sync_branch("--depth=1", "main", str(self.seed))]
+
+        # Assert
+        self.assertEqual([code for code, _ in results], [2, 2])
+
+    def test_sync_without_the_lock_is_refused(self) -> None:
+        # Act, Assert
+        with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
+            checkout.main(["checked-out", str(self.work), "feature", "--sync"])
+
+
 class SyncBranchTest(Repos):
+
+    def test_a_single_branch_clone_fetches_the_base_too(self) -> None:
+        # Arrange
+        clone = Path(self.tmp.name) / "single"
+        subprocess.run(["git", "clone", "--quiet", "--single-branch", "-b", "feature", str(self.remote),
+                        str(clone)], check=True, capture_output=True)
+        self.commit(self.seed, "a.txt", "two\n")
+        sh(self.seed, "push", "--quiet", "origin", "main")
+
+        # Act
+        code, said = checkout.sync_branch("feature", "main", str(clone))
+
+        # Assert
+        self.assertEqual(code, 0, said)
+
+    def test_it_never_pushes_to_the_default_branch(self) -> None:
+        # Arrange: the arguments swapped
+        before = sh(self.remote, "rev-parse", "main")
+
+        # Act
+        code, said = checkout.sync_branch("main", "feature", str(self.work))
+
+        # Assert
+        self.assertEqual(code, 2, said)
+        self.assertEqual(sh(self.remote, "rev-parse", "main"), before)
+
+    def test_a_push_the_remote_refuses_is_an_error_not_a_race(self) -> None:
+        # Arrange: a rule on the remote, such as a commit-message check, refuses the merge commit
+        self.commit(self.seed, "a.txt", "two\n")
+        sh(self.seed, "push", "--quiet", "origin", "main")
+        hook = self.remote / "hooks" / "pre-receive"
+        hook.write_text("#!/bin/sh\necho 'commit message rule' >&2\nexit 1\n")
+        hook.chmod(0o755)
+
+        # Act
+        code, said = checkout.sync_branch("feature", "main", str(self.seed))
+
+        # Assert
+        self.assertEqual(code, 2, said)
+        self.assertIn("refused", said)
 
     def test_a_branch_behind_its_base_gets_a_merge_pushed_with_both_parents(self) -> None:
         # Arrange
