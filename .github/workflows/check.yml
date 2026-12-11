@@ -1,6 +1,6 @@
 # The same checks the pre-push hook runs (bin/check), on every push, so a push made without the hook
-# still gets them. The leak audit here sees only credential shapes: the names it also guards against
-# live in a private denylist this public repo never holds.
+# still gets them. The leak audit here runs every check but the private denylist of names, which this
+# public repo never holds.
 name: check
 
 on:

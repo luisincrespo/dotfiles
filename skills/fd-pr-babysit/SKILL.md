@@ -179,7 +179,9 @@ wrong task's state and blurs which ledger owns it. Give that work its own loop o
 **Under a task (`--task-slug`), check first that this session still holds it**:
 `../fd-deliver/ledger.py hold <ledger>`, as `../fd-deliver/refs/ledger.md` *Holding a task* says.
 Held by another session → stand down as it says (this loop and this PR's Monitor included) and
-return. A cycle that changed the ledger ends by pushing it, as that file says.
+return. Skip the check when this turn already ran it for the task (`fd-deliver`'s loop, or its
+queued checkout work, calling this cycle): it pulls the shared state each time. A cycle that
+changed the ledger ends by pushing it, as that file says.
 
 ### 0.0 Platform
 `git remote get-url origin` → `github.com` ⇒ `github`; `gitlab` ⇒ `gitlab`; else announce and stop. Set `AI_REVIEWER_USERNAMES` from the matching list.
