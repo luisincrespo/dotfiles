@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Tests for the fd-shared-state backends. Run: `python3 <this file>`."""
 
+import contextlib
 import hashlib
+import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -408,6 +411,181 @@ class ChoosingTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(said.splitlines(), list(state.SHARED))
+
+
+class McpBackendTest(unittest.TestCase):
+    """Two machines sharing one page, which only a session reaches: `self.page` stands in for it."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.spec = "mcp:notion:https://www.notion.so/agents-state-0123"
+        self.a, self.b = root / "a" / "local", root / "b" / "local"
+        self.page = ""
+        for machine in (self.a, self.b):
+            self.on(machine, "agree")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def on(self, machine: Path, verb: str, *args: str, stdin: str = "") -> tuple[int, str, str]:
+        """Run state.py as that machine would: its exit code, what it printed, and what it said."""
+        env = {"AGENTS_STATE": self.spec, "AGENTS_LOCAL": str(machine)}
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, env), mock.patch("sys.stdin", new=io.StringIO(stdin)), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = state.main([verb, *args])
+        return code, out.getvalue(), err.getvalue()
+
+    def sync(self, machine: Path) -> None:
+        """What a session does over MCP: bring the page in, then write back what export prints."""
+        if self.page:
+            code, _, said = self.on(machine, "import", stdin=self.page)
+            self.assertEqual(code, 0, said)
+        code, document, said = self.on(machine, "export")
+        self.assertEqual(code, 0, said)
+        if document:
+            self.page = f"Agents' shared state.\n\n```json\n{document}```\n"
+            version = json.loads(document)["version"]
+            self.assertEqual(self.on(machine, "sent", version)[0], 0)
+
+    def write(self, machine: Path, path: str, text: str) -> None:
+        file = machine / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text, encoding="utf-8")
+
+    def share_from_a(self) -> None:
+        self.write(self.a, "config.json", '{"v": 0}')
+        self.on(self.a, "init", "--from-local")
+        self.sync(self.a)
+        self.sync(self.b)
+
+    def test_a_change_travels_through_the_page_and_the_other_machines_files_are_backed_up(self) -> None:
+        # Arrange
+        self.write(self.b, "config.json", '{"b": "before"}')
+        self.share_from_a()
+        self.write(self.b, "config.json", '{"v": "b"}')
+
+        # Act
+        pushed, _, said = self.on(self.b, "push")
+        self.sync(self.b)
+        self.sync(self.a)
+
+        # Assert
+        self.assertEqual(pushed, 1)
+        self.assertIn("only the session can send it", said)
+        self.assertEqual((self.a / "config.json").read_text(), '{"v": "b"}')
+        backups = list((self.b / ".state-backup").rglob("config.json"))
+        self.assertEqual([f.read_text() for f in backups], ['{"b": "before"}'])
+
+    def test_scripts_read_the_copy_here_only_while_it_was_brought_in_recently(self) -> None:
+        # Arrange
+        never, _, _ = self.on(self.b, "pull")
+        self.share_from_a()
+
+        # Act
+        fresh, _, _ = self.on(self.b, "pull")
+        hour_ago = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(timespec="seconds")
+        subprocess.run(["git", f"--git-dir={self.b.parent / 'state.git'}", "config", "agents.current",
+                        hour_ago], check=True)
+        stale, _, said = self.on(self.b, "pull")
+
+        # Assert
+        self.assertEqual((never, fresh, stale), (1, 0, 1))
+        self.assertIn("bring it in again", said)
+
+    def test_both_sides_changing_one_file_is_left_for_the_user_then_settled_here(self) -> None:
+        # Arrange
+        self.share_from_a()
+        self.write(self.a, "config.json", '{"v": "a"}')
+        self.sync(self.a)
+        self.write(self.b, "config.json", '{"v": "b"}')
+
+        # Act
+        conflicted, _, said = self.on(self.b, "import", stdin=self.page)
+        held, _, _ = self.on(self.b, "pull")
+        settled, _, _ = self.on(self.b, "resolve", "config.json", "--keep", "here")
+        self.sync(self.b)
+        self.sync(self.a)
+
+        # Assert
+        self.assertEqual((conflicted, held, settled), (2, 1, 0))
+        self.assertIn("config.json", said)
+        self.assertEqual((self.a / "config.json").read_text(), '{"v": "b"}')
+
+    def test_a_version_written_over_one_never_seen_loses_neither_change(self) -> None:
+        # Arrange: a sends a change; b, which never read it, sends its own over it
+        self.write(self.a, "state/roles/acme/lead/notes.md", "a's note")
+        self.share_from_a()
+        self.write(self.a, "state/roles/acme/lead/notes.md", "a's note, changed")
+        self.sync(self.a)
+        overwritten = self.page
+        self.write(self.b, "config.json", '{"v": "b"}')
+        _, self.page, _ = self.on(self.b, "export")
+
+        # Act
+        self.sync(self.a)
+
+        # Assert
+        files = json.loads(self.page.split("```json\n")[1].split("```")[0])["files"]
+        self.assertNotEqual(self.page, overwritten)
+        self.assertEqual(files["config.json"], '{"v": "b"}')
+        self.assertEqual(files["state/roles/acme/lead/notes.md"], "a's note, changed")
+
+    def test_deletions_and_scripts_travel(self) -> None:
+        # Arrange
+        self.write(self.a, "state/roles/acme/lead/notes.md", "n")
+        self.write(self.a, "state/roles/acme/lead/check.sh", "#!/bin/sh\n")
+        (self.a / "state/roles/acme/lead/check.sh").chmod(0o755)
+        self.share_from_a()
+        (self.a / "state/roles/acme/lead/notes.md").unlink()
+
+        # Act
+        self.sync(self.a)
+        self.sync(self.b)
+
+        # Assert
+        self.assertFalse((self.b / "state/roles/acme/lead/notes.md").exists())
+        self.assertTrue(os.access(self.b / "state/roles/acme/lead/check.sh", os.X_OK))
+
+    def test_a_document_naming_a_path_outside_the_shared_set_brings_nothing_in(self) -> None:
+        # Arrange
+        self.share_from_a()
+        for path in ("../../.bashrc", "state/run-log.jsonl", "skills/../config.example.json"):
+            document = json.loads(self.page.split("```json\n")[1].split("```")[0])
+            document["files"][path] = "x"
+            document["version"] = "f" * 40
+
+            # Act
+            code, _, said = self.on(self.b, "import", stdin=json.dumps(document))
+
+            # Assert
+            self.assertEqual(code, 1, path)
+            self.assertIn("outside the shared set", said)
+        self.assertFalse((self.b / "state" / "run-log.jsonl").exists())
+
+    def test_nothing_is_exported_until_the_user_agrees_nor_with_a_credential_in_it(self) -> None:
+        # Arrange
+        other = Path(self.tmp.name) / "c" / "local"
+        self.write(other, "config.json", "{}")
+        self.write(self.a, "config.json", '{"token": "ghp_' + "a" * 36 + '"}')
+        self.on(self.a, "init", "--from-local")
+
+        # Act
+        unasked, _, _ = self.on(other, "init", "--from-local")
+        credential, document, said = self.on(self.a, "export")
+
+        # Assert
+        self.assertEqual((unasked, credential, document), (3, 1, ""))
+        self.assertIn("credential", said)
+
+    def test_text_that_holds_no_document_brings_nothing_in(self) -> None:
+        # Act
+        code, _, said = self.on(self.b, "import", stdin="An empty page.")
+
+        # Assert
+        self.assertEqual(code, 1)
+        self.assertIn("no shared-state document", said)
 
 
 class _Capture:
