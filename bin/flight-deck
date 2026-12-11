@@ -637,29 +637,29 @@ def ledgers():
     return module
 
 
-def undriven_tasks(paused_sessions: Optional[set[str]] = None) -> list[str]:
+def undriven_tasks(paused_sessions: Optional[set[str]] = None,
+                   live_sessions: Optional[set[str]] = None) -> list[str]:
     """@returns a line naming the open tasks nobody drives: none holds them, or the holder went
-    quiet. Neither a task paused on purpose nor one whose session is paused for the day (`fd-eod`)
-    is one of them. Pulls the shared state first, since a holder on another machine refreshes its
-    copy there; when the pull fails, says the list is as of this machine's copy.
+    quiet. Neither a task paused on purpose, one whose session is paused for the day (`fd-eod`),
+    nor one whose holder is a session live on this machine (waiting on the user, say) is one of
+    them. Reads this machine's copy only, so `status` changes nothing.
 
     @param paused_sessions: the names of the sessions paused for the day; found when not given.
+    @param live_sessions: the names of the sessions running on this machine; found when not given.
     """
-    tasks = ledgers()
-    try:
-        trouble = tasks.sync("pull")
-    except tasks.Conflict as error:
-        trouble = str(error)
-    found, _ = tasks.tasks()
+    found, _ = ledgers().tasks()
+    context = Context() if paused_sessions is None or live_sessions is None else None
     if paused_sessions is None:
-        paused_sessions = set(Context().paused_sessions())
+        paused_sessions = set(context.paused_sessions())
+    if live_sessions is None:
+        live_sessions = context.running_sessions()
     names = [task["ledger"] for task in found if task["quiet"] and not task["paused"]
-             and (task["session"] or {}).get("name") not in paused_sessions]
+             and (task["session"] or {}).get("name") not in paused_sessions
+             and not (task["here"] and task["session"].get("name") in live_sessions)]
     if not names:
         return []
-    stale = f" (as of this machine's copy: the shared state couldn't be pulled, {trouble})" if trouble else ""
-    return [f"open tasks nobody is driving{stale}: {', '.join(names)}. `flight-deck tasks` says who "
-            "held each and how to resume it"]
+    return [f"open tasks nobody is driving: {', '.join(names)}. `flight-deck tasks` says who held "
+            "each and how to resume it"]
 
 
 def rules_files() -> set[Path]:

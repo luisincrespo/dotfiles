@@ -723,9 +723,12 @@ class TasksTest(unittest.TestCase):
             "id": "s1", "seen": datetime.now(timezone.utc).isoformat(timespec="seconds")}}))
         write(self.local, "state/tasks/acme-web-abc-4.json", json.dumps({"phase": "babysit", "session": {
             "id": "s2", "name": "web-abc-4", "seen": "2026-01-01T00:00:00+00:00"}}))
+        write(self.local, "state/tasks/acme-web-abc-5.json", json.dumps({"phase": "gate", "session": {
+            "id": "s3", "name": "web-abc-5", "machine_id": fd.ledgers().machine_id(),
+            "since": "2026-01-01T00:00:00+00:00", "seen": "2026-01-01T00:00:00+00:00"}}))
 
         # Act
-        lines = fd.undriven_tasks(paused_sessions={"web-abc-4"})
+        lines = fd.undriven_tasks(paused_sessions={"web-abc-4"}, live_sessions={"web-abc-5"})
 
         # Assert
         self.assertEqual(len(lines), 1)

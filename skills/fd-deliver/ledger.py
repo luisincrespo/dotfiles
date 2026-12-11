@@ -24,30 +24,41 @@ Usage:
     ledger.py close <ledger>            finish the task: `phase` done, and the ledger deleted
                                         unless something still keeps it open
 
-`<ledger>` is a file in the ledger folder: its path, or its name with or without `.json`.
+`<ledger>` names a file in the ledger folder, with or without `.json` (a path to it works too, and
+nothing outside it does). A task begun before ledgers moved there has its ledger moved in from
+`~/.claude/cache/deliver/` the first time it's asked for.
 `--session` defaults to `CLAUDE_CODE_SESSION_ID` and `--harness` then to `claude-code`; any other
 harness passes its own session id, or the session's name where it has none.
 
 Every command but `where` and `push` pulls the shared state first. `hold` and `close` push what
 they changed, since a session may end before its turn's `push` (a closed ledger left in the shared
-copy would come back as an open task); `unit` leaves that to the turn's `push`. A backend that can't be reached doesn't stop
-any: they say so and go on with this machine's copy.
+copy would come back as an open task); `unit` leaves that to the turn's `push`. A backend that
+can't be reached stops none but `push`: they say so and go on with this machine's copy, and `list`
+does that on a conflict too.
 
-Exit codes: 2 when the shared state conflicts, and 1 when the ledger can't be read, or for
+Exit codes: 4 when a command can't run (the ledger can't be read, or a name or argument is wrong),
+2 when the shared state conflicts, and else
     hold    0 this session holds the task, 3 another does (who, where, and when it was last seen)
+    push    0 shared, or there's no backend; 1 the backend couldn't be reached (this machine only)
     unit    0 moved, or already there; 1 a move a unit can't make (why printed)
     landed  0 yes; 1 no (the units in flight printed, or that none merged)
     close   0 done (deleted, or kept and why); 1 a unit is still in flight, nothing changed
 """
 
 import argparse
+import fcntl
 import json
 import os
+import secrets
+import shutil
 import socket
 import sys
+import tempfile
+import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Iterator, Optional
 
 sys.dont_write_bytecode = True
 
@@ -61,15 +72,19 @@ refreshing every BEAT never reaches."""
 HELD_ELSEWHERE = 3
 """`hold`'s exit code when another session holds the task."""
 
+CANT_RUN = 4
+"""The exit code of a command that can't run: the ledger can't be read, or a name is wrong."""
+
 MOVES = {
-    "pending": {"executing", "open", "closed"},
-    "executing": {"open", "closed"},
+    "pending": {"executing", "open", "merged", "closed"},
+    "executing": {"open", "merged", "closed"},
     "open": {"merged", "closed"},
-    "closed": {"open"},
+    "closed": {"executing", "open", "merged"},
     "merged": set(),
 }
 """Where a unit's status can go from each one: built, opened as a PR, then merged or closed. A
-closed PR can be reopened, or the unit opened again as a new one; a merged unit is final."""
+merge is the platform's fact, so it's recorded from wherever the unit was left; a closed unit can be
+reworked or reopened; a merged unit is final."""
 
 SETTLED = {"merged", "closed"}
 """The statuses of a unit no longer in flight."""
@@ -85,17 +100,60 @@ def folder() -> Path:
     return local_dir() / "state" / "tasks"
 
 
+def old_folder() -> Path:
+    """@returns where ledgers lived before they moved into the shared state (migration 0002)."""
+    return Path.home() / ".claude" / "cache" / "deliver"
+
+
 def resolve(name: str) -> Path:
-    """@returns the ledger a path or a name in the ledger folder points at."""
-    path = Path(name).expanduser()
-    if path.parent != Path(".") or path.is_file():
-        return path
-    return folder() / (name if name.endswith(".json") else f"{name}.json")
+    """@returns the ledger `name` names, always in the ledger folder: a name never reaches a file
+    elsewhere, nor one in the current folder. A ledger still in the old folder (a machine that
+    hasn't run migration 0002, or a session that wrote it there since) is moved in first.
+
+    @raises ValueError: when `name` names no file in the ledger folder.
+    """
+    given = Path(name).expanduser()
+    if given.parent != Path(".") and given.resolve().parent != folder().resolve():
+        raise ValueError(f"{name} isn't in the ledger folder {folder()}: pass the ledger's name")
+    file = given.name if given.name.endswith(".json") else f"{given.name}.json"
+    if file.startswith("."):
+        raise ValueError(f"{name} isn't a ledger's name")
+    path = folder() / file
+    old = old_folder() / f"task-{file}"
+    if not path.exists() and old.is_file():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(old), str(path))
+    return path
 
 
 def machine() -> str:
-    """@returns this machine's name, as a holder's `machine` records it."""
+    """@returns this machine's name, as a holder's `machine` records it for people to read."""
     return socket.gethostname().split(".")[0]
+
+
+def machine_id() -> str:
+    """@returns this machine's id, made up the first time and kept in the local folder, outside the
+    shared state: unlike its name, which cloud containers share, no other machine or container has it."""
+    path = local_dir() / "machine-id"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        made = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    except FileExistsError:
+        for _ in range(20):  # another process made it a moment ago and may not have written it yet
+            known = path.read_text(encoding="utf-8").strip()
+            if known:
+                return known
+            time.sleep(0.05)
+        raise ValueError(f"{path} is empty: delete it, and the next command makes it again")
+    known = secrets.token_hex(8)
+    with os.fdopen(made, "w", encoding="utf-8") as file:
+        file.write(known + "\n")
+    return known
+
+
+def here(session: dict) -> bool:
+    """@returns whether a holder's session runs on this machine."""
+    return bool(session.get("machine_id")) and session.get("machine_id") == machine_id()
 
 
 def now() -> datetime:
@@ -139,10 +197,30 @@ def read(path: Path) -> dict:
 
 
 def write(path: Path, ledger: dict) -> None:
-    """Replace the ledger in one step, so a reader never sees half of it."""
-    spare = path.with_name(f".{path.name}.tmp")
-    spare.write_text(json.dumps(ledger, indent=2) + "\n", encoding="utf-8")
-    spare.replace(path)
+    """Replace the ledger in one step, so a reader never sees half of it. The draft is written
+    outside the ledger folder, so the shared state never picks it up, under a name of its own, so
+    two writers never share one."""
+    spare_dir = local_dir() / "state"
+    spare_dir.mkdir(parents=True, exist_ok=True)
+    handle, spare = tempfile.mkstemp(prefix=".ledger-", suffix=".tmp", dir=spare_dir)
+    with os.fdopen(handle, "w", encoding="utf-8") as file:
+        file.write(json.dumps(ledger, indent=2) + "\n")
+    os.chmod(spare, 0o644)
+    os.replace(spare, path)
+
+
+@contextmanager
+def changing() -> Iterator[None]:
+    """Hold this machine's lock on the ledgers while one is read, changed and written, so two
+    sessions here checking a task at once can't both take it."""
+    lock = local_dir() / "state" / ".tasks.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock, "a") as file:
+        fcntl.flock(file, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(file, fcntl.LOCK_UN)
 
 
 def holder(ledger: dict) -> Optional[dict]:
@@ -163,8 +241,7 @@ def describe(session: dict, seen: datetime, at: datetime) -> str:
     """@returns who holds a task, where, and when it was last seen, in a line."""
     who = session.get("name") or session.get("id")
     harness = f"{session['harness']} " if session.get("harness") else ""
-    where = session.get("machine")
-    place = "this machine" if where == machine() else (where or "a machine it didn't name")
+    place = "this machine" if here(session) else (session.get("machine") or "a machine it didn't name")
     quiet = ": gone quiet" if at - seen > QUIET else ""
     return f"{who} ({harness}session {session.get('id')}) on {place}, last seen {ago(at - seen)} ago{quiet}"
 
@@ -209,19 +286,30 @@ def hold(path: Path, session_id: str, harness: Optional[str], name: Optional[str
     """Check this session holds the task, taking it when free, or from its holder with `take`.
 
     A holder refreshes `seen` at most every BEAT, so a session checking each turn doesn't write the
-    ledger, and push it, each time.
+    ledger, and push it, each time. A `session` from before holds were checked (no `since` nor
+    `seen`) is free: whatever id it recorded, it may be the very session now checking.
 
     @returns the exit code, what to say, and whether the ledger was written.
     """
+    with changing():
+        return hold_now(path, session_id, harness, name, take)
+
+
+def hold_now(path: Path, session_id: str, harness: Optional[str], name: Optional[str],
+             take: bool) -> tuple[int, str, bool]:
+    """`hold`, with the ledgers' lock held."""
     at = now()
     ledger = read(path)
     current = holder(ledger)
+    if current and not (current.get("since") or current.get("seen")):
+        name, current = name or current.get("name"), None
     if current and current.get("id") != session_id and not take:
         return HELD_ELSEWHERE, "held by " + describe(current, last_seen(ledger, path), at), False
     mine = bool(current) and current.get("id") == session_id
     session = dict(current) if mine else {"id": session_id, "since": stamp(at)}
     session.update({key: value for key, value in (("harness", harness), ("name", name),
-                                                  ("machine", machine())) if value})
+                                                  ("machine", machine()),
+                                                  ("machine_id", machine_id())) if value})
     seen = parse_time(session.get("seen"))
     if mine and session == current and seen and at - seen < BEAT:
         return 0, "held by this session", False
@@ -238,7 +326,8 @@ def hold(path: Path, session_id: str, harness: Optional[str], name: Optional[str
 
 def units(ledger: dict) -> list[dict]:
     """@returns a ledger's units, skipping any entry that isn't one."""
-    return [u for u in ledger.get("units") or [] if isinstance(u, dict)]
+    found = ledger.get("units")
+    return [u for u in found if isinstance(u, dict)] if isinstance(found, list) else []
 
 
 def find_unit(ledger: dict, name: str, pr: Optional[int]) -> Optional[dict]:
@@ -257,6 +346,13 @@ def move_unit(path: Path, name: str, status: str, pr: Optional[int],
     @param name: the unit's id, or its branch.
     @returns the exit code, and what to say.
     """
+    with changing():
+        return move_unit_now(path, name, status, pr, branch)
+
+
+def move_unit_now(path: Path, name: str, status: str, pr: Optional[int],
+                  branch: Optional[str]) -> tuple[int, str]:
+    """`move_unit`, with the ledgers' lock held."""
     ledger = read(path)
     unit = find_unit(ledger, name, pr)
     if unit is None:
@@ -306,8 +402,8 @@ def landed(ledger: dict) -> tuple[int, str]:
 
 def keeping_open(ledger: dict) -> list[str]:
     """@returns what still needs the ledger once its units are settled: a staging verification
-    without a pass, a production check without a result, an item carried over from another task,
-    or follow-ups not yet routed out (`fd-post-merge-cleanup` Step 6)."""
+    without a pass, a production check without a result, or an item carried over from another
+    task. Follow-ups never keep it: `fd-post-merge-cleanup` Step 6 routes each one out."""
     reasons = []
     for unit in units(ledger):
         label = f"unit {unit.get('id')}"
@@ -315,15 +411,14 @@ def keeping_open(ledger: dict) -> list[str]:
         if unit.get("needs_staging_verification") and not (
                 isinstance(verified, dict) and verified.get("result") == "pass"):
             reasons.append(f"{label} waits for its staging verification")
-        unrecorded = [c for c in unit.get("prod_checks") or []
-                      if not (isinstance(c, dict) and c.get("result"))]
+        checks = unit.get("prod_checks")
+        unrecorded = [c for c in checks if not (isinstance(c, dict) and c.get("result"))] \
+            if isinstance(checks, list) else []
         if unrecorded:
             reasons.append(f"{label} has {len(unrecorded)} production check(s) without a result")
-    for field, what in (("carried_over", "item(s) carried over from another task"),
-                        ("deferred_items", "deferred follow-up(s) not yet raised"),
-                        ("e2e_friction", "testing friction note(s) not yet turned into fixes")):
-        if ledger.get(field):
-            reasons.append(f"{len(ledger[field])} {what}")
+    carried = ledger.get("carried_over")
+    if isinstance(carried, list) and carried:
+        reasons.append(f"{len(carried)} item(s) carried over from another task")
     return reasons
 
 
@@ -333,6 +428,12 @@ def close(path: Path) -> tuple[int, str]:
 
     @returns the exit code, and what to say.
     """
+    with changing():
+        return close_now(path)
+
+
+def close_now(path: Path) -> tuple[int, str]:
+    """`close`, with the ledgers' lock held."""
     ledger = read(path)
     left = in_flight(ledger)
     if left:
@@ -360,7 +461,6 @@ def project_url(ledger: dict) -> Optional[str]:
 
 def summary(path: Path, ledger: dict, at: datetime) -> dict:
     """@returns what a listing shows of one task."""
-    units = [u for u in ledger.get("units") or [] if isinstance(u, dict)]
     session = holder(ledger)
     seen = last_seen(ledger, path) if session else None
     return {
@@ -370,10 +470,10 @@ def summary(path: Path, ledger: dict, at: datetime) -> dict:
         "project": project_url(ledger),
         "paused": ledger.get("paused"),
         "units": [f"{u.get('id')} ({u.get('status')}" + (f" #{u['pr_number']}" if u.get("pr_number") else "")
-                  + ")" for u in units],
+                  + ")" for u in units(ledger)],
         "session": session,
         "holder": describe(session, seen, at) if session else None,
-        "here": bool(session) and session.get("machine") == machine(),
+        "here": bool(session) and here(session),
         "quiet": seen is None or at - seen > QUIET,  # nobody holds it, or its holder went quiet
         "resume": resume_command(path),
     }
@@ -405,6 +505,8 @@ def tasks(include_done: bool = False, project: Optional[str] = None) -> tuple[li
             found.append(summary(path, ledger, at))
         except (ValueError, OSError) as error:
             notes.append(str(error))
+        except (TypeError, AttributeError) as error:  # a ledger of the wrong shape
+            notes.append(f"{path} isn't a ledger it can read: {error}")
     return found, notes
 
 
@@ -464,7 +566,12 @@ def main(argv: list[str]) -> int:
             state = shared_state()
             print("shared" if state and state.configured() else "no backend: this machine only")
             return 0
-        trouble = sync("pull")
+        try:
+            trouble = sync("pull")
+        except Conflict as error:
+            if args.command != "list":
+                raise
+            trouble = str(error)
         if trouble:
             print(f"shared state: {trouble}; going on with this machine's copy", file=sys.stderr)
         if args.command == "list":
@@ -494,7 +601,7 @@ def main(argv: list[str]) -> int:
         if not session:
             print("name this session with --session: its id, or its name where the harness has none",
                   file=sys.stderr)
-            return 1
+            return CANT_RUN
         path = resolve(args.ledger)
         code, said, wrote = hold(path, session, harness, args.name, args.take)
         print(said)
@@ -508,7 +615,10 @@ def main(argv: list[str]) -> int:
         return 2
     except ValueError as error:
         print(error, file=sys.stderr)
-        return 1
+        return CANT_RUN
+    except (TypeError, AttributeError) as error:  # a ledger of the wrong shape
+        print(f"the ledger isn't one this can read: {error}", file=sys.stderr)
+        return CANT_RUN
 
 
 if __name__ == "__main__":
