@@ -386,6 +386,24 @@ class SharedTest(unittest.TestCase):
         self.assertEqual(held, ledger.HELD_ELSEWHERE, said)
         self.assertIn("held by web-abc", said)
 
+    def test_a_task_closed_on_one_machine_is_gone_from_the_other(self) -> None:
+        # Arrange
+        tasks = self.a / "state" / "tasks"
+        tasks.mkdir(parents=True)
+        (tasks / "acme-web-abc-1.json").write_text(json.dumps({"phase": "babysit", "units": [
+            {"id": 1, "status": "merged", "pr_number": 12}]}))
+        self.run_on(self.a, ledger.main, ["push", "acme-web-abc-1", "-m", "seeded"])
+        self.run_on(self.b, ledger.main, ["list"])
+
+        # Act
+        closed, said = self.run_on(self.a, ledger.main, ["close", "acme-web-abc-1"])
+        _, listed = self.run_on(self.b, ledger.main, ["list"])
+
+        # Assert
+        self.assertEqual(closed, 0, said)
+        self.assertFalse((self.b / "state" / "tasks" / "acme-web-abc-1.json").exists())
+        self.assertIn("No open tasks", listed)
+
 
 class ResolveTest(LedgerTestCase):
 
