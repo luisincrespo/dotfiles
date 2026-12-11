@@ -28,8 +28,9 @@ Usage:
 `--session` defaults to `CLAUDE_CODE_SESSION_ID` and `--harness` then to `claude-code`; any other
 harness passes its own session id, or the session's name where it has none.
 
-Every command but `where` and `push` pulls the shared state first, and `hold` pushes what it
-changed; the others leave that to the turn's `push`. A backend that can't be reached doesn't stop
+Every command but `where` and `push` pulls the shared state first. `hold` and `close` push what
+they changed, since a session may end before its turn's `push` (a closed ledger left in the shared
+copy would come back as an open task); `unit` leaves that to the turn's `push`. A backend that can't be reached doesn't stop
 any: they say so and go on with this machine's copy.
 
 Exit codes: 2 when the shared state conflicts, and 1 when the ledger can't be read, or for
@@ -481,6 +482,11 @@ def main(argv: list[str]) -> int:
             else:
                 code, said = close(path)
             print(said)
+            trouble = sync("push", f"task {path.stem}: {said}") if args.command == "close" \
+                and code == 0 else None
+            if trouble:
+                print(f"shared state: {trouble}; other machines won't see this until a push works",
+                      file=sys.stderr)
             return code
         session, harness = args.session, args.harness
         if not session and os.environ.get("CLAUDE_CODE_SESSION_ID"):

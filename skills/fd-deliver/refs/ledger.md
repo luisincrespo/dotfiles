@@ -51,5 +51,6 @@ branch.
 
 A task is finished when no unit is in flight. `fd-post-merge-cleanup` then runs
 `ledger.py close`, which sets `phase` to `done` and deletes the ledger unless something still needs
-it (a pending verification, an item carried over); whoever finishes that item runs it again. Either
-way, the next push carries the change, deletion included, to the shared copy.
+it (a pending verification, an item carried over); whoever finishes that item runs it again. It
+pushes the change, deletion included, to the shared copy. A store keeps its history, though: the
+ledger's earlier versions stay in it until the store itself is deleted.

@@ -75,7 +75,9 @@ security decision before it's a convenience.
 
 **An `exec:` program** implements `pull`, `push`, `status` and `init`, called as `<program> <verb>
 <local dir> [<message> | local|remote]`: `pull` brings the store's copy of the shared set into the
-folder, `push` sends the folder's, and `init local|remote` says which side wins the first time. The
+folder, `push` sends the folder's, deletions included both ways (a file gone from the folder goes
+from the store on `push`, and one gone from the store goes from the folder on `pull`), and
+`init local|remote` says which side wins the first time. The
 shared set comes in `AGENTS_STATE_SHARED`, one path a line, so the program needn't keep its own
 copy. Exit 0 when done, 2 when both sides changed one file (left for the user), anything else when
 the store refused or couldn't be reached, with the reason printed. It touches only the shared set.
