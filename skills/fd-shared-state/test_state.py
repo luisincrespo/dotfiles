@@ -218,23 +218,27 @@ class GitBackendTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("state/tasks/acme-web-abc-1.json", self.remote_files())
 
-    def test_a_credential_is_never_committed(self) -> None:
-        # Arrange
-        self.write(self.a, "config.json", "{}")
-        self.on(self.a, "init", "--from-local")
-        token = "ghp_" + "A1" * 18
-        self.write(self.a, "config.json", json.dumps({"token": token}))
+    def test_a_credential_is_never_committed_in_config_or_a_ledger(self) -> None:
+        for path in ("config.json", "state/tasks/acme-web-1.json"):
+            with self.subTest(path=path):
+                # Arrange
+                self.tearDown()
+                self.setUp()
+                self.write(self.a, path, "{}")
+                self.on(self.a, "init", "--from-local")
+                token = "ghp_" + "A1" * 18
+                self.write(self.a, path, json.dumps({"token": token}))
 
-        # Act
-        code, out = self.on(self.a, "push")
+                # Act
+                code, out = self.on(self.a, "push")
 
-        # Assert
-        self.assertEqual(code, 1)
-        self.assertIn("credential", out)
-        self.assertNotIn(token, out)
-        shown = subprocess.run(["git", f"--git-dir={self.remote}", "show", "agents-state:config.json"],
-                               capture_output=True, text=True).stdout
-        self.assertEqual(shown, "{}")
+                # Assert
+                self.assertEqual(code, 1)
+                self.assertIn("credential", out)
+                self.assertNotIn(token, out)
+                shown = subprocess.run(["git", f"--git-dir={self.remote}", "show", f"agents-state:{path}"],
+                                       capture_output=True, text=True).stdout
+                self.assertEqual(shown, "{}")
 
     def test_a_refused_push_says_the_change_stayed_here(self) -> None:
         # Arrange
