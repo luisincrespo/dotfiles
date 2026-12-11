@@ -370,7 +370,10 @@ The user's written voice, distilled. When one of these conflicts with a real exa
   ourselves, and whether that check blocks anything; never as "X confirmed", which reads as if their
   promise is all that matters. And for someone else's PR: say what it does and what shows it works
   ("moves X to https to get around it, and its own run passed"), not that it's the fix. Nudging a
-  ready PR, ask what's holding back the merge, not when it'll land.
+  ready PR, ask what's holding back the merge, not when it'll land. When it's a PR you reviewed and
+  it's its owner's to merge, the nudge goes on the PR, tagging them, not in a Slack DM, and is a
+  go-ahead rather than an ask ("@sam thanks for the X fix! This one's good to go from my side, feel
+  free to merge it whenever you want.").
 - **When you decline on cost, put the position first and the concession last.** A closing "if it
   needed real work I'd agree" names the condition under which the reviewer would be right, which is
   worth saying; an opening concession only cushions. Open by showing you weighed the alternatives
