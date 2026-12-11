@@ -66,13 +66,13 @@ keeping the branch current with its base (below).
 ## Queuing work for a checkout
 
 Work that needs the files but can't run now goes into the PR's state file, under `needs_checkout`,
-as `{"what": "<the work>", "since": "<time>"}`, once per kind of work:
+once per kind of work: `../fd-pr-babysit/pr_state.py queue <platform>:<repo_id>#<number> "<the
+work>"`. It writes it at once, since a cycle that returns early would otherwise lose it, and creates
+the state file when there's none yet (a dependent never babysat, a PR merged straight from
+`fd-pr-merge`).
 
-- **Write it to disk when you queue it,** not at the end of the cycle: a cycle that returns early
-  otherwise loses it.
-- **The state file may not exist yet** (a dependent never babysat, a PR merged straight from
-  `fd-pr-merge`). Create it with `fd-pr-babysit`'s initial state (its Phase 0.4) first, then add the item.
-- **Say once** that it's waiting for a checkout of `source_branch`. Don't batch it again every cycle.
+- **Say once** that it's waiting for a checkout of `source_branch`: when it says `queued`, not
+  `already queued`. Don't batch it again every cycle.
 
 `fd-pr-babysit` runs queued items first whenever it finds the PR checked out (its Phase 0.6), and
 removes each one once it's done or no longer applies.
