@@ -103,11 +103,12 @@ def _names_old(path: Path) -> bool:
 
 
 def _backend(ctx) -> str:
-    """@returns the shared state backend's spec as the user named it, or `none`."""
+    """@returns the shared state backend's spec as the user named it, or `none`: read the way
+    fd-shared-state's `state.py` reads it."""
     spec = os.environ.get("AGENTS_STATE", "").strip()
     if not spec:
         try:
-            spec = (ctx.local.parent / "state-backend").read_text(encoding="utf-8").split("\n")[0].strip()
-        except OSError:
+            spec = (ctx.local.parent / "state-backend").read_text(encoding="utf-8").strip().splitlines()[0]
+        except (OSError, IndexError):
             spec = ""
     return spec or "none"

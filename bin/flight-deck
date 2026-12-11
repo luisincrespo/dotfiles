@@ -386,11 +386,18 @@ class Context:
             raise RuntimeError((run.stderr or run.stdout).strip()[-400:])
 
 
-def load_migration(path: Path):
-    loader = SourceFileLoader(f"migration_{path.stem.replace('-', '_')}", str(path))
-    module = module_from_spec(spec_from_loader(loader.name, loader))
+def load_module(path: Path, name: str):
+    """@returns the Python file at `path`, loaded as a module named `name`; a file without a `.py`
+    name, such as this one, loads too."""
+    loader = SourceFileLoader(name, str(path))
+    module = module_from_spec(spec_from_loader(name, loader))
     loader.exec_module(module)
     return module
+
+
+def load_migration(path: Path):
+    """@returns a migration file, loaded as a module."""
+    return load_module(path, f"migration_{path.stem.replace('-', '_')}")
 
 
 def migrations() -> list[tuple[str, Path]]:
@@ -631,10 +638,7 @@ def uploads_behind(local: Path, now: Optional[datetime] = None) -> list[str]:
 
 def ledgers():
     """@returns fd-deliver's `ledger.py`, which finds, holds and lists the task ledgers."""
-    loader = SourceFileLoader("fd_ledger", str(PUBLIC / "skills" / "fd-deliver" / "ledger.py"))
-    module = module_from_spec(spec_from_loader(loader.name, loader))
-    loader.exec_module(module)
-    return module
+    return load_module(PUBLIC / "skills" / "fd-deliver" / "ledger.py", "fd_ledger")
 
 
 def undriven_tasks(paused_sessions: Optional[set[str]] = None,
@@ -648,13 +652,16 @@ def undriven_tasks(paused_sessions: Optional[set[str]] = None,
     @param live_sessions: the names of the sessions running on this machine; found when not given.
     """
     found, _ = ledgers().tasks()
+    found = [task for task in found if task["quiet"] and not task["paused"]]
+    if not found:
+        return []
     context = Context() if paused_sessions is None or live_sessions is None else None
     if paused_sessions is None:
         paused_sessions = set(context.paused_sessions())
     if live_sessions is None:
         live_sessions = context.running_sessions()
-    names = [task["ledger"] for task in found if task["quiet"] and not task["paused"]
-             and (task["session"] or {}).get("name") not in paused_sessions
+    names = [task["ledger"] for task in found
+             if (task["session"] or {}).get("name") not in paused_sessions
              and not (task["here"] and task["session"].get("name") in live_sessions)]
     if not names:
         return []
@@ -783,12 +790,17 @@ def cited_rules(public: Path = PUBLIC) -> set[int]:
     return cited
 
 
+def rule_numbers(text: str) -> set[int]:
+    """@returns the numbers of the rules a rules file holds: its numbered list items."""
+    return {int(n) for n in re.findall(r"^\s*(\d+)\.\s", text, re.M)}
+
+
 def missing_cited_rules(private: Path) -> list[int]:
     """@returns the rules the skills cite by number that a private rules file doesn't have."""
     rules = private / "AGENTS.md"
     if not rules.is_file():
         return []
-    have = {int(n) for n in re.findall(r"^\s*(\d+)\.\s", rules.read_text(encoding="utf-8"), re.M)}
+    have = rule_numbers(rules.read_text(encoding="utf-8"))
     return sorted(n for n in cited_rules() if n not in have)
 
 

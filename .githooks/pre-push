@@ -24,12 +24,16 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# The checkout itself stands for the commit it's on only while it holds no other changes.
+here=""
+[[ -z "$(git -C "$root" status --porcelain)" ]] && here="$(git -C "$root" rev-parse HEAD)"
+
 checked=" "
 while read -r _ sha _ _; do
   [[ "$sha" =~ ^0+$ || "$checked" == *" $sha "* ]] && continue  # a deletion sends no commit
   checked+="$sha "
   where="$root"
-  if [[ "$sha" != "$(git -C "$root" rev-parse HEAD)" || -n "$(git -C "$root" status --porcelain)" ]]; then
+  if [[ "$sha" != "$here" ]]; then
     spare="$(mktemp -d)" && where="${spare}/pushed" && trees+=("$where")
     if [[ -z "$spare" ]] || ! git -C "$root" worktree add --quiet --detach "$where" "$sha"; then
       echo "pre-push: couldn't check out ${sha:0:12} to check it, so nothing was pushed." >&2

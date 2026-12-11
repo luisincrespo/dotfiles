@@ -218,8 +218,7 @@ def check_migrations() -> list[str]:
 def check_layout() -> list[str]:
     """The rules keep every number the skills cite, and the personal layer's files are where
     flight-deck looks for them."""
-    rules = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
-    have = {int(n) for n in re.findall(r"^\s*(\d+)\.\s", rules, re.M)}
+    have = FLIGHT_DECK.rule_numbers((ROOT / "AGENTS.md").read_text(encoding="utf-8"))
     failures = [f"AGENTS.md: no rule {n}, which the skills cite" for n in
                 sorted(FLIGHT_DECK.cited_rules(ROOT) - have)]
     failures += [f"{rel}: listed in flight-deck's PERSONAL_LAYER, but not there"

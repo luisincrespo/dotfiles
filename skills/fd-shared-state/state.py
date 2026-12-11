@@ -66,6 +66,10 @@ _CREDENTIAL = re.compile(
 """The leak guard's credential patterns (`.githooks/leak-checks.sh`): shared state holds no secrets."""
 
 
+IDENTITY = ("-c", "user.name=agents-state", "-c", "user.email=agents-state@localhost")
+"""Who the shared state's own commits are by: never the user, whose name it has no need of."""
+
+
 class StateError(Exception):
     """The backend refused, couldn't be reached, or isn't set up as named."""
 
@@ -86,11 +90,8 @@ def taking_turns() -> Iterator[None]:
     lock = local_dir().parent / "state.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
     with open(lock, "a") as file:
-        fcntl.flock(file, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(file, fcntl.LOCK_UN)
+        fcntl.flock(file, fcntl.LOCK_EX)  # closing the file lets the next command in
+        yield
 
 
 def backend_spec() -> str:
@@ -206,8 +207,7 @@ class GitBackend:
         if not self.git("diff", "--cached", "--name-only").stdout.strip():
             return False
         refuse_credentials(self.git("diff", "--cached", "--unified=0").stdout)
-        self.git("-c", "user.name=agents-state", "-c", "user.email=agents-state@localhost",
-                 "commit", "--quiet", "-m", message)
+        self.git(*IDENTITY, "commit", "--quiet", "-m", message)
         return True
 
     def merge_remote(self) -> None:
@@ -218,8 +218,7 @@ class GitBackend:
         if not self.has_commits():
             self.git("reset", "--quiet", "--hard", "FETCH_HEAD")
             return
-        run = self.git("-c", "user.name=agents-state", "-c", "user.email=agents-state@localhost",
-                       "merge", "--no-edit", "--quiet", "FETCH_HEAD", check=False)
+        run = self.git(*IDENTITY, "merge", "--no-edit", "--quiet", "FETCH_HEAD", check=False)
         if run.returncode != 0:
             files = self.git("diff", "--name-only", "--diff-filter=U", check=False).stdout.split()
             self.git("merge", "--abort", check=False)
@@ -242,14 +241,12 @@ class GitBackend:
         self.commit_local(f"state: changes from {stamp()}")
         if not self.fetch():
             return "nothing shared yet: nothing to resolve"
-        run = self.git("-c", "user.name=agents-state", "-c", "user.email=agents-state@localhost",
-                       "merge", "--no-edit", "--quiet", "FETCH_HEAD", check=False)
+        run = self.git(*IDENTITY, "merge", "--no-edit", "--quiet", "FETCH_HEAD", check=False)
         if run.returncode == 0:
             self.send()
             return "nothing conflicts any more; shared"
         conflicted = set(self.git("diff", "--name-only", "--diff-filter=U", check=False).stdout.split())
-        others = conflicted - set(files)
-        if not conflicted or others or not set(files) <= conflicted:
+        if not conflicted or set(files) != conflicted:
             self.git("merge", "--abort", check=False)
             raise StateError("nothing was changed: the files in conflict are "
                              + (", ".join(sorted(conflicted)) or "none"))
@@ -261,8 +258,7 @@ class GitBackend:
                 self.git("add", "--", file)
             else:
                 self.git("rm", "--quiet", "--force", "--ignore-unmatch", "--", file)
-        self.git("-c", "user.name=agents-state", "-c", "user.email=agents-state@localhost",
-                 "commit", "--quiet", "--no-edit")
+        self.git(*IDENTITY, "commit", "--quiet", "--no-edit")
         self.send()
         side_name = "this machine's" if keep == "here" else "the shared"
         return f"kept {side_name} copy of {', '.join(files)}, and shared it"

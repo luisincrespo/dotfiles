@@ -47,6 +47,7 @@ Exit codes: 4 when a command can't run (the ledger can't be read, or a name or a
 
 import argparse
 import fcntl
+import functools
 import json
 import os
 import secrets
@@ -134,7 +135,13 @@ def machine() -> str:
 def machine_id() -> str:
     """@returns this machine's id, made up the first time and kept in the local folder, outside the
     shared state: unlike its name, which cloud containers share, no other machine or container has it."""
-    path = local_dir() / "machine-id"
+    return machine_id_in(local_dir())
+
+
+@functools.lru_cache(maxsize=None)
+def machine_id_in(local: Path) -> str:
+    """@returns the machine id kept in a local folder, read once a process."""
+    path = local / "machine-id"
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
         made = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
@@ -211,16 +218,15 @@ def write(path: Path, ledger: dict) -> None:
 
 @contextmanager
 def changing() -> Iterator[None]:
-    """Hold this machine's lock on the ledgers while one is read, changed and written, so two
-    sessions here checking a task at once can't both take it."""
-    lock = local_dir() / "state" / ".tasks.lock"
+    """Hold this machine's lock on its shared state while a ledger is read, changed and written:
+    two sessions here checking a task at once can't both take it, and a pull can't merge another
+    machine's change into the ledger halfway through. It's the lock `fd-shared-state` takes around
+    each pull and push; closing the file releases it."""
+    lock = local_dir().parent / "state.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
     with open(lock, "a") as file:
         fcntl.flock(file, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(file, fcntl.LOCK_UN)
+        yield
 
 
 def holder(ledger: dict) -> Optional[dict]:
@@ -270,7 +276,7 @@ def sync(verb: str, message: Optional[str] = None) -> Optional[str]:
     @raises Conflict: when both sides changed one file.
     """
     state = shared_state()
-    if state is None or not state.configured() or folder().parent.parent != state.local_dir():
+    if state is None or not state.configured():
         return None
     try:
         state.pull() if verb == "pull" else state.push(message)
@@ -281,6 +287,7 @@ def sync(verb: str, message: Optional[str] = None) -> Optional[str]:
     return None
 
 
+@changing()
 def hold(path: Path, session_id: str, harness: Optional[str], name: Optional[str],
          take: bool) -> tuple[int, str, bool]:
     """Check this session holds the task, taking it when free, or from its holder with `take`.
@@ -291,21 +298,15 @@ def hold(path: Path, session_id: str, harness: Optional[str], name: Optional[str
 
     @returns the exit code, what to say, and whether the ledger was written.
     """
-    with changing():
-        return hold_now(path, session_id, harness, name, take)
-
-
-def hold_now(path: Path, session_id: str, harness: Optional[str], name: Optional[str],
-             take: bool) -> tuple[int, str, bool]:
-    """`hold`, with the ledgers' lock held."""
     at = now()
     ledger = read(path)
     current = holder(ledger)
     if current and not (current.get("since") or current.get("seen")):
         name, current = name or current.get("name"), None
-    if current and current.get("id") != session_id and not take:
-        return HELD_ELSEWHERE, "held by " + describe(current, last_seen(ledger, path), at), False
     mine = bool(current) and current.get("id") == session_id
+    before = last_seen(ledger, path) if current else None
+    if current and not mine and not take:
+        return HELD_ELSEWHERE, "held by " + describe(current, before, at), False
     session = dict(current) if mine else {"id": session_id, "since": stamp(at)}
     session.update({key: value for key, value in (("harness", harness), ("name", name),
                                                   ("machine", machine()),
@@ -313,7 +314,6 @@ def hold_now(path: Path, session_id: str, harness: Optional[str], name: Optional
     seen = parse_time(session.get("seen"))
     if mine and session == current and seen and at - seen < BEAT:
         return 0, "held by this session", False
-    before = last_seen(ledger, path) if current else None
     session["seen"] = stamp(at)
     ledger["session"] = session
     write(path, ledger)
@@ -339,6 +339,7 @@ def find_unit(ledger: dict, name: str, pr: Optional[int]) -> Optional[dict]:
     return found
 
 
+@changing()
 def move_unit(path: Path, name: str, status: str, pr: Optional[int],
               branch: Optional[str] = None) -> tuple[int, str]:
     """Move a unit to `status`, as `MOVES` allows, recording its PR and branch when given.
@@ -346,13 +347,6 @@ def move_unit(path: Path, name: str, status: str, pr: Optional[int],
     @param name: the unit's id, or its branch.
     @returns the exit code, and what to say.
     """
-    with changing():
-        return move_unit_now(path, name, status, pr, branch)
-
-
-def move_unit_now(path: Path, name: str, status: str, pr: Optional[int],
-                  branch: Optional[str]) -> tuple[int, str]:
-    """`move_unit`, with the ledgers' lock held."""
     ledger = read(path)
     unit = find_unit(ledger, name, pr)
     if unit is None:
@@ -363,7 +357,7 @@ def move_unit_now(path: Path, name: str, status: str, pr: Optional[int],
     number = unit.get("pr_number")
     if pr is not None and number not in (None, pr) and was not in ("pending", "executing", "closed"):
         return 1, f"{label} is PR {number}, not {pr}"
-    if status in ("open", "merged") and (pr if pr is not None else number) is None:
+    if status in ("open", "merged") and pr is None and number is None:
         return 1, f"{label} has no PR to be {status}: pass --pr"
     if status == was and (pr is None or pr == number) and branch in (None, unit.get("branch")):
         return 0, f"{label} is already {status}"
@@ -422,18 +416,13 @@ def keeping_open(ledger: dict) -> list[str]:
     return reasons
 
 
+@changing()
 def close(path: Path) -> tuple[int, str]:
     """Finish the task: set `phase` to `done`, then delete the ledger unless `keeping_open` names
     something. Run again once that's done, and it deletes it then.
 
     @returns the exit code, and what to say.
     """
-    with changing():
-        return close_now(path)
-
-
-def close_now(path: Path) -> tuple[int, str]:
-    """`close`, with the ledgers' lock held."""
     ledger = read(path)
     left = in_flight(ledger)
     if left:
@@ -527,8 +516,16 @@ def show(found: list[dict]) -> str:
     return "\n".join(lines)
 
 
+class Parser(argparse.ArgumentParser):
+    """Arguments it can't parse exit CANT_RUN, not argparse's 2, which here means a conflict."""
+
+    def error(self, message: str) -> None:  # type: ignore[override]
+        self.print_usage(sys.stderr)
+        self.exit(CANT_RUN, f"{self.prog}: error: {message}\n")
+
+
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser = Parser(description=__doc__.split("\n\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("where")
     hold_ = commands.add_parser("hold")
@@ -580,32 +577,26 @@ def main(argv: list[str]) -> int:
                 print(note, file=sys.stderr)
             print(json.dumps(found, indent=2) if args.json else show(found))
             return 0
-        if args.command in ("unit", "landed", "close"):
-            path = resolve(args.ledger)
-            if args.command == "unit":
-                code, said = move_unit(path, args.unit, args.status, args.pr, args.branch)
-            elif args.command == "landed":
-                code, said = landed(read(path))
-            else:
-                code, said = close(path)
-            print(said)
-            trouble = sync("push", f"task {path.stem}: {said}") if args.command == "close" \
-                and code == 0 else None
-            if trouble:
-                print(f"shared state: {trouble}; other machines won't see this until a push works",
-                      file=sys.stderr)
-            return code
-        session, harness = args.session, args.harness
-        if not session and os.environ.get("CLAUDE_CODE_SESSION_ID"):
-            session, harness = os.environ["CLAUDE_CODE_SESSION_ID"], harness or "claude-code"
-        if not session:
-            print("name this session with --session: its id, or its name where the harness has none",
-                  file=sys.stderr)
-            return CANT_RUN
         path = resolve(args.ledger)
-        code, said, wrote = hold(path, session, harness, args.name, args.take)
+        if args.command == "unit":
+            code, said = move_unit(path, args.unit, args.status, args.pr, args.branch)
+            share = False
+        elif args.command == "landed":
+            (code, said), share = landed(read(path)), False
+        elif args.command == "close":
+            code, said = close(path)
+            share = code == 0
+        else:
+            session, harness = args.session, args.harness
+            if not session and os.environ.get("CLAUDE_CODE_SESSION_ID"):
+                session, harness = os.environ["CLAUDE_CODE_SESSION_ID"], harness or "claude-code"
+            if not session:
+                print("name this session with --session: its id, or its name where the harness has "
+                      "none", file=sys.stderr)
+                return CANT_RUN
+            code, said, share = hold(path, session, harness, args.name, args.take)
         print(said)
-        trouble = sync("push", f"task {path.stem}: {said}") if wrote else None
+        trouble = sync("push", f"task {path.stem}: {said}") if share else None
         if trouble:
             print(f"shared state: {trouble}; other machines won't see this until a push works",
                   file=sys.stderr)
