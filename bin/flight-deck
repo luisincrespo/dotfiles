@@ -406,12 +406,13 @@ def migrate(dry: bool, report: Report, check: bool = False) -> list[str]:
     """Run each migration this machine hasn't, in order.
 
     A migration plans from what's on this machine, so one with nothing to change (a new machine,
-    or one already caught up by hand) is recorded as run without a word. One that asks something of
-    the user changes nothing until that's done, and neither does any after it.
+    or one already caught up by hand) is recorded as run without a word, and one with only
+    something to tell the user is recorded as run once it's told. One that asks something of the
+    user changes nothing until that's done, and neither does any after it.
 
     @param check: only report which are pending, changing nothing; the installer asks this.
-    @returns the ids of those still to run: with `check`, those with something to change; else
-        those that stopped on something, or wait on the user.
+    @returns the ids of those still to run: with `check`, those with something to change or tell;
+        else those that stopped on something, or wait on the user.
     """
     local = local_dir()
     state = machine_state(local)
@@ -429,11 +430,12 @@ def migrate(dry: bool, report: Report, check: bool = False) -> list[str]:
             pending.append(mid)
             break
         work = [s for s in steps if s.kind in ("auto", "ask")]
-        if work:
+        if steps:
             pending.append(mid)
         if check:
             continue
         if not work:
+            report.next_steps += [f"{mid}: {s.says}" for s in steps if s.kind == "tell"]
             if not dry:
                 ran[mid] = datetime.now(timezone.utc).isoformat(timespec="seconds")
                 save_machine_state(local, state)
