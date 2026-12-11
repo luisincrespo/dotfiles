@@ -102,8 +102,8 @@ def save(path: Path, state: dict) -> None:
 
 @contextmanager
 def changing() -> Iterator[None]:
-    """Hold this machine's lock on PR state while a file is read, changed and written, so a
-    babysitter and a merge queuing work at once don't lose one of the two."""
+    """Hold this machine's lock on PR state while a file is read, changed and written, so two
+    writers changing one PR's state at once don't lose either change."""
     folder().mkdir(parents=True, exist_ok=True)
     with open(folder() / ".pr-state.lock", "a") as file:
         fcntl.flock(file, fcntl.LOCK_EX)
