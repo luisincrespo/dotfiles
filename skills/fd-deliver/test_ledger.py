@@ -251,6 +251,31 @@ class UnitTest(LedgerTestCase):
         self.assertIn("already", said)
         self.assertEqual(path.stat().st_mtime_ns, before)
 
+    def test_a_new_units_branch_is_recorded_then_finds_it(self) -> None:
+        # Arrange
+        path = self.seed("t", units=[{"id": 1, "branch": None, "status": "pending"}])
+
+        # Act
+        started = ledger.move_unit(path, "1", "executing", None, branch="feat/x")
+        opened = ledger.move_unit(path, "feat/x", "open", 12)
+        renamed = ledger.move_unit(path, "1", "open", None, branch="feat/y")
+
+        # Assert
+        self.assertEqual((started[0], opened[0], renamed[0]), (0, 0, 1))
+        self.assertEqual(json.loads(path.read_text())["units"][0],
+                         {"id": 1, "branch": "feat/x", "status": "open", "pr_number": 12})
+
+    def test_a_unit_from_before_branches_were_recorded_is_found_by_its_pr(self) -> None:
+        # Arrange
+        path = self.seed("t", units=[{"id": 1, "branch": None, "status": "open", "pr_number": 12}])
+
+        # Act
+        code, said = ledger.move_unit(path, "feat/x", "merged", 12)
+
+        # Assert
+        self.assertEqual(code, 0, said)
+        self.assertEqual(json.loads(path.read_text())["units"][0]["status"], "merged")
+
 
 class LandedTest(LedgerTestCase):
 
