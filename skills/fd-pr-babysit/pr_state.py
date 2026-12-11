@@ -12,10 +12,15 @@ Usage:
     pr_state.py queue <pr> <what>    queue work that needs the checkout, written at once; says
                                      `queued` the first time and `already queued` after
     pr_state.py done <pr> <what>     take it off the queue, once it ran or no longer applies
-    pr_state.py body-hash            fingerprint the description on stdin, its screenshots
-                                     block left out
+    pr_state.py body-ours <pr>       whether the description on stdin is still the one the
+                                     skills last wrote, so they may rewrite it
+    pr_state.py body-mark <pr>       record the description on stdin as the one they wrote
 
-Exit codes: 0 done; 1 a PR or state file it can't read.
+The description is compared by a fingerprint that leaves out its screenshots block, line endings
+and trailing spaces, which change without anyone editing the prose.
+
+Exit codes: 0 done (body-ours: still the skills'); 1 a PR or state file it can't read (body-ours:
+someone edited the prose since).
 """
 
 import argparse
@@ -113,23 +118,51 @@ def body_hash(body: str) -> str:
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def body_ours(path: Path, body: str) -> tuple[int, str]:
+    """Whether a description is still the one the skills last wrote.
+
+    A fingerprint from before this script (any other form, or none) can't be compared, so the
+    description is taken as the skills' own and recorded: reading it as a person's edit would stop
+    the description following the code for every PR open when the script arrived.
+
+    @returns 0 and why when it's still the skills', else 1 and why not.
+    """
+    state = load(path)
+    stored, current = state.get("managed_body_hash"), body_hash(body)
+    if stored == current:
+        return 0, "the description is the one the skills last wrote"
+    if isinstance(stored, str) and stored.startswith("sha256:"):
+        return 1, "someone edited the description since the skills last wrote it"
+    state["managed_body_hash"] = current
+    save(path, state)
+    return 0, "no fingerprint to compare yet: took the current description as the skills' own"
+
+
+def body_mark(path: Path, body: str) -> str:
+    state = load(path)
+    state["managed_body_hash"] = body_hash(body)
+    save(path, state)
+    return "recorded the description as the skills' own"
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("path", "init", "remove"):
+    for name in ("path", "init", "remove", "body-ours", "body-mark"):
         commands.add_parser(name).add_argument("pr")
     for name in ("queue", "done"):
         command = commands.add_parser(name)
         command.add_argument("pr")
         command.add_argument("what")
-    commands.add_parser("body-hash")
     args = parser.parse_args(argv)
-    if args.command == "body-hash":
-        print(body_hash(sys.stdin.read()))
-        return 0
+    code = 0
     try:
         path = state_path(args.pr)
-        if args.command == "path":
+        if args.command == "body-ours":
+            code, said = body_ours(path, sys.stdin.read())
+        elif args.command == "body-mark":
+            said = body_mark(path, sys.stdin.read())
+        elif args.command == "path":
             said = str(path)
         elif args.command == "init":
             save(path, load(path))
@@ -146,7 +179,7 @@ def main(argv: list[str]) -> int:
         print(error, file=sys.stderr)
         return 1
     print(said)
-    return 0
+    return code
 
 
 if __name__ == "__main__":
