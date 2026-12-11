@@ -50,11 +50,13 @@ _INTERPRETER = re.compile(r"\b(?:python3?|bash|sh)(?: -\w+)* $")
 
 
 def tracked() -> list[str]:
+    """@returns the repo's tracked files, relative to its root."""
     return subprocess.run(["git", "-C", str(ROOT), "ls-files"], capture_output=True, text=True,
                           check=True).stdout.split()
 
 
 def load(path: Path, name: str):
+    """@returns a Python file without a `.py` name, such as `bin/flight-deck`, loaded as a module."""
     loader = SourceFileLoader(name, str(path))
     module = module_from_spec(spec_from_loader(name, loader))
     loader.exec_module(module)
@@ -74,7 +76,26 @@ def skills() -> dict[str, list[Path]]:
 
 
 def shown(path: Path) -> str:
+    """@returns a path as a report shows it: relative to the repo."""
     return str(path.relative_to(ROOT))
+
+
+def description(front: str) -> str:
+    """@returns a frontmatter's `description`, whether inline (quoted or not) or a block scalar
+    (`>`, `>-`, `|`, `|-` and the rest), joined into one line; empty when there's none."""
+    lines = front.splitlines()
+    start = next((i for i, line in enumerate(lines) if re.match(r"description:", line)), None)
+    if start is None:
+        return ""
+    value = lines[start][len("description:"):].strip()
+    if value and not re.fullmatch(r"[>|][0-9+-]*", value):
+        return value.strip("'\"").strip()
+    body = []
+    for line in lines[start + 1:]:
+        if line.strip() and not line[0].isspace():
+            break
+        body.append(line.strip())
+    return " ".join(part for part in body if part)
 
 
 def check_skills() -> list[str]:
@@ -92,9 +113,8 @@ def check_skills() -> list[str]:
         named = re.search(r"^name:\s*(\S+)\s*$", front, re.M)
         if not named or named.group(1) != name:
             failures.append(f"{shown(doc)}: its name isn't its folder's, `{name}`")
-        described = re.search(r"^description:[ \t]*(?:>-|\|)?[ \t]*\n?((?:(?:  .*)?\n?)+|.+)", front, re.M)
-        text = " ".join(line.strip() for line in described.group(1).splitlines()) if described else ""
-        if not text.strip():
+        text = description(front)
+        if not text:
             failures.append(f"{shown(doc)}: no description")
         elif len(text) > DESCRIPTION_LIMIT:
             failures.append(f"{shown(doc)}: description is {len(text)} characters, over {DESCRIPTION_LIMIT}")
@@ -220,8 +240,8 @@ LINT: list[tuple[str, Callable[[], list[str]]]] = [
 def run_test(rel: str, home: Path) -> tuple[str, bool, str]:
     """Run one test file in its folder, in a home of its own so it can't reach this machine's state."""
     path = ROOT / rel
-    env = {key: value for key, value in os.environ.items()
-           if not key.startswith(("AGENTS_", "CLAUDE_CODE_", "DOTFILES_"))}
+    env = {key: value for key, value in os.environ.items()  # git exports GIT_DIR and the like to
+           if not key.startswith(("AGENTS_", "CLAUDE_CODE_", "DOTFILES_", "GIT_"))}  # its hooks
     env["HOME"] = str(home)
     run = subprocess.run([sys.executable, path.name], cwd=path.parent, capture_output=True, text=True,
                          env=env, timeout=600)
@@ -229,6 +249,9 @@ def run_test(rel: str, home: Path) -> tuple[str, bool, str]:
 
 
 def run_tests() -> list[str]:
+    """Run every test file, in parallel, each in a home of its own.
+
+    @returns a failure for each file whose tests failed, with the end of its output."""
     tests = [rel for rel in tracked() if re.search(r"(^|/)test_[^/]+\.py$", rel)]
     failures = []
     with tempfile.TemporaryDirectory() as scratch:
