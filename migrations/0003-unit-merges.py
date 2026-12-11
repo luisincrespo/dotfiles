@@ -1,9 +1,7 @@
-"""fd-post-merge-cleanup records each merge in the task ledger, and reads the last unit from it.
+"""Cleanup now records each PR merge in the task's ledger, so a task's last merge runs its closing
+steps (ticket to Done, follow-ups, worktree removal).
 
-A unit's `status` was meant to end `merged`, but no step wrote it, so the steps that wait for a
-task's last unit (moving its ticket to Done, raising its follow-ups, removing its worktree) read
-statuses that never got there. `ledger.py` now moves a unit's status and refuses a move it can't
-make, cleanup records each merge, and `ledger.py landed` says when a task's merges are over.
+Until now no step recorded merges, so those steps could wait on a merge that was never written down.
 
 On this machine it:
 - records the merges in each finished task's ledger (`phase` done) whose units with a PR still read

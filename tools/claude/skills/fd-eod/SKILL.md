@@ -59,7 +59,9 @@ session changes nothing: note it for the morning, re-arm nothing, and reply in a
 On "I'm back", "resume", or `/fd-eod --back`: read the note, re-arm each thing it lists with its
 recorded arguments, mention anything that arrived overnight, then carry on from the next step.
 Re-arm nothing for an `fd-deliver` task another session took over meanwhile: check the hold first,
-as `../fd-deliver/refs/ledger.md` says. Delete the note, and report in one line what you re-armed.
+as `../fd-deliver/refs/ledger.md` says. Delete the note, and report in a line what you re-armed and
+each task you left alone, with the session that took it over and the machine `hold` named: "Re-armed
+the watch on PR 12. Left acme-web-1 alone: web-abc-7 took it over on your laptop."
 
 ## Fleet mode
 

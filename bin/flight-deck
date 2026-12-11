@@ -665,8 +665,8 @@ def undriven_tasks(paused_sessions: Optional[set[str]] = None,
              and not (task["here"] and task["session"].get("name") in live_sessions)]
     if not names:
         return []
-    return [f"open tasks nobody is driving: {', '.join(names)}. `flight-deck tasks` says who held "
-            "each and how to resume it"]
+    return [f"no session is working on {', '.join(names)}. `flight-deck tasks` shows who had each "
+            "and how to pick it up"]
 
 
 def rules_files() -> set[Path]:
