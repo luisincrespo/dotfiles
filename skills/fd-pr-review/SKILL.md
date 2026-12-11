@@ -393,8 +393,9 @@ that doesn't compile costs the author a CI round and the comment its credibility
   the same number) merges as one with no conflict, so check the PR's diff against the new base
   still carries every bump it made. For what the author changed inside a merge, diff it against the
   clean merge of its parents (`git diff $(git merge-tree --write-tree <merge>^1 <merge>^2 | head -1)
-  <merge>`): an agent can fold fixes, conflict resolutions or formatter churn into a commit titled
-  as a merge, and diffing against one parent buries them under the other parent's changes.
+  <merge>`); after a squash or rebase onto a new base, against the old head merged into that base
+  (`git merge-tree --write-tree <new base> <old head>`). Either can fold fixes, conflict
+  resolutions or formatter churn into a commit, and a diff against one side buries them.
 - **Check authorship before crediting the author** — `git log --format='%h %an %s'`. Fixes are
   often written by a bot agent (`Cursor Agent`, say), not the person, and a PR an agent opened is
   still its starter's, whom the description names: when it sits approved and unmerged, offer the
