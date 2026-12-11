@@ -62,6 +62,13 @@ you had to dig to find out: Step 8 folds those back in at the end.
 - `--next`, in place of one: list the PRs and MRs waiting on the user's review and ask which one
   to review, as `refs/next.md` says. The pick is then the one this review is on.
 - `--repo <owner>/<repo>`, `--project-ref <url>`: see Config and Step 1.
+- `--unattended`: the user hands this review over. Post each round once it's drafted and checked,
+  and run Step 6 the same way, without the go-ahead Hard rule 1 waits for; the user saying so in
+  chat for this review counts the same. Record it in the review ledger (`"unattended": true`), so a
+  session resuming the review keeps it. Still bring them what only they can decide: a product call,
+  a pushback they'd have to defend, anything that would leave the PR (a message, a ticket). After
+  each post, show them what went out as Step 4 would have, so they can review it after the fact.
+  The user asked for it after handing over two reviews of their own PRs in a row (Dec 11).
 
 ## Config
 
@@ -96,7 +103,8 @@ you had to dig to find out: Step 8 folds those back in at the end.
    its `file:line` placement and exact wording, in the same message that asks for the go-ahead —
    repeat it rather than pointing back, since notification turns push earlier drafts out of view.
    Wait for explicit go-ahead. Iterate on wording/placement as long as they want. Posting
-   prematurely is the worst failure mode.
+   prematurely is the worst failure mode. Only `--unattended` lifts this, for the review it was
+   given for and never the next one.
 2. **Comments follow `refs/style.md`.** It binds like these rules.
 3. **Watch after posting, and approve at the end of the watch.** Approval is an outward-facing
    action, but posting a round is the go-ahead for the Step 6 loop: watch the PR, iterate as
