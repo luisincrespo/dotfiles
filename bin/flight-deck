@@ -31,6 +31,8 @@ Usage:
                                                 app copies behind their skill
     flight-deck migrate [--dry-run]             catch up with the breaking changes pulled, alone
     flight-deck changes                         every breaking change, and whether it's run here
+    flight-deck tasks [--all] [--json]          the open fd-deliver tasks, here and in the shared
+                                                state, each with who holds it and how to resume it
     flight-deck reconcile                       the drift, each item with its fix
     flight-deck adopt <path>...                 move local edits of the platform's files into your
                                                 companion (taste as your copy, a skill edit as an
@@ -71,8 +73,7 @@ PERSONAL_LAYER = (
 )
 """One person's taste, which the README's *Make it yours* table lists: keep the two in step."""
 
-CITED_RULES = (5, 8, 10, 12, 13)
-"""Rules the skills cite by number, which a private rules file must keep."""
+_CITED_RULE = re.compile(r"(?:global|`AGENTS\.md`)\s+rule\s+(\d+)")
 
 OVERLAID = ("skills/", "AGENTS.md")
 """Where a private file replaces the public one at its path. The stable settings merge instead."""
@@ -213,18 +214,6 @@ def pull_state(dry: bool, report: Report) -> None:
     (report.done if run.returncode == 0 else report.needs_you).append(f"shared state: {said}")
 
 
-def push_state(message: str, report: Report) -> None:
-    """Send what changed in the shared files to the shared state, when the user chose a backend."""
-    script = PUBLIC / "skills" / "fd-shared-state" / "state.py"
-    where = subprocess.run([sys.executable, str(script), "where"], capture_output=True, text=True)
-    if (where.stdout.strip() or "none") == "none":
-        return
-    run = subprocess.run([sys.executable, str(script), "push", "-m", message], capture_output=True,
-                         text=True)
-    said = (run.stdout or run.stderr).strip()
-    (report.done if run.returncode == 0 else report.needs_you).append(f"shared state: {said}")
-
-
 # --- 3. migrate ---------------------------------------------------------------------------------------
 
 def machine_state(local: Path) -> dict:
@@ -333,9 +322,12 @@ class Context:
         """@returns the path as a report shows it, with ~ for the home folder."""
         return str(path).replace(str(self.home), "~", 1) if path.is_relative_to(self.home) else str(path)
 
-    def rewrite(self, path: Path, transform: Callable[[str], str], what: str) -> list[Step]:
+    def rewrite(self, path: Path, transform: Callable[[str], str], what: str,
+                keep_time: bool = False) -> list[Step]:
         """Plan to change a file outside git by a text transform, after backing it up.
 
+        @param keep_time: keep the file's modification time, for a file whose time says something,
+            such as a ledger from before holds, whose holder was last seen when it last changed.
         @returns one step when the transform changes the file, none when it doesn't.
         """
         try:
@@ -357,7 +349,10 @@ class Context:
                 else self.backups / path.name
             backup.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, backup)
+            before = path.stat()
             path.write_text(changed, encoding="utf-8")
+            if keep_time:
+                os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
         return [self.auto(f"{self.shown(path)}: updated {what} (backup in {self.shown(self.backups)})",
                           apply)]
 
@@ -385,11 +380,18 @@ class Context:
             raise RuntimeError((run.stderr or run.stdout).strip()[-400:])
 
 
-def load_migration(path: Path):
-    loader = SourceFileLoader(f"migration_{path.stem.replace('-', '_')}", str(path))
-    module = module_from_spec(spec_from_loader(loader.name, loader))
+def load_module(path: Path, name: str):
+    """@returns the Python file at `path`, loaded as a module named `name`; a file without a `.py`
+    name, such as this one, loads too."""
+    loader = SourceFileLoader(name, str(path))
+    module = module_from_spec(spec_from_loader(name, loader))
     loader.exec_module(module)
     return module
+
+
+def load_migration(path: Path):
+    """@returns a migration file, loaded as a module."""
+    return load_module(path, f"migration_{path.stem.replace('-', '_')}")
 
 
 def migrations() -> list[tuple[str, Path]]:
@@ -405,17 +407,19 @@ def migrate(dry: bool, report: Report, check: bool = False) -> list[str]:
     """Run each migration this machine hasn't, in order.
 
     A migration plans from what's on this machine, so one with nothing to change (a new machine,
-    or one already caught up by hand) is recorded as run without a word. One that asks something of
-    the user changes nothing until that's done, and neither does any after it.
+    or one already caught up by hand) is recorded as run without a word, and one with only
+    something to tell the user is recorded as run once it's told. One that asks something of the
+    user changes nothing until that's done, and neither does any after it.
 
     @param check: only report which are pending, changing nothing; the installer asks this.
-    @returns the ids of those still to run: with `check`, those with something to change; else
+    @returns the ids of those still to run: with `check`, those with something to change, which is
+        what the installer waits for (a note to the user waits for the next run instead); else
         those that stopped on something, or wait on the user.
     """
     local = local_dir()
     state = machine_state(local)
     ran = state.setdefault("migrations", {})
-    pending, applied = [], False
+    pending = []
     for mid, path in migrations():
         if mid in ran:
             continue
@@ -433,6 +437,7 @@ def migrate(dry: bool, report: Report, check: bool = False) -> list[str]:
         if check:
             continue
         if not work:
+            report.next_steps += [f"{mid}: {s.says}" for s in steps if s.kind == "tell"]
             if not dry:
                 ran[mid] = datetime.now(timezone.utc).isoformat(timespec="seconds")
                 save_machine_state(local, state)
@@ -460,9 +465,6 @@ def migrate(dry: bool, report: Report, check: bool = False) -> list[str]:
         report.next_steps += [f"{mid}: {s.says}" for s in steps if s.kind == "tell"]
         ran[mid] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         save_machine_state(local, state)
-        applied = True
-    if applied:
-        push_state("flight-deck migrations", report)
     return [mid for mid in pending if check or mid not in ran]
 
 
@@ -625,6 +627,43 @@ def uploads_behind(local: Path, now: Optional[datetime] = None) -> list[str]:
     return found
 
 
+def ledgers():
+    """@returns fd-deliver's `ledger.py`, which finds, holds and lists the task ledgers."""
+    return load_module(PUBLIC / "skills" / "fd-deliver" / "ledger.py", "fd_ledger")
+
+
+def undriven_tasks(paused_sessions: Optional[set[str]] = None,
+                   live_sessions: Optional[set[str]] = None) -> list[str]:
+    """@returns a line naming the open tasks nobody drives: none holds them, or the holder went
+    quiet. Neither a task paused on purpose, one whose session is paused for the day (`fd-eod`),
+    nor one whose holder is a session live on this machine (waiting on the user, say) is one of
+    them. A holder with no machine, from before holds recorded one, counts as this machine's:
+    ledgers stayed on their own machine then. Reads this machine's copy only, so `status` changes nothing.
+
+    @param paused_sessions: the names of the sessions paused for the day; found when not given.
+    @param live_sessions: the names of the sessions running on this machine; found when not given.
+    """
+    found, _ = ledgers().tasks()
+    found = [task for task in found if task["quiet"] and not task["paused"]]
+    if not found:
+        return []
+    context = Context() if paused_sessions is None or live_sessions is None else None
+    if paused_sessions is None:
+        paused_sessions = set(context.paused_sessions())
+    if live_sessions is None:
+        live_sessions = context.running_sessions()
+    names = []
+    for task in found:
+        session = task["session"] or {}
+        here = task["here"] or not session.get("machine_id")
+        if session.get("name") not in paused_sessions and not (here and session.get("name") in live_sessions):
+            names.append(task["ledger"])
+    if not names:
+        return []
+    return [f"no session is working on {', '.join(names)}. `flight-deck tasks` shows who had each "
+            "and how to pick it up"]
+
+
 def rules_files() -> set[Path]:
     """@returns the files the rules sessions start with are built from, in both repos."""
     private = private_root()
@@ -736,13 +775,28 @@ def new_config_keys(local: Path, dry: bool) -> list[str]:
     return new
 
 
+def cited_rules(public: Path = PUBLIC) -> set[int]:
+    """@returns the global rules the platform's skills cite by number, read from the skills
+    themselves so a new citation can't be missed."""
+    cited: set[int] = set()
+    for root in SKILL_ROOTS:
+        for doc in (public / root).rglob("*.md"):
+            cited.update(int(n) for n in _CITED_RULE.findall(doc.read_text(encoding="utf-8")))
+    return cited
+
+
+def rule_numbers(text: str) -> set[int]:
+    """@returns the numbers of the rules a rules file holds: its numbered list items."""
+    return {int(n) for n in re.findall(r"^\s*(\d+)\.\s", text, re.M)}
+
+
 def missing_cited_rules(private: Path) -> list[int]:
     """@returns the rules the skills cite by number that a private rules file doesn't have."""
     rules = private / "AGENTS.md"
     if not rules.is_file():
         return []
-    have = {int(n) for n in re.findall(r"^\s*(\d+)\.\s", rules.read_text(encoding="utf-8"), re.M)}
-    return [n for n in CITED_RULES if n not in have]
+    have = rule_numbers(rules.read_text(encoding="utf-8"))
+    return sorted(n for n in cited_rules() if n not in have)
 
 
 def can_push(repo: Path) -> Optional[bool]:
@@ -1051,6 +1105,7 @@ COMMANDS = {
     "changes": (set(), False),
     "reconcile": (set(), False),
     "adopt": (set(), True),
+    "tasks": ({"--all", "--json"}, False),
 }
 """Each command's options, and whether it takes paths."""
 
@@ -1085,6 +1140,8 @@ def main(argv: list[str]) -> int:
         return adopt(args[1:]) if args[1:] else (print("adopt <path>...", file=sys.stderr) or 2)
     if command == "changes":
         return changes()
+    if command == "tasks":
+        return ledgers().main(["list", *sorted(flags & {"--all", "--json"})])
     report = Report()
     if command == "migrate" and "--check" in flags:
         pending = migrate(dry, report, check=True)
@@ -1125,7 +1182,7 @@ def main(argv: list[str]) -> int:
         for mid in migrate(True, report, check=True):
             report.needs_you.append(f"not caught up with migration {mid}: `flight-deck changes` says "
                                     "what it does, `flight-deck start` runs it")
-        report.next_steps += uploads_behind(local_dir())
+        report.next_steps += uploads_behind(local_dir()) + undriven_tasks()
     if command in {"start", "status"}:
         resume(dry, report, start=command == "start")
         found = [name for name, has in harnesses().items() if has]

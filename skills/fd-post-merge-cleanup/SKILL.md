@@ -7,6 +7,7 @@ description: >-
   the task's deferred items, and the friction its testing hit, into follow-ups, proposing them
   for approval before filing anything. Normally triggered by fd-pr-merge.
 allowed-tools:
+  - Bash(~/.claude/skills/fd-deliver/ledger.py:*)
   - Bash(glab api:*)
   - Bash(glab mr list:*)
   - Bash(glab mr update:*)
@@ -29,8 +30,7 @@ allowed-tools:
   - Bash(git rev-parse:*)
   - Bash(git merge origin/:*)
   - Bash(git fetch origin:*)
-  - Bash(git merge-tree --write-tree:*)
-  - Bash(git commit-tree:*)
+  - Bash(~/.claude/skills/fd-deliver/checkout.py:*)
   - Bash(git push origin:*)
   - Bash(git merge --no-edit:*)
   - Bash(git commit --no-edit)
@@ -38,7 +38,7 @@ allowed-tools:
   - Bash(git -C:*)
   - Bash(jq:*)
   - Bash(cat:*)
-  - Bash(rm -f ~/.claude/cache/deliver/:*)
+  - Bash(~/.claude/skills/fd-pr-babysit/pr_state.py:*)
   - Read
   - ExitWorktree
   - Skill(fd-my-voice)
@@ -73,7 +73,7 @@ Runs after a **confirmed merge**. This is the last stage of the `fd-deliver` pip
 > there keeps the default. `config.json` is machine-local and never committed.
 
 - **PR state file**: `~/.claude/cache/deliver/pr-<platform>-<repo-with-slashes-as-dashes>-<number>.json`
-- **Task ledger**: `~/.claude/cache/deliver/task-<repo-with-slashes-as-dashes>-<slug>.json`
+- **Task ledger**: `~/.agents/local/state/tasks/<repo-with-slashes-as-dashes>-<slug>.json` (`../fd-deliver/refs/ledger.md`)
 
 ## Step 0: Identify the main worktree root
 First entry of `git worktree list` → `<main_root>`. Run every git command below as `git -C <main_root> …` so it doesn't depend on the (possibly about-to-be-deleted) current directory.
@@ -82,11 +82,14 @@ First entry of `git worktree list` → `<main_root>`. Run every git command belo
 
 **`ExitWorktree` only handles worktrees `EnterWorktree` created *in this session*.** When the worktree is simply the session's launch directory (the common case for a session started with `cwd` already inside one), `ExitWorktree` returns `No-op: there is no active EnterWorktree session to exit` and changes nothing. That is not an error to work around — fall through to the ordinary Step 3/4 removal below. A session that entered an existing worktree (`EnterWorktree({path})`) gets a "not the owner" refusal on `remove`; `keep` still returns it to the main root and lifts the sandbox, so run Step 3/4 from there. A squash-merged branch will be reported as having N unmerged commits: verify the squash commit is on the target and the change is present there, then confirm with the user before `discard_changes: true`.
 
+## Step 0.5: Record the merge in the ledger
+With `--task-slug`: `../fd-deliver/ledger.py unit <ledger> <source_branch> merged --pr <number>`, from this skill's folder. Any other unit the ledger still shows `open` with a `pr_number` may have merged or closed without a cleanup recording it (an earlier merge in a stack, say): check each one's PR on the platform, and record a merge or a close the same way, by the unit's id. A close stays in flight until the user says what becomes of its work: ask them, as `fd-deliver` does for *A PR that merged or closed elsewhere*. Then read `../fd-deliver/ledger.py landed <ledger>` once: exit 0 means this was the **last** unit (no unit in flight, at least one merged, which needs this merge recorded first), and every step below that asks uses that answer. When `unit` exits non-zero, or `landed` exits anything but 0 or 1 (4: the ledger can't be read; 2: the shared state conflicts), the answer can't be trusted: skip every last-unit step and tell the user what it printed, rather than taking it as another unit in flight.
+
 ## Step 1: Stacked-PR guard — retarget, merge forward
 When a PR in a stack merges, the rest of the stack must be advanced **before** deleting `<source_branch>` (deleting a base branch **closes** dependents on GitHub with no auto-retarget, and you can't reopen while the base is gone):
 - **Native GitHub stacks retarget themselves, but may not rebase.** When the PRs are linked as a GitHub stack (`fd-pr-open` links them with `gh stack link`), GitHub retargets the dependent to the target after the merge, so skip the retarget below. A stack linked with `gh stack link` (no local `gh stack` tracking) has been seen not to rebase it: after a few minutes `gh pr view <dependent> --json headRefOid` still showed the old head and the PR diff still listed the merged parent's files. So give it a few minutes; if the head moved, check its diff against the target and reset the local branch to the remote one, and if it didn't, do the merge-forward below with a plain push.
 - **Retarget dependents.** GitHub: `gh pr list --base <source_branch> --state open --json number` → each `gh pr edit <number> --base <target_branch>`. GitLab: `glab mr list --target-branch <source_branch> --state opened` → `glab mr update <iid> --target-branch <target_branch>`.
-- **Merge the target forward into each dependent's head that this task owns** (a unit in the task's ledger, or a PR this session opened) so its diff is clean against the new base, **without switching branches**. A dependent someone else owns, such as another session's or a teammate's PR stacked on this branch, is only retargeted: never push to its branch. Tell its owner it was retargeted, and pass on the squash-merge note below, so they merge forward themselves. Branches stay put because in a `fd-deliver` task the dependents' branches live in the same worktree as this one, and the session's checkout isn't this skill's to move. Use the no-checkout merge in `../fd-deliver/refs/shared-checkout.md` (`merge-tree`, `commit-tree`, a plain push). A conflict → queue `resolve conflicts with <target_branch>` in that dependent's state file `needs_checkout` (`pr-<platform>-<repo-dashes>-<number>.json`), and the `fd-deliver` session resolves it with the branch checked out, using the notes below. Only when the dependent is itself checked out and clean, merge in the checkout as before. A dependent that was never babysat has no state file yet: create it with `fd-pr-babysit`'s initial state before queuing. If the pre-commit hook fails only on files dragged in from the target that belong to a separate toolchain (e.g. a nested app's own lint) and are already CI-green, commit the forward-merge with `--no-verify` (the **only** sanctioned `--no-verify`; CI re-runs on push).
+- **Merge the target forward into each dependent's head that this task owns** (a unit in the task's ledger, or a PR this session opened) so its diff is clean against the new base, **without switching branches**. A dependent someone else owns, such as another session's or a teammate's PR stacked on this branch, is only retargeted: never push to its branch. Tell its owner it was retargeted, and pass on the squash-merge note below, so they merge forward themselves. Branches stay put because in a `fd-deliver` task the dependents' branches live in the same worktree as this one, and the session's checkout isn't this skill's to move. Use `../fd-deliver/checkout.py sync-branch <dependent's source_branch> <target_branch> --repo <main_root>`, as `../fd-deliver/refs/shared-checkout.md` says. A conflict (exit 1) → queue it for the dependent (`../fd-pr-babysit/pr_state.py queue <platform>:<repo path>#<dependent's number> "resolve conflicts with <target_branch>"`), and the `fd-deliver` session resolves it with the branch checked out, using the notes below. Only when the dependent is itself checked out and clean, merge in the checkout as before. The script creates the state file of a dependent never babysat. If the pre-commit hook fails only on files dragged in from the target that belong to a separate toolchain (e.g. a nested app's own lint) and are already CI-green, commit the forward-merge with `--no-verify` (the **only** sanctioned `--no-verify`; CI re-runs on push).
 - **After a squash merge, expect conflicts in files both PRs touched.** The platform may retarget a dependent without rebasing it, and the dependent still carries the parent's original commits, which the squash replaced. When the target's copy of a conflicted file matches the parent's final head (`git diff --quiet origin/<target_branch> <parent_head> -- <file>`), take the dependent's side: it already holds the parent's version plus its own changes. Then check the dependent's diff against the target, by content, not only file names: `git diff origin/<target_branch> | grep '^+'` should show only the dependent's own additions. Git can auto-merge the parent's addition next to the dependent's identical copy without a conflict, leaving a duplicated function, and a type checker may not flag it.
 - **Leave a dependent's draft state alone.** Stacked PRs open ready (`fd-pr-open` Step 5), so one still in draft is waiting on something else. Say it's now first in the stack, and what its draft is waiting on if the report says.
 - **Deleted the base too early?** Recreate the branch at its last sha (`git push origin <sha>:refs/heads/<source_branch>`), reopen the closed PR, retarget, then delete.
@@ -96,7 +99,7 @@ If it still exists (`git ls-remote --exit-code --heads origin <source_branch>`):
 
 ## Step 3: Remove the worktree
 **Which worktree:** with `--task-slug`, the ledger's `worktree`, whatever branch it has checked out, since a `fd-deliver` task's one worktree holds every unit's branch. Without it, `git worktree list --porcelain` → the worktree whose branch is `<source_branch>`. If that's a separate worktree `<wt_path>` (not `<main_root>`), first check it's safe to remove:
-- **Another unit isn't `merged` (or `closed`) yet** → **keep the worktree** and skip to Step 4. It goes with the last unit's cleanup, which keeps it marked pending in the ledger until the removal succeeds.
+- **Another unit is still in flight** (`ledger.py landed` exits 1, naming it) → **keep the worktree** and skip to Step 4. It goes with the last unit's cleanup, which keeps it marked pending in the ledger until the removal succeeds.
 - **Uncommitted changes** (`git -C <wt_path> status --porcelain` prints anything, untracked files included) → keep it and say so: `--force` below would destroy them, and they belong to whoever is working there.
 - **A local dev stack running from it** is not a reason to keep it or to ask: stop it from the worktree first (the repo's dev tool has a stop command), then remove. Tearing down a finished task's worktree never needs the user's OK.
 
@@ -131,10 +134,10 @@ If it still exists (`git -C <main_root> show-ref --verify --quiet refs/heads/<so
 **Never touch stashes.** `git stash` is repo-global, not per-worktree, so a stash listed here probably belongs to unrelated work. Check `git -C <main_root> stash list` only to confirm you have not disturbed it; never drop one during cleanup.
 
 ## Step 5: Remove the PR state file
-`rm -f ~/.claude/cache/deliver/pr-<platform>-<repo-dashes>-<number>.json`.
+`../fd-pr-babysit/pr_state.py remove <platform>:<repo path>#<number>`, from this skill's folder.
 
 ## Step 5.5: Ticket → Done (last unit)
-Run only when `--task-slug` is set, this was the **last** unit (all `units[]` in the ledger `status:"merged"`), and `ticket_sync.enabled == true` with a `task_ref` ticket. The task is now fully merged → move its ticket to Done: Read `../fd-deliver/refs/ticket-status.md` and follow it with target intent **`done`** (forward-only — skips silently if already Done, or if the tracker MCP is absent this session). Do it without asking: the user doesn't want to be asked before a finished task's ticket moves to Done. `ticket_sync`'s `in_progress`/`in_review`/`done` booleans record which transitions already happened, not whether to confirm one. This is the definitive completion moment — `fd-deliver` can't do it (the merge happened detached inside `fd-pr-babysit`'s `/loop`), so it lives here. When `task_ref.tracker == "personal_backlog"`, mark that entry done per `personal_backlog.layout`, with the date and without deleting it, instead — same `--task-slug` and last-unit gates, but **not** the `ticket_sync.enabled` one, which `fd-understand-task` never sets for a backlog page — a finished item left looking open gets picked up twice.
+Run only when `--task-slug` is set, this was the **last** unit (`ledger.py landed` exits 0), and `ticket_sync.enabled == true` with a `task_ref` ticket. The task is now fully merged → move its ticket to Done: Read `../fd-deliver/refs/ticket-status.md` and follow it with target intent **`done`** (forward-only — skips silently if already Done, or if the tracker MCP is absent this session). Do it without asking: the user doesn't want to be asked before a finished task's ticket moves to Done. `ticket_sync`'s `in_progress`/`in_review`/`done` booleans record which transitions already happened, not whether to confirm one. This is the definitive completion moment — `fd-deliver` can't do it (the merge happened detached inside `fd-pr-babysit`'s `/loop`), so it lives here. When `task_ref.tracker == "personal_backlog"`, mark that entry done per `personal_backlog.layout`, with the date and without deleting it, instead — same `--task-slug` and last-unit gates, but **not** the `ticket_sync.enabled` one, which `fd-understand-task` never sets for a backlog page — a finished item left looking open gets picked up twice.
 
 ## Step 5.6: Revisit sibling tickets (last unit)
 Same gate as Step 5.5. List the other open tickets assigned to the user in the task's milestone (or project, if it has none). Propose a change only where this task moved one: now unblocked (raise it), superseded or partly done by this work (lower or close it), or newly blocked by something it found. Give a one-line reason each, apply only what the user approves, and never touch other people's tickets. Nothing moved → say so in a line.
@@ -146,7 +149,7 @@ Every unit, not just the last. When local config `project_roles` has a role, in 
 Every unit, when local config `merged_reaction` names an emoji. Find the Slack messages in which the user asked for this PR's review: search the user's own messages for the PR's URL, posted since it opened, and keep only the ones asking for review, not their other mentions of it. React to each with that emoji (`slack_add_reaction`), never a reply: whoever claimed or skimmed the request sees it's merged without one more message in the channel. A request that announced a stack gets the reaction only once every PR it lists has merged, or it tells readers the rest merged too. No request found, or no Slack connector this session → skip silently.
 
 ## Step 6: Raise deferred follow-ups and testing fixes (approval-gated)
-This is the pipeline's loop-closer beyond a plain merge + cleanup. Only run when `--task-slug` is set AND this was the **last** unit of the task (all `units[]` in the ledger are `status:"merged"`). If earlier units remain open, skip for now — the last unit's cleanup will do it.
+This is the pipeline's loop-closer beyond a plain merge + cleanup. Only run when `--task-slug` is set AND this was the **last** unit of the task (`ledger.py landed` exits 0). If earlier units remain open, skip for now — the last unit's cleanup will do it.
 
 1. Read `deferred_items` and `e2e_friction` from the task ledger. Both empty → announce `No deferred follow-ups or testing friction for this task.` and skip.
    **Turn the friction into fixes first.** `e2e_friction` holds what made running the change slow or
@@ -203,7 +206,7 @@ This is the pipeline's loop-closer beyond a plain merge + cleanup. Only run when
 - `🧹 Deleted branch <source_branch> and worktree <wt_path>.` (omit the worktree clause if there wasn't one).
 - **Heads-up if the session ran inside the removed worktree**: that dir no longer exists, so tell the user to `/loop stop` and `cd <main_root>`.
 - **If the merged PR carried the repo's needs-testing label** (`staging_verification.needs_testing_label` in local config), set `needs_staging_verification: true` on its unit, and arm the deploy watch `fd-deliver` B5 describes right away, even while the task's other units are still open: in a stack, waiting for the last merge would leave an early unit's deploy unwatched.
-- Once every unit's PR is merged and cleaned, mark the task ledger done. **Keep the ledger** while any unit still has `needs_staging_verification: true` without a passing `staging_verified`, or unrecorded `prod_checks` — deleting it there would strand the pending verification; delete it once no verification is pending (follow-ups never hold it open; Step 6 routes each one out). If the user wants it closed anyway, move each pending item into the next task's ledger under `carried_over` (`fd-deliver` § Handoff / resume) rather than dropping it, and archive the closed ledger next to the task's evidence instead of only deleting it.
+- After the last unit (`ledger.py landed` exits 0) is cleaned, `../fd-deliver/ledger.py close <ledger>`: it deletes the ledger, or keeps it and names what still needs it, since deleting it then would strand that item; whoever finishes it closes the ledger again (`fd-deliver` B5). If the user wants it closed anyway, move each pending item into the next task's ledger under `carried_over` (`fd-deliver` § Handoff / resume) rather than dropping it, and archive the closed ledger next to the task's evidence instead of only deleting it.
 
 **Session / integration worktree.** The same recipe (Steps 3–4) applies to the worktree this session runs in once all its PRs are merged/closed. Hard prerequisite: no *unpushed, unmerged* work — verify `git -C <wt> status --porcelain` is empty and its HEAD is merged or still on a remote branch (`git -C <wt> for-each-ref --format='%(upstream:short)' refs/heads/<branch>`) before removing.
 

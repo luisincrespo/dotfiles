@@ -2,6 +2,7 @@
 """Tests for flight-deck's pull, migrate, drift and resume logic. Run: `python3 <this file>`."""
 
 import contextlib
+import io
 import json
 import os
 import subprocess
@@ -10,6 +11,7 @@ import time
 import unittest
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -163,13 +165,14 @@ class DriftTest(unittest.TestCase):
 
     def test_a_private_rules_file_missing_a_cited_rule_is_named(self) -> None:
         # Arrange
-        write(self.private, "AGENTS.md", "\n".join(f"{n}. rule" for n in range(1, 13)))
+        cited = sorted(fd.cited_rules())
+        write(self.private, "AGENTS.md", "\n".join(f"{n}. rule" for n in range(1, 40) if n != cited[-1]))
 
         # Act
         missing = fd.missing_cited_rules(self.private)
 
         # Assert
-        self.assertEqual(missing, [13])
+        self.assertEqual(missing, [cited[-1]])
 
 
 class ResumeTest(unittest.TestCase):
@@ -508,6 +511,167 @@ class MigrateTest(unittest.TestCase):
         self.assertIn("paused for the day and come back knowing the old names: lead-b", told)
 
 
+    def test_ledgers_move_where_shared_state_carries_them_and_the_pr_files_stay(self) -> None:
+        # Arrange
+        cache = self.home / ".claude" / "cache" / "deliver"
+        write(cache, "task-acme-web-abc-1.json", '{"phase": "babysit"}')
+        write(cache, "pr-github-acme-web-12.json", "{}")
+        write(self.local, "skills/acme/deploy/SKILL.md", "read ~/.claude/cache/deliver/task-<x>.json\n")
+        note = self.home / ".claude" / "jobs" / "abc-123" / "tmp" / "eod-resume.md"
+        write(note.parent, note.name, "ledger: ~/.claude/cache/deliver/task-acme-web-abc-1.json\n")
+
+        # Act
+        with mock.patch.object(fd.Context, "paused_sessions", return_value={"web-abc": note}):
+            stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        self.assertEqual(stuck, [])
+        self.assertEqual((self.local / "state/tasks/acme-web-abc-1.json").read_text(),
+                         '{"phase": "babysit"}')
+        self.assertFalse((cache / "task-acme-web-abc-1.json").exists())
+        self.assertTrue((cache / "pr-github-acme-web-12.json").exists())
+        self.assertEqual((self.local / "skills/acme/deploy/SKILL.md").read_text(),
+                         "read ~/.agents/local/state/tasks/<x>.json\n")
+        self.assertEqual(note.read_text(), "ledger: ~/.agents/local/state/tasks/acme-web-abc-1.json\n")
+        self.assertIn("0002-task-ledgers", self.ran())
+
+    def test_a_ledger_in_both_places_that_differs_is_left_for_the_user(self) -> None:
+        # Arrange
+        cache = self.home / ".claude" / "cache" / "deliver"
+        write(cache, "task-acme-web-abc-1.json", '{"phase": "babysit"}')
+        write(self.local, "state/tasks/acme-web-abc-1.json", '{"phase": "execute"}')
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(stuck, ["0002-task-ledgers"])
+        self.assertTrue((cache / "task-acme-web-abc-1.json").exists())
+        self.assertIn("are both there and differ", "\n".join(report.needs_you))
+        self.assertNotIn("0002-task-ledgers", self.ran())
+
+    def test_a_running_session_with_a_task_is_told_where_its_ledger_went(self) -> None:
+        # Arrange
+        cache = self.home / ".claude" / "cache" / "deliver"
+        write(cache, "task-acme-web-abc-1.json", json.dumps({"session": {"id": "s1", "name": "web-abc"}}))
+        report = fd.Report()
+
+        # Act
+        with mock.patch.object(fd, "running_names", return_value={"web-abc", "area-a"}), \
+                mock.patch.object(fd.shutil, "which", return_value="/usr/bin/claude"):
+            fd.migrate(False, report)
+
+        # Assert
+        told = "\n".join(report.next_steps)
+        self.assertIn("still write their ledgers to ~/.claude/cache/deliver/: web-abc.", told)
+
+    def test_finished_tasks_get_their_merges_and_open_ones_are_named_for_the_user(self) -> None:
+        # Arrange
+        units = [{"id": 1, "status": "open", "pr_number": 12}, {"id": 2, "status": "open", "pr_number": 13}]
+        write(self.local, "state/tasks/acme-web-abc-1.json", json.dumps({"phase": "babysit", "units": units}))
+        write(self.local, "state/tasks/acme-web-abc-2.json", json.dumps({"phase": "done", "units": units}))
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        told = "\n".join(report.next_steps)
+        self.assertEqual(stuck, [])
+        self.assertIn("acme-web-abc-1 (unit 1, PR 12, unit 2, PR 13)", told)
+        self.assertNotIn("abc-2", told)
+        finished = json.loads((self.local / "state/tasks/acme-web-abc-2.json").read_text())
+        self.assertEqual([u["status"] for u in finished["units"]], ["merged", "merged"])
+        self.assertIn("0003-unit-merges", self.ran())
+
+
+    def test_older_ledger_shapes_are_brought_into_the_ones_the_scripts_read(self) -> None:
+        # Arrange
+        units = [{"id": 1, "status": "open", "pr_number": 12, "staging_verified": "pass: checkout flow",
+                  "prod_checks": ["error rate flat", {"check": "alerts quiet", "done": True}]},
+                 {"id": 2, "status": "deferred"}, {"id": 3, "status": "not_needed"}]
+        write(self.local, "state/tasks/acme-web-abc-3.json", json.dumps({"phase": "post-merge", "units": units}))
+
+        # Act
+        stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        ledger = json.loads((self.local / "state/tasks/acme-web-abc-3.json").read_text())
+        self.assertEqual(stuck, [])
+        self.assertEqual(ledger["phase"], "done")
+        self.assertEqual([u["status"] for u in ledger["units"]], ["merged", "dropped", "dropped"])
+        self.assertEqual([u.get("older_status") for u in ledger["units"][1:]], ["deferred", "not_needed"])
+        self.assertEqual(ledger["units"][0]["staging_verified"], {"result": "pass", "note": "checkout flow"})
+        self.assertEqual([c["result"] for c in ledger["units"][0]["prod_checks"]], ["not recorded", "done"])
+        self.assertTrue(fd.ledgers().finished(ledger))
+
+    def test_a_finished_tasks_older_results_read_as_recorded_and_its_file_keeps_its_time(self) -> None:
+        # Arrange
+        units = [{"id": 1, "status": "merged", "pr_number": 12, "needs_staging_verification": True,
+                  "staging_verified": {"result": "PASS (checkout flow)", "at": "2026-01-02"},
+                  "prod_checks": [{"what": "error rate", "seen": "flat", "checked_at": "2026-01-03"},
+                                  {"what": "alerts", "checked_at": "2026-01-03"}]},
+                 {"id": 2, "status": "merged", "pr_number": 13, "needs_staging_verification": True,
+                  "staging_verified": {"result": "pass: search", "note": "on staging-2"}}]
+        path = self.local / "state/tasks/acme-web-abc-7.json"
+        write(self.local, "state/tasks/acme-web-abc-7.json", json.dumps({
+            "phase": "done", "units": units,
+            "carried_over": [{"from": "acme-web-abc-6", "item": "flaky test", "tracked_in": "ABC-9"}]}))
+        os.utime(path, (1_700_000_000, 1_700_000_000))
+
+        # Act
+        fd.migrate(False, fd.Report())
+
+        # Assert
+        ledger = json.loads(path.read_text())
+        first, second = ledger["units"]
+        self.assertEqual(first["staging_verified"], {"result": "pass", "note": "checkout flow", "at": "2026-01-02"})
+        self.assertEqual(second["staging_verified"], {"result": "pass", "note": "on staging-2; search"})
+        self.assertEqual([c["result"] for c in first["prod_checks"]], ["flat", "done"])
+        self.assertTrue(fd.ledgers().finished(ledger))
+        self.assertEqual(path.stat().st_mtime, 1_700_000_000)
+
+    def test_a_closed_pr_is_dropped_only_in_a_task_thats_done(self) -> None:
+        # Arrange
+        write(self.local, "state/tasks/acme-web-abc-5.json", json.dumps({"phase": "done", "units": [
+            {"id": 1, "status": "merged", "pr_number": 12},
+            {"id": 2, "status": "closed-not-merged", "pr_number": 13}]}))
+        write(self.local, "state/tasks/acme-web-abc-6.json", json.dumps({"phase": "post-merge", "units": [
+            {"id": 1, "status": "merged", "pr_number": 14},
+            {"id": 2, "status": "closed-not-merged", "pr_number": 15}]}))
+
+        # Act
+        fd.migrate(False, fd.Report())
+
+        # Assert
+        done = json.loads((self.local / "state/tasks/acme-web-abc-5.json").read_text())
+        under_way = json.loads((self.local / "state/tasks/acme-web-abc-6.json").read_text())
+        self.assertEqual([u["status"] for u in done["units"]], ["merged", "dropped"])
+        self.assertEqual(done["units"][1]["older_status"], "closed-not-merged")
+        self.assertEqual((under_way["phase"], [u["status"] for u in under_way["units"]]),
+                         ("post-merge", ["merged", "closed"]))
+        self.assertTrue(fd.ledgers().finished(done))
+        self.assertFalse(fd.ledgers().finished(under_way))
+
+    def test_what_it_cant_translate_is_named_and_left_as_it_was(self) -> None:
+        # Arrange
+        units = [{"id": 1, "status": "open", "pr_number": 20}, {"id": 2, "status": "parked"},
+                 {"id": 3, "status": "pending"}]
+        write(self.local, "state/tasks/acme-web-abc-4.json", json.dumps({"phase": "dropped", "units": units}))
+        report = fd.Report()
+
+        # Act
+        fd.migrate(False, report)
+
+        # Assert
+        ledger = json.loads((self.local / "state/tasks/acme-web-abc-4.json").read_text())
+        self.assertEqual((ledger["phase"], ledger["ended_as"]), ("done", "dropped"))
+        self.assertEqual([u["status"] for u in ledger["units"]], ["open", "parked", "dropped"])
+        self.assertIn("acme-web-abc-4 (unit 2 reads `parked`, unit 1 still reads open, PR 20)",
+                      "\n".join(report.next_steps))
+
+
 class MainTest(unittest.TestCase):
     """Which runs main lets through to a command, and from where."""
 
@@ -606,6 +770,70 @@ class MainTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(found, self.public.resolve().parent / "dotfiles-private")
+
+
+class TasksTest(unittest.TestCase):
+    """The open tasks, as `flight-deck tasks` and `status` show them."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.local = Path(self.tmp.name) / "local"
+        self.env = mock.patch.dict(os.environ, {"AGENTS_LOCAL": str(self.local), "AGENTS_STATE": "none"})
+        self.env.start()
+
+    def tearDown(self) -> None:
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def test_tasks_lists_each_open_one_with_how_to_resume_it(self) -> None:
+        # Arrange
+        write(self.local, "state/tasks/acme-web-abc-1.json",
+              json.dumps({"repo": "acme/web", "phase": "babysit", "session": None}))
+        out = io.StringIO()
+
+        # Act
+        with contextlib.redirect_stdout(out):
+            code = fd.main(["tasks"])
+
+        # Assert
+        self.assertEqual(code, 0)
+        self.assertIn("resume: /fd-deliver acme-web-abc-1 --resume, in a checkout of acme/web",
+                      out.getvalue())
+
+    def test_status_names_the_tasks_nobody_drives_but_not_paused_ones(self) -> None:
+        # Arrange
+        write(self.local, "state/tasks/acme-web-abc-1.json", json.dumps({"phase": "execute"}))
+        write(self.local, "state/tasks/acme-web-abc-2.json",
+              json.dumps({"phase": "babysit", "paused": "release in progress"}))
+        write(self.local, "state/tasks/acme-web-abc-3.json", json.dumps({"phase": "babysit", "session": {
+            "id": "s1", "seen": datetime.now(timezone.utc).isoformat(timespec="seconds")}}))
+        write(self.local, "state/tasks/acme-web-abc-4.json", json.dumps({"phase": "babysit", "session": {
+            "id": "s2", "name": "web-abc-4", "seen": "2026-01-01T00:00:00+00:00"}}))
+        write(self.local, "state/tasks/acme-web-abc-5.json", json.dumps({"phase": "gate", "session": {
+            "id": "s3", "name": "web-abc-5", "machine_id": fd.ledgers().machine_id(),
+            "since": "2026-01-01T00:00:00+00:00", "seen": "2026-01-01T00:00:00+00:00"}}))
+
+        # Act
+        lines = fd.undriven_tasks(paused_sessions={"web-abc-4"}, live_sessions={"web-abc-5"})
+
+        # Assert
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("no session is working on acme-web-abc-1. "), lines[0])
+
+    def test_a_holder_from_before_holds_counts_as_this_machines(self) -> None:
+        # Arrange: a live session here of that name drives it; one elsewhere of that name doesn't
+        write(self.local, "state/tasks/acme-web-abc-1.json", json.dumps({"phase": "babysit", "session": {
+            "id": "s1", "name": "web-abc-1"}}))
+        write(self.local, "state/tasks/acme-web-abc-2.json", json.dumps({"phase": "babysit", "session": {
+            "id": "s2", "name": "web-abc-2", "machine_id": "another-machine",
+            "since": "2026-01-01T00:00:00+00:00", "seen": "2026-01-01T00:00:00+00:00"}}))
+
+        # Act
+        lines = fd.undriven_tasks(paused_sessions=set(), live_sessions={"web-abc-1", "web-abc-2"})
+
+        # Assert
+        self.assertEqual(lines, ["no session is working on acme-web-abc-2. `flight-deck tasks` shows "
+                                 "who had each and how to pick it up"])
 
 
 class SyncTest(unittest.TestCase):
