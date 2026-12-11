@@ -16,15 +16,26 @@ Usage:
     ledger.py list [--all] [--project <url>] [--json]
                                         the open tasks (--all: finished ones too), each with who
                                         holds it and how to resume it
+    ledger.py unit <ledger> <unit> <status> [--pr <number>]
+                                        move a unit, named by its id or branch, to a status
+    ledger.py landed <ledger>           whether this is the end of the task's merges: no unit in
+                                        flight, and at least one merged
+    ledger.py close <ledger>            finish the task: `phase` done, and the ledger deleted
+                                        unless something still keeps it open
 
 `<ledger>` is a file in the ledger folder: its path, or its name with or without `.json`.
 `--session` defaults to `CLAUDE_CODE_SESSION_ID` and `--harness` then to `claude-code`; any other
 harness passes its own session id, or the session's name where it has none.
 
-`hold` and `list` pull the shared state first, and `hold` pushes what it changed. A backend that
-can't be reached doesn't stop either: they say so and go on with this machine's copy. `hold` exits
-0 when this session holds the task, 3 when another does (who, where, and when it was last seen
-printed), 2 when the shared state conflicts, and 1 when the ledger can't be read.
+Every command but `where` and `push` pulls the shared state first, and `hold` pushes what it
+changed; the others leave that to the turn's `push`. A backend that can't be reached doesn't stop
+any: they say so and go on with this machine's copy.
+
+Exit codes: 2 when the shared state conflicts, and 1 when the ledger can't be read, or for
+    hold    0 this session holds the task, 3 another does (who, where, and when it was last seen)
+    unit    0 moved, or already there; 1 a move a unit can't make (why printed)
+    landed  0 yes; 1 no (the units in flight printed, or that none merged)
+    close   0 done (deleted, or kept and why); 1 a unit is still in flight, nothing changed
 """
 
 import argparse
@@ -47,6 +58,19 @@ refreshing every BEAT never reaches."""
 
 HELD_ELSEWHERE = 3
 """`hold`'s exit code when another session holds the task."""
+
+MOVES = {
+    "pending": {"executing", "open", "closed"},
+    "executing": {"open", "closed"},
+    "open": {"merged", "closed"},
+    "closed": {"open"},
+    "merged": set(),
+}
+"""Where a unit's status can go from each one: built, opened as a PR, then merged or closed. A
+closed PR can be reopened, or the unit opened again as a new one; a merged unit is final."""
+
+SETTLED = {"merged", "closed"}
+"""The statuses of a unit no longer in flight."""
 
 
 def local_dir() -> Path:
@@ -207,6 +231,102 @@ def hold(path: Path, session_id: str, harness: Optional[str], name: Optional[str
     return 0, "took it: nobody held it", True
 
 
+def units(ledger: dict) -> list[dict]:
+    return [u for u in ledger.get("units") or [] if isinstance(u, dict)]
+
+
+def move_unit(path: Path, name: str, status: str, pr: Optional[int]) -> tuple[int, str]:
+    """Move a unit to `status`, as `MOVES` allows, recording its PR when given.
+
+    @param name: the unit's id, or its branch.
+    @returns the exit code, and what to say.
+    """
+    ledger = read(path)
+    unit = next((u for u in units(ledger) if name in (str(u.get("id")), u.get("branch"))), None)
+    if unit is None:
+        return 1, f"{path.stem} has no unit {name}"
+    label, was = f"unit {unit.get('id')}", unit.get("status") or "pending"
+    number = unit.get("pr_number")
+    if pr is not None and number not in (None, pr) and was not in ("pending", "executing", "closed"):
+        return 1, f"{label} is PR {number}, not {pr}"
+    if status in ("open", "merged") and (pr if pr is not None else number) is None:
+        return 1, f"{label} has no PR to be {status}: pass --pr"
+    if status == was and (pr is None or pr == number):
+        return 0, f"{label} is already {status}"
+    if status != was and status not in MOVES.get(was, set()):
+        return 1, f"{label} can't go from {was} to {status}"
+    unit["status"] = status
+    if pr is not None:
+        unit["pr_number"] = pr
+    write(path, ledger)
+    return 0, f"{label}: {was} -> {status}" + (f" (PR {pr})" if pr is not None and pr != number else "")
+
+
+def in_flight(ledger: dict) -> list[str]:
+    """@returns each unit not yet merged or closed, as `unit <id> (<status>)`."""
+    return [f"unit {u.get('id')} ({u.get('status') or 'pending'})" for u in units(ledger)
+            if u.get("status") not in SETTLED]
+
+
+def landed(ledger: dict) -> tuple[int, str]:
+    """Whether the task's merges are over: the moment its last-unit steps run (moving the ticket to
+    Done, raising follow-ups, removing the worktree).
+
+    @returns 0 and why when no unit is in flight and at least one merged, else 1 and why not.
+    """
+    if not units(ledger):
+        return 1, "it has no units"
+    left = in_flight(ledger)
+    if left:
+        return 1, "still in flight: " + ", ".join(left)
+    if not any(u.get("status") == "merged" for u in units(ledger)):
+        return 1, "every unit closed and none merged: ask the user what becomes of the task"
+    return 0, "every unit merged or closed"
+
+
+def keeping_open(ledger: dict) -> list[str]:
+    """@returns what still needs the ledger once its units are settled: a staging verification
+    without a pass, a production check without a result, an item carried over from another task,
+    or follow-ups not yet routed out (`fd-post-merge-cleanup` Step 6)."""
+    reasons = []
+    for unit in units(ledger):
+        label = f"unit {unit.get('id')}"
+        verified = unit.get("staging_verified")
+        if unit.get("needs_staging_verification") and not (
+                isinstance(verified, dict) and verified.get("result") == "pass"):
+            reasons.append(f"{label} waits for its staging verification")
+        unrecorded = [c for c in unit.get("prod_checks") or []
+                      if not (isinstance(c, dict) and c.get("result"))]
+        if unrecorded:
+            reasons.append(f"{label} has {len(unrecorded)} production check(s) without a result")
+    for field, what in (("carried_over", "item(s) carried over from another task"),
+                        ("deferred_items", "deferred follow-up(s) not yet raised"),
+                        ("e2e_friction", "testing friction note(s) not yet turned into fixes")):
+        if ledger.get(field):
+            reasons.append(f"{len(ledger[field])} {what}")
+    return reasons
+
+
+def close(path: Path) -> tuple[int, str]:
+    """Finish the task: set `phase` to `done`, then delete the ledger unless `keeping_open` names
+    something. Run again once that's done, and it deletes it then.
+
+    @returns the exit code, and what to say.
+    """
+    ledger = read(path)
+    left = in_flight(ledger)
+    if left:
+        return 1, "not finished, still in flight: " + ", ".join(left)
+    reasons = keeping_open(ledger)
+    if reasons:
+        if ledger.get("phase") != "done":
+            ledger["phase"] = "done"
+            write(path, ledger)
+        return 0, "done, and kept: " + "; ".join(reasons)
+    path.unlink()
+    return 0, "done, and deleted: nothing keeps it open"
+
+
 def resume_command(path: Path) -> str:
     return f"/fd-deliver {path.stem} --resume"
 
@@ -290,6 +410,13 @@ def main(argv: list[str]) -> int:
     list_.add_argument("--all", action="store_true")
     list_.add_argument("--project")
     list_.add_argument("--json", action="store_true")
+    unit_ = commands.add_parser("unit")
+    unit_.add_argument("ledger")
+    unit_.add_argument("unit")
+    unit_.add_argument("status", choices=sorted(MOVES))
+    unit_.add_argument("--pr", type=int)
+    for name in ("landed", "close"):
+        commands.add_parser(name).add_argument("ledger")
     args = parser.parse_args(argv)
     if args.command == "where":
         print(folder())
@@ -313,6 +440,16 @@ def main(argv: list[str]) -> int:
                 print(note, file=sys.stderr)
             print(json.dumps(found, indent=2) if args.json else show(found))
             return 0
+        if args.command in ("unit", "landed", "close"):
+            path = resolve(args.ledger)
+            if args.command == "unit":
+                code, said = move_unit(path, args.unit, args.status, args.pr)
+            elif args.command == "landed":
+                code, said = landed(read(path))
+            else:
+                code, said = close(path)
+            print(said)
+            return code
         if not args.session:
             print("name this session with --session: its id, or its name where the harness has none",
                   file=sys.stderr)

@@ -566,6 +566,23 @@ class MigrateTest(unittest.TestCase):
         told = "\n".join(report.next_steps)
         self.assertIn("still write their ledgers to ~/.claude/cache/deliver/: web-abc.", told)
 
+    def test_a_task_with_units_still_open_is_named_for_the_user_to_check(self) -> None:
+        # Arrange
+        units = [{"id": 1, "status": "open", "pr_number": 12}, {"id": 2, "status": "open", "pr_number": 13}]
+        write(self.local, "state/tasks/acme-web-abc-1.json", json.dumps({"phase": "babysit", "units": units}))
+        write(self.local, "state/tasks/acme-web-abc-2.json", json.dumps({"phase": "done", "units": units}))
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        told = "\n".join(report.next_steps)
+        self.assertEqual(stuck, [])
+        self.assertIn("acme-web-abc-1 (unit 1, PR 12, unit 2, PR 13)", told)
+        self.assertNotIn("abc-2", told)
+        self.assertIn("0003-unit-merges", self.ran())
+
 
 class MainTest(unittest.TestCase):
     """Which runs main lets through to a command, and from where."""

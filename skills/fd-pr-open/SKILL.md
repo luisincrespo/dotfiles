@@ -7,6 +7,7 @@ description: >-
   changes. It creates and returns; it does not poll, babysit or merge. Use fd-deliver for the full
   lifecycle, this directly when you want create-without-babysit.
 allowed-tools:
+  - Bash(~/.claude/skills/fd-deliver/ledger.py unit:*)
   - Bash(glab api:*)
   - Bash(glab mr list:*)
   - Bash(glab mr create:*)
@@ -146,7 +147,7 @@ Any capture step fails → don't block; create without screenshots and note it i
 - `--draft` only when Step 5 says draft.
 - Announce: `✅ Opened <web_url> (<draft|ready>, → <target>).`
 - **Link a stacked GitHub PR into a native stack.** When its base is another open PR's branch, run `gh stack link <base PR number> <new PR number>` (bottom to top) right after creating it; it adds the PR to the base PR's stack, or creates one when the base isn't in a stack, and never removes a PR. Skip it when the base PR is itself based on a branch other than the default (stacked on someone else's PR): creating the stack moves the bottom PR onto the default branch, so its diff suddenly carries that other PR's changes; use Step 3's stack list instead. Don't pass `--open`: it marks every PR in the stack ready, drafts included. It needs GitHub's `gh-stack` extension (`gh extension list` shows `github/gh-stack`); don't install it. Without it, or when the link fails, add Step 3's stack list with `gh pr edit` and say so in the report.
-- If `--task-slug` was passed, update that unit's `pr_number`/`status:"open"` in the task ledger (`~/.agents/local/state/tasks/<repo-dashes>-<slug>.json`).
+- If `--task-slug` was passed, record the PR on its unit in the task ledger (`~/.agents/local/state/tasks/<repo-dashes>-<slug>.json`): `../fd-deliver/ledger.py unit <ledger> <branch> open --pr <number>`, from this skill's folder.
 - **Automated-approval opt-in.** When the repo configures one (local config `auto_approval`) and the diff meets its `opt_in_criterion`, add the label once the MR/PR exists and say so in the report. Applying it only *requests* a review, so it needs no gate: the bot triages risk itself and declines what it doesn't like.
 
 ## Step 7: Request review
