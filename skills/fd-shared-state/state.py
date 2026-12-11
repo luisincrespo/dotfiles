@@ -386,6 +386,7 @@ class ExecBackend:
         return self.run("init", side)
 
     def resolve(self, files: list[str], keep: str) -> str:
+        """@raises StateError: always; the program's own store is where its conflicts get settled."""
         raise StateError(f"{self.program} keeps its own store: settle the conflict there, then pull")
 
 
