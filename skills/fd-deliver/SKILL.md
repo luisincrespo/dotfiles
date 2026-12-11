@@ -246,7 +246,8 @@ For each unit:
   (`refs/shared-checkout.md`) until the unit's change is committed. Implement the smallest change
   that satisfies this unit, written as `Skill(fd-write-code)` says. Anything you consciously punt →
   append to `deferred_items`. Commit (ticket-prefixed if the task has an id). Move the unit to
-  `executing` (`ledger.py unit <ledger> <id> executing`).
+  `executing`, recording its branch: `ledger.py unit <ledger> <id> executing --branch <branch>`.
+  `fd-pr-open` and `fd-post-merge-cleanup` find the unit by that branch.
 
 ### B2. Verify
 - **Reassess the split as the code grows**, before fd-self-review: a unit whose diff passes the size

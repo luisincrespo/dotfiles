@@ -16,8 +16,9 @@ Usage:
     ledger.py list [--all] [--project <url>] [--json]
                                         the open tasks (--all: finished ones too), each with who
                                         holds it and how to resume it
-    ledger.py unit <ledger> <unit> <status> [--pr <number>]
-                                        move a unit, named by its id or branch, to a status
+    ledger.py unit <ledger> <unit> <status> [--pr <number>] [--branch <branch>]
+                                        move a unit, named by its id or branch, to a status,
+                                        recording its PR and branch
     ledger.py landed <ledger>           whether this is the end of the task's merges: no unit in
                                         flight, and at least one merged
     ledger.py close <ledger>            finish the task: `phase` done, and the ledger deleted
@@ -97,14 +98,17 @@ def machine() -> str:
 
 
 def now() -> datetime:
+    """@returns the time now, in UTC."""
     return datetime.now(timezone.utc)
 
 
 def stamp(at: datetime) -> str:
+    """@returns a time as the ledger records it: ISO 8601, to the second."""
     return at.isoformat(timespec="seconds")
 
 
 def parse_time(text: object) -> Optional[datetime]:
+    """@returns a recorded time, read as UTC when it names no zone; None when it isn't one."""
     try:
         at = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
     except ValueError:
@@ -232,32 +236,47 @@ def hold(path: Path, session_id: str, harness: Optional[str], name: Optional[str
 
 
 def units(ledger: dict) -> list[dict]:
+    """@returns a ledger's units, skipping any entry that isn't one."""
     return [u for u in ledger.get("units") or [] if isinstance(u, dict)]
 
 
-def move_unit(path: Path, name: str, status: str, pr: Optional[int]) -> tuple[int, str]:
-    """Move a unit to `status`, as `MOVES` allows, recording its PR when given.
+def find_unit(ledger: dict, name: str, pr: Optional[int]) -> Optional[dict]:
+    """@returns the unit `name` names, by its id or its branch, else the one whose PR is `pr`: a unit
+    of a task from before units recorded their branch has only its PR to go by."""
+    found = next((u for u in units(ledger) if name in (str(u.get("id")), u.get("branch"))), None)
+    if found is None and pr is not None:
+        found = next((u for u in units(ledger) if u.get("pr_number") == pr), None)
+    return found
+
+
+def move_unit(path: Path, name: str, status: str, pr: Optional[int],
+              branch: Optional[str] = None) -> tuple[int, str]:
+    """Move a unit to `status`, as `MOVES` allows, recording its PR and branch when given.
 
     @param name: the unit's id, or its branch.
     @returns the exit code, and what to say.
     """
     ledger = read(path)
-    unit = next((u for u in units(ledger) if name in (str(u.get("id")), u.get("branch"))), None)
+    unit = find_unit(ledger, name, pr)
     if unit is None:
-        return 1, f"{path.stem} has no unit {name}"
+        return 1, f"{path.stem} has no unit {name}" + (f" nor one for PR {pr}" if pr is not None else "")
     label, was = f"unit {unit.get('id')}", unit.get("status") or "pending"
+    if branch is not None and unit.get("branch") not in (None, branch):
+        return 1, f"{label}'s branch is {unit['branch']}, not {branch}"
     number = unit.get("pr_number")
     if pr is not None and number not in (None, pr) and was not in ("pending", "executing", "closed"):
         return 1, f"{label} is PR {number}, not {pr}"
     if status in ("open", "merged") and (pr if pr is not None else number) is None:
         return 1, f"{label} has no PR to be {status}: pass --pr"
-    if status == was and (pr is None or pr == number):
+    if status == was and (pr is None or pr == number) and branch in (None, unit.get("branch")):
         return 0, f"{label} is already {status}"
     if status != was and status not in MOVES.get(was, set()):
         return 1, f"{label} can't go from {was} to {status}"
     unit["status"] = status
     if pr is not None:
         unit["pr_number"] = pr
+    if branch is not None:
+        unit["branch"] = branch
     write(path, ledger)
     return 0, f"{label}: {was} -> {status}" + (f" (PR {pr})" if pr is not None and pr != number else "")
 
@@ -328,7 +347,14 @@ def close(path: Path) -> tuple[int, str]:
 
 
 def resume_command(path: Path) -> str:
+    """@returns the command that resumes a task, as a listing shows it."""
     return f"/fd-deliver {path.stem} --resume"
+
+
+def project_url(ledger: dict) -> Optional[str]:
+    """@returns the task's project page, when it has one."""
+    project = ledger.get("project_ref")
+    return project.get("url") if isinstance(project, dict) else None
 
 
 def summary(path: Path, ledger: dict, at: datetime) -> dict:
@@ -340,7 +366,7 @@ def summary(path: Path, ledger: dict, at: datetime) -> dict:
         "ledger": path.stem,
         "repo": ledger.get("repo"),
         "phase": ledger.get("phase"),
-        "project": (ledger.get("project_ref") or {}).get("url"),
+        "project": project_url(ledger),
         "paused": ledger.get("paused"),
         "units": [f"{u.get('id')} ({u.get('status')}" + (f" #{u['pr_number']}" if u.get("pr_number") else "")
                   + ")" for u in units],
@@ -362,17 +388,22 @@ def tasks(include_done: bool = False, project: Optional[str] = None) -> tuple[li
     at, found, notes = now(), [], []
     if not folder().is_dir():
         return found, notes
-    for path in sorted(folder().glob("*.json"), key=lambda p: p.stat().st_mtime):
+    dated = []
+    for path in folder().glob("*.json"):
+        try:
+            dated.append((path.stat().st_mtime, path))
+        except OSError:
+            continue  # closed since the folder was read
+    for _, path in sorted(dated):
         try:
             ledger = read(path)
-        except ValueError as error:
+            if ledger.get("phase") == "done" and not include_done:
+                continue
+            if project and project_url(ledger) != project:
+                continue
+            found.append(summary(path, ledger, at))
+        except (ValueError, OSError) as error:
             notes.append(str(error))
-            continue
-        if ledger.get("phase") == "done" and not include_done:
-            continue
-        if project and (ledger.get("project_ref") or {}).get("url") != project:
-            continue
-        found.append(summary(path, ledger, at))
     return found, notes
 
 
@@ -400,7 +431,7 @@ def main(argv: list[str]) -> int:
     hold_ = commands.add_parser("hold")
     hold_.add_argument("ledger")
     hold_.add_argument("--take", action="store_true")
-    hold_.add_argument("--session", default=os.environ.get("CLAUDE_CODE_SESSION_ID"))
+    hold_.add_argument("--session")
     hold_.add_argument("--harness")
     hold_.add_argument("--name")
     push_ = commands.add_parser("push")
@@ -415,6 +446,7 @@ def main(argv: list[str]) -> int:
     unit_.add_argument("unit")
     unit_.add_argument("status", choices=sorted(MOVES))
     unit_.add_argument("--pr", type=int)
+    unit_.add_argument("--branch")
     for name in ("landed", "close"):
         commands.add_parser(name).add_argument("ledger")
     args = parser.parse_args(argv)
@@ -443,20 +475,22 @@ def main(argv: list[str]) -> int:
         if args.command in ("unit", "landed", "close"):
             path = resolve(args.ledger)
             if args.command == "unit":
-                code, said = move_unit(path, args.unit, args.status, args.pr)
+                code, said = move_unit(path, args.unit, args.status, args.pr, args.branch)
             elif args.command == "landed":
                 code, said = landed(read(path))
             else:
                 code, said = close(path)
             print(said)
             return code
-        if not args.session:
+        session, harness = args.session, args.harness
+        if not session and os.environ.get("CLAUDE_CODE_SESSION_ID"):
+            session, harness = os.environ["CLAUDE_CODE_SESSION_ID"], harness or "claude-code"
+        if not session:
             print("name this session with --session: its id, or its name where the harness has none",
                   file=sys.stderr)
             return 1
-        harness = args.harness or ("claude-code" if os.environ.get("CLAUDE_CODE_SESSION_ID") else None)
         path = resolve(args.ledger)
-        code, said, wrote = hold(path, args.session, harness, args.name, args.take)
+        code, said, wrote = hold(path, session, harness, args.name, args.take)
         print(said)
         trouble = sync("push", f"task {path.stem}: {said}") if wrote else None
         if trouble:
