@@ -566,7 +566,7 @@ class MigrateTest(unittest.TestCase):
         told = "\n".join(report.next_steps)
         self.assertIn("still write their ledgers to ~/.claude/cache/deliver/: web-abc.", told)
 
-    def test_a_task_with_units_still_open_is_named_for_the_user_to_check(self) -> None:
+    def test_finished_tasks_get_their_merges_and_open_ones_are_named_for_the_user(self) -> None:
         # Arrange
         units = [{"id": 1, "status": "open", "pr_number": 12}, {"id": 2, "status": "open", "pr_number": 13}]
         write(self.local, "state/tasks/acme-web-abc-1.json", json.dumps({"phase": "babysit", "units": units}))
@@ -581,6 +581,8 @@ class MigrateTest(unittest.TestCase):
         self.assertEqual(stuck, [])
         self.assertIn("acme-web-abc-1 (unit 1, PR 12, unit 2, PR 13)", told)
         self.assertNotIn("abc-2", told)
+        finished = json.loads((self.local / "state/tasks/acme-web-abc-2.json").read_text())
+        self.assertEqual([u["status"] for u in finished["units"]], ["merged", "merged"])
         self.assertIn("0003-unit-merges", self.ran())
 
 
