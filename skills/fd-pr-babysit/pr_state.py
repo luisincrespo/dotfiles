@@ -13,6 +13,8 @@ Usage:
     pr_state.py queue <pr> <what>    queue work that needs the checkout, written at once; says
                                      `queued` the first time and `already queued` after
     pr_state.py done <pr> <what>     take it off the queue, once it ran or no longer applies
+    pr_state.py set <pr>             write the fields of the JSON object on stdin, each replacing
+                                     the file's value, and leaving the rest as they are now
     pr_state.py body-ours <pr>       whether the description on stdin is still the one the
                                      skills last wrote, so they may rewrite it
     pr_state.py body-mark <pr>       record the description on stdin as the one they wrote
@@ -21,8 +23,8 @@ The description is compared by a fingerprint that leaves out its screenshots blo
 and trailing spaces, which change without anyone editing the prose.
 
 Exit codes: 0 done (body-ours: still the skills'); 1 (body-ours only) someone edited the prose
-since; 2 it couldn't run: a PR not named that way, a state file it can't read, or no description
-on stdin (nothing recorded).
+since; 2 it couldn't run: a PR not named that way, a state file it can't read, no description on
+stdin, or fields `set` doesn't take (nothing recorded).
 """
 
 import argparse
@@ -57,6 +59,9 @@ DEFAULTS = {
     "needs_checkout": [],
 }
 """Every field of a new state file, and the value an older file that lacks one gets."""
+
+OWN_COMMANDS = {"needs_checkout": "queue and done", "managed_body_hash": "body-ours and body-mark"}
+"""The fields `set` refuses, each with the commands that write it."""
 
 SCREENSHOTS = re.compile(r"<!-- pr:screenshots:start -->.*?<!-- pr:screenshots:end -->", re.S)
 """The skill-owned screenshots block in a description, which the skills replace on their own."""
@@ -151,6 +156,34 @@ def done(path: Path, what: str) -> str:
     return f"done: {what}"
 
 
+def fields(text: str) -> dict:
+    """@returns the fields `set` was given, read from a JSON object.
+    @raises ValueError: when it isn't one, or names a field that isn't in the state file or that
+        another command writes."""
+    try:
+        given = json.loads(text)
+    except ValueError as error:
+        raise ValueError(f"set reads a JSON object on stdin: {error}") from error
+    if not isinstance(given, dict) or not given:
+        raise ValueError("set reads a JSON object on stdin, naming at least one field")
+    for name in given:
+        if name in OWN_COMMANDS:
+            raise ValueError(f"{name} is written by `{OWN_COMMANDS[name]}`, not set: nothing was written")
+        if name not in DEFAULTS:
+            raise ValueError(f"the state file has no field {name}: nothing was written")
+    return given
+
+
+def set_fields(path: Path, given: dict) -> str:
+    """Write each given field into the state file as it is now, the rest left as they are.
+
+    @returns what to say."""
+    state = load(path)
+    state.update(given)
+    save(path, state)
+    return "set " + ", ".join(sorted(given))
+
+
 def body_hash(body: str) -> str:
     """@returns a fingerprint of a description that ignores its screenshots block, line endings and
     trailing whitespace, which a platform's editor can change without anyone editing the prose."""
@@ -192,7 +225,7 @@ def body_mark(path: Path, body: str) -> str:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("path", "init", "remove", "body-ours", "body-mark"):
+    for name in ("path", "init", "remove", "body-ours", "body-mark", "set"):
         commands.add_parser(name).add_argument("pr")
     for name in ("queue", "done"):
         command = commands.add_parser(name)
@@ -207,6 +240,8 @@ def main(argv: list[str]) -> int:
             return 0
         if args.command in ("body-ours", "body-mark"):
             body = described(sys.stdin.read())
+        elif args.command == "set":
+            given = fields(sys.stdin.read())
         with changing():
             if args.command == "body-ours":
                 code, said = body_ours(path, body)
@@ -219,6 +254,8 @@ def main(argv: list[str]) -> int:
                 existed = path.exists()
                 path.unlink(missing_ok=True)
                 said = "removed" if existed else "there was none"
+            elif args.command == "set":
+                said = set_fields(path, given)
             elif args.command == "queue":
                 said = queue(path, args.what)
             else:

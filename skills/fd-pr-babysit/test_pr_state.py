@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for pr_state.py, a PR's babysitting state. Run: `python3 <this file>`."""
 
+import io
 import json
 import os
 import sys
@@ -93,6 +94,43 @@ class QueueTest(StateTestCase):
         self.assertEqual([item["what"] for item in queued], [what])
         self.assertEqual(finished, "done: fix lint")
         self.assertEqual(self.state()["needs_checkout"], [])
+
+
+class SetTest(StateTestCase):
+
+    def run_set(self, given: str) -> int:
+        with mock.patch("sys.stdin", new=io.StringIO(given)), mock.patch("sys.stdout"), \
+                mock.patch("sys.stderr"):
+            return pr_state.main(["set", PR])
+
+    def test_it_writes_only_the_fields_given_keeping_what_another_command_wrote_since(self) -> None:
+        # Arrange: the cycle read the file, then a queue and a fingerprint were written
+        pr_state.queue(self.path, "fix lint")
+        pr_state.body_mark(self.path, "## Summary\nDoes a thing.\n")
+
+        # Act
+        code = self.run_set('{"addressed_thread_ids": ["t1"], "metadata_synced_head_sha": "abc"}')
+
+        # Assert
+        state = self.state()
+        self.assertEqual(code, 0)
+        self.assertEqual((state["addressed_thread_ids"], state["metadata_synced_head_sha"]), (["t1"], "abc"))
+        self.assertEqual([item["what"] for item in state["needs_checkout"]], ["fix lint"])
+        self.assertIsNotNone(state["managed_body_hash"])
+
+    def test_it_refuses_fields_another_command_writes_or_the_file_lacks(self) -> None:
+        # Arrange
+        pr_state.queue(self.path, "fix lint")
+        before = self.path.read_text()
+
+        # Act
+        codes = [self.run_set(given) for given in (
+            '{"needs_checkout": []}', '{"managed_body_hash": null}', '{"addresed_thread_ids": []}',
+            '["t1"]', "{}", "not json")]
+
+        # Assert
+        self.assertEqual(codes, [2] * 6)
+        self.assertEqual(self.path.read_text(), before)
 
 
 class BodyHashTest(unittest.TestCase):

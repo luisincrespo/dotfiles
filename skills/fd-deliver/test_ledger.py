@@ -229,7 +229,9 @@ class ListTest(LedgerTestCase):
         self.seed("acme-web-abc-4", phase="done", carried_over=[{"from": "x", "item": "y"}])
         self.seed("acme-web-abc-5", phase="done", units=[
             {"id": 1, "status": "merged", "pr_number": 15, "needs_staging_verification": True,
-             "staging_verified": {"result": "pass"}}, {"id": 2, "status": "closed"}])
+             "staging_verified": {"result": "pass"}}, {"id": 2, "status": "dropped"}])
+        self.seed("acme-web-abc-6", phase="done", units=[
+            {"id": 1, "status": "merged", "pr_number": 16}, {"id": 2, "status": "closed", "pr_number": 17}])
 
         # Act
         open_only, _ = ledger.tasks()
@@ -237,8 +239,11 @@ class ListTest(LedgerTestCase):
 
         # Assert
         self.assertEqual([t["ledger"] for t in open_only],
-                         ["acme-web-abc-1", "acme-web-abc-2", "acme-web-abc-3", "acme-web-abc-4"])
+                         ["acme-web-abc-1", "acme-web-abc-2", "acme-web-abc-3", "acme-web-abc-4",
+                          "acme-web-abc-6"])
         self.assertEqual([t["ledger"] for t in every if t["done"]], ["acme-web-abc-5"])
+        self.assertEqual(ledger.waiting(ledger.read(ledger.folder() / "acme-web-abc-6.json")),
+                         ["a decision on unit 2's closed PR"])
 
     def test_the_list_has_an_open_group_saying_what_is_left_and_a_done_one(self) -> None:
         # Arrange
@@ -389,12 +394,30 @@ class UnitTest(LedgerTestCase):
 
         # Act
         reopened = ledger.move_unit(path, "4", "open", 12)
-        settled = ledger.move_unit(path, "4", "closed", None)
+        settled = ledger.move_unit(path, "4", "dropped", None)
 
         # Assert
         self.assertEqual(reopened, (1, "unit 4 can't go from parked to open"))
         self.assertEqual(settled[0], 0)
-        self.assertEqual(json.loads(path.read_text())["units"][0]["status"], "closed")
+        self.assertEqual(json.loads(path.read_text())["units"][0]["status"], "dropped")
+
+    def test_a_closed_unit_waits_for_the_users_call_and_a_dropped_one_is_final(self) -> None:
+        # Arrange
+        path = self.seed("t", units=[unit(1, "merged", pr_number=12), unit(2, "closed", pr_number=13)])
+
+        # Act
+        before = ledger.landed(ledger.read(path))
+        refused = ledger.close(path)
+        dropped = ledger.move_unit(path, "2", "dropped", None)
+        after = ledger.landed(ledger.read(path))
+        reopened = ledger.move_unit(path, "2", "open", 13)
+
+        # Assert
+        self.assertEqual(before, (1, "still in flight: unit 2 (closed)"))
+        self.assertEqual(refused, (1, "not finished, still in flight: unit 2 (closed)"))
+        self.assertEqual(dropped[0], 0, dropped[1])
+        self.assertEqual(after, (0, "every unit merged or dropped"))
+        self.assertEqual(reopened, (1, "unit 2 can't go from dropped to open"))
 
 
 class LandedTest(LedgerTestCase):
@@ -402,9 +425,10 @@ class LandedTest(LedgerTestCase):
     def test_it_lands_once_no_unit_is_in_flight_and_one_merged(self) -> None:
         # Arrange
         cases = {
-            "merged and closed": [unit(1, "merged"), unit(2, "closed")],
+            "merged and dropped": [unit(1, "merged"), unit(2, "dropped")],
+            "one closed, not yet dropped": [unit(1, "merged"), unit(2, "closed")],
             "one still open": [unit(1, "merged"), unit(2, "open")],
-            "none merged": [unit(1, "closed")],
+            "none merged": [unit(1, "dropped")],
             "no units": [],
         }
 
@@ -412,8 +436,8 @@ class LandedTest(LedgerTestCase):
         codes = {name: ledger.landed({"units": units})[0] for name, units in cases.items()}
 
         # Assert
-        self.assertEqual(codes, {"merged and closed": 0, "one still open": 1, "none merged": 1,
-                                 "no units": 1})
+        self.assertEqual(codes, {"merged and dropped": 0, "one closed, not yet dropped": 1,
+                                 "one still open": 1, "none merged": 1, "no units": 1})
 
 
 class CloseTest(LedgerTestCase):
@@ -486,6 +510,7 @@ class SharedTest(unittest.TestCase):
         self.a, self.b = root / "a" / "local", root / "b" / "local"
         (self.a / "config.json").parent.mkdir(parents=True)
         (self.a / "config.json").write_text("{}")
+        self.run_on(self.a, ledger.shared_state().main, ["agree"])
         self.run_on(self.a, ledger.shared_state().main, ["init", "--from-local"])
         self.run_on(self.b, ledger.shared_state().main, ["pull"])
 

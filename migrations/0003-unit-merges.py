@@ -7,11 +7,12 @@ On this machine it:
 - records the merges in each finished task's ledger (`phase` done) whose units with a PR still read
   `open`: a task was only marked done once every unit's PR had merged, and a ledger kept open for a
   staging or production check couldn't be closed otherwise.
-- brings ledgers written before these scripts into the shapes they read. A unit deferred, not
-  needed or closed unmerged is closed. A task closed or dropped is done, and so is one left in
-  post-merge or cleanup with its last unit merged. A staging result written as `pass: ...` is a
-  pass, a production check marked done is done, and one written as plain text in a finished task
-  is marked `not recorded`.
+- brings ledgers written before these scripts into the shapes they read. A unit deferred or not
+  needed is dropped. A task closed or dropped is done, and so is one left in post-merge or cleanup
+  with its last unit merged. A unit whose PR closed unmerged is dropped in a task that's done, and
+  in one still under way stays closed, so the task waits for you to say what becomes of it. A
+  staging result written as `pass: ...` is a pass, a production check marked done is done, and one
+  written as plain text in a finished task is marked `not recorded`.
 
 What it can't do: a task still under way can have units that merged before this and still read
 `open`, which would keep its last merge from counting as the last. It names each one, so you can
@@ -22,14 +23,16 @@ it doesn't know, or a task closed or dropped with a PR still marked open.
 import json
 import re
 
-SETTLED = {"merged", "closed"}
-STATUSES = {"pending", "executing", "open", "merged", "closed"}
-UNSETTLED = {None, "pending", "executing", "open"}
-"""A unit still in flight; one with no status yet is pending."""
-SET_ASIDE = {"deferred", "not_needed", "closed-not-merged"}
-"""Older unit statuses for a unit set aside unmerged: each becomes `closed`."""
+STATUSES = {"pending", "executing", "open", "merged", "closed", "dropped"}
+BEFORE_MERGE = {None, "pending", "executing", "open"}
+"""A unit not yet merged nor closed; one with no status yet is pending."""
+SET_ASIDE = {"deferred", "not_needed"}
+"""Older unit statuses for a unit the user set aside: each becomes `dropped`."""
+CLOSED = {"closed", "closed-not-merged"}
+"""Unit statuses for a PR closed unmerged: `closed`, which waits for the user to say what becomes
+of it, until the task is done, when it's `dropped`."""
 ENDED = {"closed", "dropped"}
-"""Older phases for a task that ended: each becomes `done`, its units left as they were."""
+"""Older phases for a task that ended: each becomes `done`."""
 PAST_MERGES = {"post-merge", "cleanup"}
 """Older phases a task reached after a merge: `done` once at most one unit is left, and that one's
 merge is the one that brought it there."""
@@ -37,7 +40,8 @@ _RESULT = re.compile(r"\s*(pass|fail)\b\W*(.*)", re.I | re.S)
 
 
 def bring_up_to_date(ledger: dict) -> list[str]:
-    """Translate an older ledger's shapes, and record a finished task's merges, in place.
+    """Translate an older ledger's shapes, and record a finished task's merges, in place. A
+    translated unit keeps the status it had as `older_status`.
 
     @param ledger: the ledger, changed in place.
     @returns what it couldn't settle, each as `unit 3 reads parked`.
@@ -47,7 +51,9 @@ def bring_up_to_date(ledger: dict) -> list[str]:
     for unit in units:
         status, label = unit.get("status"), f"unit {unit.get('id')}"
         if status in SET_ASIDE:
-            unit["status"], unit["closed_as"] = "closed", status
+            unit["status"], unit["older_status"] = "dropped", status
+        elif status in CLOSED and status != "closed":
+            unit["status"], unit["older_status"] = "closed", status
         elif status is not None and status not in STATUSES:
             left.append(f"{label} reads `{status}`")
         verified = unit.get("staging_verified")
@@ -59,21 +65,23 @@ def bring_up_to_date(ledger: dict) -> list[str]:
             else:
                 left.append(f"{label}'s staging result reads `{verified}`")
     phase = ledger.get("phase")
-    unsettled = [u for u in units if u.get("status") in UNSETTLED]
+    unmerged = [u for u in units if u.get("status") in BEFORE_MERGE]
+    closed = [u for u in units if u.get("status") == "closed"]
     if phase in ENDED:
         ledger["phase"], ledger["ended_as"] = "done", phase
-        for unit in unsettled:
-            if unit.get("pr_number"):
+    elif phase in PAST_MERGES and len(unmerged) <= 1 and not closed:
+        ledger["phase"] = "done"
+    if ledger.get("phase") == "done":
+        for unit in closed:
+            unit.setdefault("older_status", "closed")
+            unit["status"] = "dropped"
+        for unit in unmerged:
+            if not unit.get("pr_number"):
+                unit["older_status"], unit["status"] = unit.get("status") or "pending", "dropped"
+            elif phase in ENDED:
                 left.append(f"unit {unit.get('id')} still reads open, PR {unit['pr_number']}")
             else:
-                unit["closed_as"], unit["status"] = unit.get("status") or "pending", "closed"
-    elif phase == "done" or (phase in PAST_MERGES and len(unsettled) <= 1):
-        ledger["phase"] = "done"
-        for unit in unsettled:
-            if unit.get("pr_number"):
                 unit["status"] = "merged"
-            else:
-                unit["closed_as"], unit["status"] = unit.get("status") or "pending", "closed"
     over = ledger.get("phase") == "done"
     for unit in units:
         checks = unit.get("prod_checks")
@@ -111,7 +119,7 @@ def plan(ctx) -> list:
         if json.dumps(ledger, sort_keys=True) != before:
             steps += ctx.rewrite(path, record, "its older shapes and its units' merges")
         units = [u for u in ledger.get("units") or [] if isinstance(u, dict)]
-        opened = [u for u in units if u.get("pr_number") and u.get("status") in UNSETTLED]
+        opened = [u for u in units if u.get("pr_number") and u.get("status") in BEFORE_MERGE]
         if ledger.get("phase") != "done" and len(units) > 1 and opened:
             unsure.append(f"{path.stem} (" + ", ".join(
                 f"unit {u.get('id')}, PR {u['pr_number']}" for u in opened) + ")")
@@ -125,5 +133,5 @@ def plan(ctx) -> list:
         steps.append(ctx.tell(
             "these ledgers hold something this couldn't translate, so `flight-deck tasks` lists them "
             "as open until you settle it: " + "; ".join(left) + ". Settle each unit with "
-            "`~/.claude/skills/fd-deliver/ledger.py unit <ledger> <unit> merged|closed`"))
+            "`~/.claude/skills/fd-deliver/ledger.py unit <ledger> <unit> merged|dropped`"))
     return steps

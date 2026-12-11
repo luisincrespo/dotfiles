@@ -75,7 +75,9 @@ sub-skills.
   written only by `ledger.py hold` (`refs/ledger.md`), and `touches` the files and contracts (APIs, schemas, events, flags) its units change: they're how
   sibling tasks on the same project find and read each other (`refs/sibling-sessions.md`). A
   unit's `status` goes `pending` → `executing` → `open` → `merged` or `closed`: move it with
-  `ledger.py unit`, which refuses a move that order doesn't allow (a merged unit is final).
+  `ledger.py unit`, which refuses a move that order doesn't allow. A closed PR's unit stays in
+  flight until the user says what becomes of its work: reworked, reopened, or `dropped`, which only
+  their answer records. Merged and dropped units are final.
 - `TICKET_SYNC`: **on by default** when `task_ref` has a ticket AND its tracker connector (the
   Atlassian / Linear MCP) is available this session; `--no-ticket-sync` forces it off. Governs the
   `## Ticket status sync` transitions.
@@ -86,14 +88,17 @@ sub-skills.
 
 ### A0. Entry point — resume, adopt, or start fresh
 `fd-deliver` is a front door from **any** starting point, not just the top. Compute `task_slug`
-(Config) and the ledger path, then resolve where to begin. A `<task-ref>` naming a ledger file
-(as `flight-deck tasks` lists it) is that ledger. Every turn of a task starts by checking this
-session holds it, as `refs/ledger.md` *Holding a task* says; in a step below that means
-`ledger.py hold`.
+(Config) and the ledger path, then resolve where to begin. Look for the ledger only after
+`ledger.py list --all`, which pulls the shared state first: a task begun on another machine or in a
+cloud session then has its ledger here, and isn't seeded again as new, which would conflict with
+the shared copy on the next push. A babysit firing skips this: its `hold` pulls. A `<task-ref>`
+naming a ledger file (as `flight-deck tasks` lists it) is that ledger. Every turn of a task starts
+by checking this session holds it, as `refs/ledger.md` *Holding a task* says; in a step below that
+means `ledger.py hold`.
 
 0. **A babysit firing** — `--_babysit` → check the hold, and stand down if another session holds
-   the task. Else load the ledger and, unless `paused` is set, run one B4 cycle for its in-flight
-   units, nothing else. Done.
+   the task. Else load the ledger and, unless `paused` is set, run one B4 cycle for its units with
+   an open PR, nothing else. Done.
 1. **Resume** — `--resume`, or a ledger already exists for this task → check the hold, asking
    before taking the task from a live session, then load it and jump to the first unfinished
    phase/unit. On another machine than the one it ran on, set up first as `refs/ledger.md`
@@ -286,7 +291,7 @@ For each unit:
   Monitor per in-flight PR, built from `fd-pr-babysit`'s Phase -1 signature. A Monitor event runs
   `Skill(fd-pr-babysit) <pr> --once --task-slug <slug>` for that PR; the fallback wakeup runs it for
   every in-flight PR; either then runs the queued checkout work (`refs/shared-checkout.md`). Once
-  this loop runs, keep it until every unit is `merged` or `closed`, even with one PR left: handing
+  this loop runs, keep it until every unit is `merged`, `closed` or `dropped`, even with one PR left: handing
   the last PR back to its own `fd-pr-babysit` loop would leave the task's queued checkout work with no
   one to run it. While any PR is in flight, end **every** turn of this task by re-arming it,
   including turns spent building another unit, since an interactive turn replaces the one that would
@@ -296,7 +301,12 @@ For each unit:
 - **A PR that merged or closed elsewhere:** `fd-pr-babysit --once` returns `merged` or `closed`. For a
   merge, run `Skill(fd-post-merge-cleanup)` for it as `fd-pr-merge` would have (dependents, ledger,
   branch); for a close, `ledger.py unit <ledger> <id> closed` and ask the user what becomes of its
-  work. Either way, drop its Monitor only.
+  work. Their answer moves it on: `executing` to rework it, `open --pr <number>` once reopened, or
+  `dropped` to leave it. Until then the unit stays in flight, so another unit's merge can't finish
+  the task without it. A unit still `closed` when the task resumes asks again. When a drop leaves the
+  task landed (`ledger.py landed <ledger>` exits 0), the last merge's cleanup skipped the last-unit
+  steps waiting for this answer: run `fd-post-merge-cleanup` Steps 3 and 5.5 to 7 now, with
+  `--task-slug`, for the last unit that merged. Either way, drop its Monitor only.
 - **`fd-pr-merge` does not confirm before merging.** A merge freeze the user announces goes in
   `fd-merge-freeze`'s record, which `fd-pr-merge` enforces. If the user adds another merge precondition
   the platform can't see (an RC cut) and then steps away, pause the task rather than let the

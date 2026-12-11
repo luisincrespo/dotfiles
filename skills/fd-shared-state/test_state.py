@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for the fd-shared-state backends. Run: `python3 <this file>`."""
 
+import hashlib
 import json
 import os
 import subprocess
@@ -26,6 +27,7 @@ class GitBackendTest(unittest.TestCase):
         self.spec = f"git:{self.remote}#agents-state"
         self.a = root / "a" / "local"
         self.b = root / "b" / "local"
+        self.on(self.a, "agree")
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -71,7 +73,8 @@ class GitBackendTest(unittest.TestCase):
         # Assert
         self.assertEqual(code, 0)
         self.assertEqual(self.remote_files(),
-                         {"config.json", "state/roles/linear-p1/lead/notes.md"})
+                         {"config.json", "state/roles/linear-p1/lead/notes.md",
+                          f"{state.AGREED}{hashlib.sha256(self.spec.encode()).hexdigest()[:16]}.json"})
 
     def test_first_pull_takes_the_shared_copy_and_backs_up_what_was_there(self) -> None:
         # Arrange
@@ -257,6 +260,57 @@ class GitBackendTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("this machine only", out)
 
+    def test_nothing_is_sent_until_the_user_agrees(self) -> None:
+        # Arrange
+        self.write(self.b, "config.json", "{}")
+
+        # Act
+        refused, said = self.on(self.b, "init", "--from-local")
+        sent_before = self.remote_files_or_none()
+        self.on(self.b, "agree")
+        agreed, _ = self.on(self.b, "init", "--from-local")
+
+        # Assert
+        self.assertEqual(refused, 3)
+        self.assertIn("hasn't agreed", said)
+        self.assertIsNone(sent_before)
+        self.assertEqual(agreed, 0)
+        self.assertIn("config.json", self.remote_files())
+
+    def test_a_yes_travels_with_its_backend_but_another_backend_asks_again(self) -> None:
+        # Arrange
+        self.write(self.a, "config.json", '{"v": 0}')
+        self.on(self.a, "init", "--from-local")
+        self.on(self.b, "pull")
+        self.write(self.b, "config.json", '{"v": "b"}')
+        other = Path(self.tmp.name) / "other.git"
+        subprocess.run(["git", "init", "--quiet", "--bare", str(other)], check=True)
+
+        # Act
+        shared, _ = self.on(self.b, "push")
+        self.spec = f"git:{other}#agents-state"
+        elsewhere, _ = self.on(self.b, "push")
+
+        # Assert
+        self.assertEqual((shared, elsewhere), (0, 3))
+
+    def test_a_wider_shared_set_asks_again(self) -> None:
+        # Arrange
+        self.write(self.a, "config.json", "{}")
+        wider = (*state.SHARED, "state/new-kind/")
+
+        # Act
+        with mock.patch.object(state, "SHARED", wider):
+            code, _ = self.on(self.a, "init", "--from-local")
+
+        # Assert
+        self.assertEqual(code, 3)
+
+    def remote_files_or_none(self) -> "set[str] | None":
+        run = subprocess.run(["git", f"--git-dir={self.remote}", "ls-tree", "-r", "--name-only",
+                              "agents-state"], capture_output=True, text=True)
+        return set(run.stdout.split()) if run.returncode == 0 else None
+
     def test_an_unreachable_backend_fails_the_pull(self) -> None:
         # Arrange
         self.spec = f"git:{Path(self.tmp.name) / 'missing.git'}#agents-state"
@@ -322,6 +376,24 @@ class ChoosingTest(unittest.TestCase):
             with self.assertRaises(state.Conflict) as caught:
                 state.pull()
         self.assertIn(f"pull {self.local}", str(caught.exception))
+
+    def test_an_exec_backend_isnt_run_to_push_until_the_user_agrees(self) -> None:
+        # Arrange
+        ran = Path(self.tmp.name) / "ran"
+        program = Path(self.tmp.name) / "store"
+        program.write_text(f"#!/bin/sh\necho \"$1\" >> {ran}\n")
+        program.chmod(0o755)
+        env = {"AGENTS_LOCAL": str(self.local), "AGENTS_STATE": f"exec:{program}"}
+
+        # Act
+        with mock.patch.dict(os.environ, env):
+            with self.assertRaises(state.NotAgreed):
+                state.push("x")
+            state.agree()
+            state.push("x")
+
+        # Assert
+        self.assertEqual(ran.read_text().split(), ["push"])
 
     def test_an_exec_backend_is_told_the_shared_set(self) -> None:
         # Arrange
