@@ -429,8 +429,9 @@ def finished(ledger: dict) -> bool:
 def keeping_open(ledger: dict) -> list[str]:
     """@returns what still needs the ledger once its units are settled, each as what's left to do
     (`unit 1's staging verification`): a staging verification without a pass, a production check
-    without a result, or an item carried over from another task. Follow-ups never keep it:
-    `fd-post-merge-cleanup` Step 6 routes each one out."""
+    without a result, or an item carried over from another task, unless it names the ticket it went
+    to (`tracked_in`). Follow-ups never keep it: `fd-post-merge-cleanup` Step 6 routes each one
+    out."""
     reasons = []
     for unit in units(ledger):
         label = f"unit {unit.get('id')}"
@@ -445,6 +446,8 @@ def keeping_open(ledger: dict) -> list[str]:
             reasons.append(f"{label}'s production check" if len(unrecorded) == 1
                            else f"{label}'s {len(unrecorded)} production checks")
     carried = ledger.get("carried_over")
+    if isinstance(carried, list):
+        carried = [item for item in carried if not (isinstance(item, dict) and item.get("tracked_in"))]
     if isinstance(carried, list) and carried:
         reasons.append("an item carried over from another task" if len(carried) == 1
                        else f"{len(carried)} items carried over from other tasks")

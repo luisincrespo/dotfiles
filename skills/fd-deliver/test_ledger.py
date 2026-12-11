@@ -473,6 +473,17 @@ class CloseTest(LedgerTestCase):
                        "an item carried over from another task"):
             self.assertIn(reason, said)
 
+    def test_an_item_carried_over_keeps_it_until_it_names_the_ticket_it_went_to(self) -> None:
+        # Arrange
+        waiting = {"units": [unit(1, "merged")], "carried_over": [{"item": "x"}]}
+        routed = {"units": [unit(1, "merged")], "carried_over": [{"item": "x", "tracked_in": "ABC-9"}]}
+
+        # Act
+        reasons = (ledger.keeping_open(waiting), ledger.keeping_open(routed))
+
+        # Assert
+        self.assertEqual(reasons, (["an item carried over from another task"], []))
+
     def test_follow_ups_dont_keep_it_open(self) -> None:
         # Arrange: Step 6 routes each one out, filed or not
         path = self.seed("t", units=[unit(1, "merged")], deferred_items=["a"], e2e_friction=["b"])
