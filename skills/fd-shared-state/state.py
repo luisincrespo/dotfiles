@@ -358,8 +358,9 @@ class GitBackend:
         remote = self.fetch()
         behind = ahead = "0"
         if remote and self.has_commits():
-            counts = self.git("rev-list", "--left-right", "--count", "HEAD...FETCH_HEAD").stdout.split()
-            ahead, behind = counts
+            ahead, behind = self.git("rev-list", "--left-right", "--count", "HEAD...FETCH_HEAD").stdout.split()
+        elif remote:
+            behind = self.git("rev-list", "--count", "FETCH_HEAD").stdout.strip()
         lines = [f"{self.url}#{self.branch}: {ahead} commit(s) to push, {behind} to pull"]
         lines += [f"  changed here: {line}" for line in changed.splitlines()]
         return "\n".join(lines)
@@ -416,7 +417,7 @@ class ExecBackend:
             raise Conflict((run.stdout + run.stderr).strip())
         if run.returncode != 0:
             raise StateError((run.stderr or run.stdout).strip() or f"`{verb}` exited {run.returncode}")
-        return run.stdout.strip()
+        return run.stdout.rstrip()
 
     def pull(self) -> str:
         return self.run("pull")

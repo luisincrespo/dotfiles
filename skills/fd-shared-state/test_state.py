@@ -89,6 +89,19 @@ class GitBackendTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("  changed here:  M config.json", out)
 
+    def test_status_counts_what_to_pull_before_this_machine_has_committed_anything(self) -> None:
+        # Arrange
+        self.on(self.b, "init", "--from-remote")
+        self.write(self.a, "config.json", "{}")
+        self.on(self.a, "init", "--from-local")
+
+        # Act
+        code, out = self.on(self.b, "status")
+
+        # Assert
+        self.assertEqual(code, 0, out)
+        self.assertIn("0 commit(s) to push, 1 to pull", out)
+
     def test_first_pull_takes_the_shared_copy_and_backs_up_what_was_there(self) -> None:
         # Arrange
         self.write(self.a, "config.json", '{"shared": true}')
@@ -407,6 +420,20 @@ class ChoosingTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(ran.read_text().split(), ["push"])
+
+    def test_an_exec_backends_status_keeps_its_first_lines_indent(self) -> None:
+        # Arrange
+        program = Path(self.tmp.name) / "store"
+        program.write_text("#!/bin/sh\nprintf ' M config.json\\n D notes.md\\n'\n")
+        program.chmod(0o755)
+        env = {"AGENTS_LOCAL": str(self.local), "AGENTS_STATE": f"exec:{program}"}
+
+        # Act
+        with mock.patch.dict(os.environ, env):
+            said = state.backend().status()
+
+        # Assert
+        self.assertEqual(said.splitlines(), [" M config.json", " D notes.md"])
 
     def test_an_exec_backend_is_told_the_shared_set(self) -> None:
         # Arrange
