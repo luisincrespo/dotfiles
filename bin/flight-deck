@@ -953,9 +953,9 @@ def drift_in_platform(edits: list[str], report: Report) -> None:
 
 
 def first_run_steps(report: Report) -> None:
-    """Point at the setup a new machine still lacks, the denylist first."""
+    """Point at the setup a new machine still lacks."""
     local = local_dir()
-    for name, why in (("commit-denylist.txt", "add your employer's and products' names, so the leak guard catches them (do this on day one)"),
+    for name, why in (("commit-denylist.txt", "optional on a work machine: employer and product names the leak guard keeps out of the public repo"),
                       ("placeholder-roster.txt", "add your own name, the one real person the voice corpus may show"),
                       ("config.json", "fill in this machine's repos, hosts and roles as you need them")):
         mine, seed = local / name, local / name.replace(".", ".example.", 1)

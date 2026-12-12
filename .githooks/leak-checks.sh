@@ -10,8 +10,21 @@
 #
 # Callers: set FOUND=0, call `scan_common "<text>"`, then on FOUND call
 # `leak_blocked "<noun>"` and exit 1.
+#
+# Two levels, by the repo's role. Credentials, secret files, real addresses and
+# internal hosts are refused in every repo. The private companion holds personal
+# examples, so what is only a problem in public (home paths, ticket ids, dated
+# stories, the denylist) is refused in the public repo alone.
 
 DENYLIST="${HOME}/.agents/local/commit-denylist.txt"
+
+# install.sh marks the companion with `dotfiles.role = private`. Any repo without
+# the mark counts as public, so a lost mark refuses more, never publishes more.
+if [[ "$(git config --local --get dotfiles.role 2>/dev/null || true)" == "private" ]]; then
+  ROLE=private
+else
+  ROLE=public
+fi
 
 report() {
   local label="$1" hits="$2"
@@ -51,17 +64,30 @@ scan_common() {
   [[ -z "$SCAN" ]] && return 0
 
   check "Credential or token" \
-    '(ghp|gho|ghs|ghu)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{15,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|BEGIN [A-Z ]*PRIVATE KEY|Authorization: *Bearer +[A-Za-z0-9._-]{20,}'
+    '(ghp|gho|ghs|ghu)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{15,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|BEGIN [A-Z ]*PRIVATE KEY|Authorization: *Bearer +[A-Za-z0-9._-]{20,}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|hooks\.slack\.com/services/[A-Za-z0-9/]{20,}|AIza[0-9A-Za-z_-]{35}|(sk|rk)_live_[0-9A-Za-z]{16,}|npm_[A-Za-z0-9]{36}'
+
+  # A password written into a URL. Placeholders (`<password>`, `${VAR}`, `****`, `password`) are
+  # blanked out first, as ticket ids are below, so a real one beside one still gets caught.
+  local scan_all="$SCAN"
+  SCAN="$(printf '%s\n' "$SCAN" | sed -E 's#(://[^/[:space:]:@]+):(<[^>[:space:]]*>|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|\*+|x+|X+|password|pass|secret|token)@#\1:<placeholder>@#g')"
+  check "Password in a URL" \
+    '[A-Za-z][A-Za-z0-9+.-]*://[^/[:space:]:@]+:[^/[:space:]@<]+@'
+  SCAN="$scan_all"
 
   check "Real email address" \
     '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' \
     '@(example\.(com|org|net)|acme-org)|noreply@|@users\.noreply\.github\.com'
 
-  check "Absolute home path" \
-    '/(Users|home)/[A-Za-z0-9._-]+/'
-
   check "Internal hostname" \
     '[A-Za-z0-9-]+\.(internal|corp|intranet|lan)\b|(sonar|sonarqube|gitlab|jira|jenkins|artifactory|grafana|confluence)\.[A-Za-z0-9-]+\.[A-Za-z]{2,}'
+
+  check_denylist
+
+  # The rest is only a problem in public: the companion's personal examples may name both.
+  [[ "$ROLE" == "public" ]] || return 0
+
+  check "Absolute home path" \
+    '/(Users|home)/[A-Za-z0-9._-]+/'
 
   # Ticket ids: ABC- is the documented placeholder prefix. Standard names share the
   # shape (UTF-16, ISO-8601, SHA-256, CVE-…, RFC-…), so they're blanked out first
@@ -73,17 +99,22 @@ scan_common() {
     '(^|[^A-Za-z0-9])ABC-[0-9]+' \
     cs
   SCAN="$scan_all"
-
-  check_denylist
 }
 
-# Machine-local company terms — employer, product and service names.
+# Machine-local company terms — employer, product and service names. Optional: with no list, the
+# checks above still run. A term is refused in the public repo; one written as `!term` is refused
+# in the private companion too, for what mustn't leave work even into a private repo.
 check_denylist() {
   [[ -r "$DENYLIST" ]] || return 0
   local terms term hits
   terms="$(grep -vE '^\s*(#|$)' "$DENYLIST" | sed 's/[[:space:]]*$//' || true)"
   [[ -n "$terms" ]] || return 0
   while IFS= read -r term; do
+    if [[ "$term" == '!'* ]]; then
+      term="$(printf '%s' "${term#!}" | sed 's/^[[:space:]]*//')"
+    elif [[ "$ROLE" != "public" ]]; then
+      continue
+    fi
     [[ -z "$term" ]] && continue
     hits="$(printf '%s\n' "$SCAN" | grep -iF -- "$term" || true)"
     [[ -n "$hits" ]] && report "Denylisted term: ${term}" "$hits"
@@ -105,6 +136,31 @@ scan_identity() {
     '[A-Za-z0-9-]+\.(internal|corp|intranet|lan)\b'
 
   check_denylist
+}
+
+# A month and day with no year, the way a story of what happened dates itself. Public files state
+# rules and their reasons, never stories, so the shape alone is enough. A full date (a fact's
+# provenance, "checked on Dec 10, 2026") passes. Files only: `pre-commit` runs it, the public repo
+# alone.
+scan_dates() {
+  [[ "$ROLE" == "public" ]] || return 0
+  SCAN="$1"
+  [[ -z "$SCAN" ]] && return 0
+  local months='(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?'
+  SCAN="$(printf '%s\n' "$SCAN" | sed -E "s/${months} [0-9]{1,2},? [0-9]{4}/<dated>/g")"
+  check "Date without a year" \
+    "(^|[^A-Za-z])${months} [0-9]{1,2}([^0-9]|\$)" '' cs
+}
+
+# Files that hold secrets or raw work data by what they are, whatever lines they add: env files,
+# private keys, browser captures, logs and data dumps. Refused in every repo, the companion too.
+# Takes the staged paths, one a line.
+scan_secret_files() {
+  local hits
+  hits="$(printf '%s\n' "$1" \
+    | grep -E '(^|/)(\.env(\.[^/]*)?|id_(rsa|dsa|ecdsa|ed25519)(_[^/]*)?|[^/]*\.(pem|key|p12|pfx|jks|keystore|kdbx|har|log|csv|tsv|sql|dump|db|sqlite|sqlite3))$' \
+    | grep -vE '(^|/)\.env\.(example|sample|template)$' || true)"
+  [[ -n "$hits" ]] && report "Secret or raw-data file" "$hits"
 }
 
 leak_blocked() {

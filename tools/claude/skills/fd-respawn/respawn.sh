@@ -75,7 +75,7 @@ else
     case "$out" in
       *"not trusted"*) echo "RESPAWN FAILED: ${out}. Run this helper again with --wait, then ask the user to run claude-catchup in a terminal" ;;
       # "inside itself": 2.1.340 refuses a restart sent from the session's own process, and
-      # accepts one sent from another session (Dec 8).
+      # accepts one sent from another session.
       *"inside itself"*) echo "RESPAWN FAILED: ${out}. Run this helper again with --wait, then ask another session to send the restart (Step 2)" ;;
       *) echo "RESPAWN FAILED: ${out}" ;;
     esac

@@ -93,7 +93,7 @@ def process_version(pid: int | None) -> str:
     """Reads the Claude Code version a running process was started from.
 
     The job's `state.json` keeps the version the session started on: a respawn onto a newer one
-    doesn't rewrite it (2.1.323 there after a confirmed restart onto 2.1.325, Nov 13).
+    doesn't rewrite it (2.1.323 there after a confirmed restart onto 2.1.325).
 
     Args:
         pid: the session's process ID, or None when it isn't running.

@@ -18,14 +18,14 @@ committed:
 |---|---|
 | `~/.claude/settings.json` | Model choice — the durable preferences are merged in by `install.sh`, the rest is yours |
 | `~/.agents/local/config.json` | This machine's repo id, SonarQube host, protected branches, reviewer bots — see [Machine-local overrides](#machine-local-overrides) |
-| `~/.agents/local/commit-denylist.txt` | Employer, product and service names the [leak guard](#leak-guard) must keep out of commits |
+| `~/.agents/local/commit-denylist.txt` | Optional: employer, product and service names the [leak guard](#leak-guard) keeps out of the public repo |
 | `~/.agents/local/placeholder-roster.txt` | Your own name, the one real person the leak guard lets appear in your voice corpus |
 
 The skills work unconfigured, so filling these in can wait until you know the new setup: SonarQube
 is skipped, no extra branches are protected, and `fd-pr-review` derives the repo from `git remote`.
-The denylist is the exception worth doing on day one — until it names the new employer, the leak
-guard is only catching the generic patterns, and the whole point of it is the employer-specific
-words. Confirm it works with a throwaway staged line:
+The denylist is optional: the leak guard's own checks run without it. On a work machine it's an
+extra layer for the terms you most want kept out of the public repo. Confirm it works with a
+throwaway staged line:
 
 ```shell
 echo "<denylisted term>" > leaktest.md && git add leaktest.md && .githooks/pre-commit
@@ -279,18 +279,25 @@ drift apart:
 
 | Check | Catches |
 |---|---|
-| Credential or token | `ghp_`/`gho_`, `github_pat_`, `glpat-`, `sk-ant-`, `xoxb-`, `AKIA…`, private keys, bearer headers |
+| Credential or token | `ghp_`/`gho_`, `github_pat_`, `glpat-`, `sk-ant-`, `xoxb-`, `AKIA…`, `AIza…`, `sk_live_`, `npm_`, JWTs, Slack webhooks, private keys, bearer headers |
+| Password in a URL | `scheme://user:<secret>@host`, placeholders such as `<password>` or `${VAR}` aside |
 | Real email address | any address outside `example.*` / `noreply@` |
-| Absolute home path | `/Users/<name>/…`, `/home/<name>/…` |
 | Internal hostname | `*.internal`/`*.corp`/`*.lan`, and `sonarqube.`/`gitlab.`/`jira.`/`jenkins.`… on a real domain |
-| Real-looking ticket id | any `[A-Z]{2,}-\d+` that isn't the `ABC-1234` placeholder |
-| Denylisted term | anything in `~/.agents/local/commit-denylist.txt` |
+| Secret or raw-data file | **`pre-commit` only**, by name — `.env`, private keys, `*.har`, logs, CSV/SQL dumps, database files |
+| Absolute home path | **public only** — `/Users/<name>/…`, `/home/<name>/…` |
+| Real-looking ticket id | **public only** — any `[A-Z]{2,}-\d+` that isn't the `ABC-1234` placeholder |
+| Date without a year | **public only, `pre-commit` only** — a month and day, the shape of a story about what happened; a date with its year passes |
+| Denylisted term | **public only** — anything in `~/.agents/local/commit-denylist.txt`; a `!term` line is refused in the companion too |
 | Unrecognized person | **`pre-commit` only**, in `skills/fd-my-voice/refs/` — any person not on `.githooks/placeholder-roster.txt` or your local `~/.agents/local/placeholder-roster.txt` |
 | Voice example | **`pre-commit` only**, in any repo but the private companion — a `skills/fd-my-voice/refs/examples-*` file, whatever it says |
 | Commit identity | the author/committer address, when it names an employer or an internal host |
 
-Every check but the last three runs over both a diff and a message. The person and example checks
-are path-scoped, so they have no meaning for a message and stay in `pre-commit`.
+Checks not marked `pre-commit` only run over both a diff and a message. The person, example, file
+and date checks are scoped to paths or files, so they stay in `pre-commit`.
+
+**Two levels.** The companion holds your personal examples, so it skips the checks marked public
+only: those are a problem in public, not in a private repo. What's never fine anywhere, credentials,
+secret files, real addresses and internal hosts, is refused in both.
 
 The example check goes by path because no content check can catch an example: the corpus is
 anonymized by design, so an entry passes every rule above while still being someone's real message.
@@ -324,7 +331,10 @@ caught the first time it appears, with nobody having to predict it, which a deny
 Coined a new placeholder? Add it to the roster. The roster is committed, since fake names are safe
 to share and it should work on a fresh machine with no setup.
 
-The denylist is where employer, product and service names go. It's **machine-local on purpose** — a
+The denylist is where employer, product and service names go, when you keep one: it's an optional
+extra on a work machine, and a term in it is refused in the public repo only. Start a line with `!`
+to refuse that term in the companion too, for what mustn't leave work even into a private repo.
+It's **machine-local on purpose** — a
 denylist naming your employer would itself be the leak it prevents, so it lives in `~/.agents/local/`,
 outside this repo, and `.gitignore` blocks the in-repo path as a backstop. List what was named
 in-house rather than what was bought: a codename nobody coins by accident is worth catching, while a

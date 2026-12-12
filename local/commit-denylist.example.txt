@@ -1,10 +1,18 @@
-# Terms the dotfiles leak-guard hooks must never let into a commit.
+# Terms the dotfiles leak-guard hooks keep out of the public repo.
 #
-# Copy to ~/.agents/local/commit-denylist.txt and fill in. Keep it OUT of the repo:
-# a denylist naming your employer would itself be the leak it prevents.
+# Optional: the guard's own checks run without it. Worth keeping on a work machine,
+# for the terms you most want kept out. Copy to ~/.agents/local/commit-denylist.txt
+# and fill in. Keep it OUT of the repo: a denylist naming your employer would itself
+# be the leak it prevents.
 #
 # One term per line, case-insensitive, matched as a fixed substring. # = comment.
 # Read by both hooks, so a term is blocked in a commit's message as well as its diff.
+#
+# A term is refused in the public repo only: the private companion may name it in
+# your personal examples. Start the line with ! to refuse it there too, for what
+# mustn't leave work even into a private repo:
+#
+#   !some-customer-name
 #
 # List what was named IN-HOUSE, not what was bought. Employer and product names,
 # internal org/repo slugs, service codenames, internal branch conventions,

@@ -4,11 +4,13 @@
 # Its sibling `commit-msg` runs the same checks over the message.
 #
 # Shared patterns live in leak-checks.sh. What's here is the part that only
-# applies to a diff: reading staged lines, and the voice-corpus person check,
-# which is scoped to specific paths and so has no meaning for a message.
+# applies to a diff: reading staged lines and paths, the date check, and the
+# voice-corpus checks, which are scoped to specific paths and so have no meaning
+# for a message.
 #
-# Company names live in ~/.agents/local/commit-denylist.txt, NOT in this repo — a
-# denylist naming an employer would itself be the leak it's meant to prevent.
+# Company names, when you keep a list, live in ~/.agents/local/commit-denylist.txt,
+# NOT in this repo — a denylist naming an employer would itself be the leak it's
+# meant to prevent.
 #
 # Override a false positive with:  git commit --no-verify
 
@@ -53,7 +55,7 @@ scan_identity "author: $(git var GIT_AUTHOR_IDENT | sed -E 's/ [0-9]+ [+-][0-9]{
 # companion is marked by install.sh; a repo without the mark counts as public, so a
 # missing mark blocks rather than publishes. Once, a session created one in the public
 # checkout, and only reading the diff before committing caught it.
-if [[ "$(git config --local --get dotfiles.role 2>/dev/null || true)" != "private" ]]; then
+if [[ "$ROLE" != "private" ]]; then
   stray="$(git diff --cached --name-only --diff-filter=ACMR \
     | grep -E '(^|/)skills/(fd-)?my-voice/refs/examples-[^/]*$' || true)"
   if [[ -n "$stray" ]]; then
@@ -67,13 +69,17 @@ if [[ "$(git config --local --get dotfiles.role 2>/dev/null || true)" != "privat
   fi
 fi
 
+# By name, before the added-lines scan, for the same reason: an empty env file adds no lines.
+scan_secret_files "$(git diff --cached --name-only --diff-filter=ACMR)"
+
 ADDED="$(added | normalize_ssh_remotes)"
 if [[ -z "$ADDED" ]]; then
-  (( FOUND )) && { leak_blocked "identity"; exit 1; }
+  (( FOUND )) && { leak_blocked "findings"; exit 1; }
   exit 0
 fi
 
 scan_common "$ADDED"
+scan_dates "$ADDED"
 
 # --- Unknown people in the voice corpus -------------------------------------
 # The voice examples are anonymized by contract, so every person in them is

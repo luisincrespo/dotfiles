@@ -37,8 +37,8 @@ Roughly in order — each step has something later that depends on it.
    need a real terminal for the browser handshake.
 8. **The flight deck** — `~/code/dotfiles/bin/flight-deck start`. It installs the skills and rules
    for each harness it finds (Claude Code, Codex, Gemini CLI, Cursor), puts `flight-deck` on your
-   PATH, and ends with what's left for you, the leak guard's denylist first. Each harness's README
-   under `tools/` covers its hook and what it lacks; Claude Code's plugins are in
+   PATH, and ends with what's left for you. Each harness's README under `tools/` covers its hook
+   and what it lacks; Claude Code's plugins are in
    [`tools/claude/README.md`](./tools/claude/README.md). Devin needs no step.
 
 Anything that prompts for `sudo` or opens a browser needs a TTY, so run it in a terminal
@@ -92,11 +92,11 @@ It belongs in `tools/claude/skills/` when its whole purpose is a Claude Code mec
 harness has nothing to fall back to.
 
 A skill that only makes sense on one project, because it names that employer's buckets, paths or
-tickets, belongs in neither repo: this one publishes, and the private one's leak guard blocks
-employer terms by design. It lives in `~/.agents/local/skills/<project>/<skill>/`, machine-local
-like the rest of `~/.agents/local/`, and `install.sh` links it in beside the others. Nobody plans
-these up front. One appears when a procedure on a project recurs and a session turns it into a
-skill rather than walking through it again (the self-educate rule in `AGENTS.md`).
+tickets, belongs in neither repo: this one publishes, and the private one travels with you from job
+to job. It lives in `~/.agents/local/skills/<project>/<skill>/`, machine-local like the rest of
+`~/.agents/local/`, and `install.sh` links it in beside the others. Nobody plans these up front. One
+appears when a procedure on a project recurs and a session turns it into a skill rather than walking
+through it again (the self-educate rule in `AGENTS.md`).
 
 Skills share text the way code shares a module. A checklist two skills apply lives once, in the
 folder of the skill that owns it, and the other reads it from there. `skills/fd-self-review/passes/`
@@ -243,11 +243,12 @@ instructions [here](./tools/devin/README.md).
 
 ## Leak guard
 
-Commits are checked by two hooks in `.githooks/` — `pre-commit` over the lines a commit adds,
-`commit-msg` over its message — which block credentials, real email addresses, internal hostnames,
-ticket ids and any employer-specific term listed in `~/.agents/local/commit-denylist.txt`. That
-denylist stays outside the repo, since one naming your employer would be the leak it prevents.
-Enabled by `./tools/claude/install.sh`, or manually with:
+Commits are checked by two hooks in `.githooks/` — `pre-commit` over the lines and files a commit
+adds, `commit-msg` over its message. Two levels: every repo, the private companion included, refuses
+credentials, secret and raw-data files, real email addresses and internal hostnames. This public
+repo also refuses home paths, ticket ids, dates without a year, and any term in your optional
+`~/.agents/local/commit-denylist.txt`. That denylist stays outside the repo, since one naming your
+employer would be the leak it prevents. Enabled by `./tools/claude/install.sh`, or manually with:
 
 ```shell
 git config core.hooksPath .githooks
