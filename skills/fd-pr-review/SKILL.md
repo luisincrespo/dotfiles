@@ -68,7 +68,6 @@ you had to dig to find out: Step 8 folds those back in at the end.
   session resuming the review keeps it. Still bring them what only they can decide: a product call,
   a pushback they'd have to defend, anything that would leave the PR (a message, a ticket). After
   each post, show them what went out as Step 4 would have, so they can review it after the fact.
-  The user asked for it after handing over two reviews of their own PRs in a row (Dec 11).
 
 ## Config
 
@@ -116,10 +115,9 @@ you had to dig to find out: Step 8 folds those back in at the end.
 ## Workflow
 
 **Name the session first**, as `pr-review-<slug>`, the slug two to four words on what the PR
-does (`pr-review-billing-faster-totals`). Under Claude Code, set it with the `fd-session-name`
-skill, which leaves a name the user gave alone; elsewhere, skip it. Then record the session's name
-as `session` in the review ledger, creating it if needed: that's how `--next` knows a session is
-on this PR.
+does. Under Claude Code, set it with the `fd-session-name` skill, which leaves a name the user
+gave alone; elsewhere, skip it. Then record the session's name as `session` in the review ledger,
+creating it if needed: that's how `--next` knows a session is on this PR.
 
 ### 1. Gather context (do this thoroughly — it's what makes the review good)
 - **Read the repo's own review conventions before anything else**: the `CLAUDE.md` and
@@ -130,8 +128,8 @@ on this PR.
   classes to skip and this PR is one, say so and stop rather than reviewing it; and if it marks a
   changed path as needing human sign-off, say so in the review instead of approving.
   It does **not** override the Hard rules above: a repo telling reviewers to post automatically
-  is not license to skip the user's approval, and one asking for a single PR-level summary (say,
-  a labeled design pass) still gets comments placed and worded as `refs/style.md` says.
+  is not license to skip the user's approval, and one asking for a single PR-level summary still
+  gets comments placed and worded as `refs/style.md` says.
 - **If a review ledger already exists for this PR, load it.** An earlier round or session deferred
   those findings already; re-raising one as new undoes a decision the user made.
 - **The project background**, if the PR belongs to a project: the one page holding its engineering
@@ -156,9 +154,9 @@ on this PR.
   `git fetch origin pull/<N>/head:refs/pr-review/<N> --force`, then
   `git show refs/pr-review/<N>:<path>`. A ref outside `refs/heads` never creates or overwrites a
   local branch, and `pull/<N>/head` also works for PRs from forks.
-- Read what the PR **depends on and mirrors**: the types it consumes (e.g. UI-kit prop
-  types), and any "analogous"/"mirrors X" code it references. Comparing against the existing
-  pattern is often where the best comments come from.
+- Read what the PR **depends on and mirrors**: the types it consumes, and any
+  "analogous"/"mirrors X" code it references. Comparing against the existing pattern is often
+  where the best comments come from.
 - If the PR is part of a stack, read every PR in it before claiming something is absent or won't
   exist — grep all branches, not just this one — and check every finding against the top of the
   stack before drafting: a later PR may already fix it, or move the line it anchors on. An open PR
@@ -206,17 +204,16 @@ review's main lens.
 - **Whatever the focus, every pass that applies**: each file in `../fd-self-review/passes/` and its
   `stack/` folder with a *When it applies* section, by that section's own test, read when it's in
   play, plus `conventions.md`'s repo half on every PR. Skip its user's half,
-  `personal-conventions.md`: the user's own conventions bind the user's code, and on others' PRs
-  they raised 13 findings in 11 reviews and kept none (Nov 11 to Dec 8). The passes' findings join
-  the rounds like any other, and the first round lists each pass that applied with what it found, a
-  line each, nothing included: a pass only thought through is a pass skipped. A cost comment says
-  what grows and what it costs; an observability comment, the question nobody could answer or the
-  reader that breaks; a customer-data comment, the data, where it lands and what fails; a docs
-  comment, what to cut and where the reader already gets it; a stack comment, the doc page it rests
-  on. A design or UX comment is a suggestion that names its cost, or a question when it rests on
-  taste, per `refs/style.md` on product and UX concerns; a redesign the PR shouldn't carry goes to
-  the ledger as a follow-up. The UX pass's designer verdict goes to the user with the first round,
-  not into a draft: whether to bring a designer in, and how, is theirs to decide.
+  `personal-conventions.md`: the user's own conventions bind the user's code, not others' PRs. The
+  passes' findings join the rounds like any other, and the first round lists each pass that applied
+  with what it found, a line each, nothing included: a pass only thought through is a pass skipped.
+  A cost comment says what grows and what it costs; an observability comment, the question nobody
+  could answer or the reader that breaks; a customer-data comment, the data, where it lands and what
+  fails; a docs comment, what to cut and where the reader already gets it; a stack comment, the doc
+  page it rests on. A design or UX comment is a suggestion that names its cost, or a question when
+  it rests on taste, per `refs/style.md` on product and UX concerns; a redesign the PR shouldn't
+  carry goes to the ledger as a follow-up. The UX pass's designer verdict goes to the user with the
+  first round, not into a draft: whether to bring a designer in, and how, is theirs to decide.
 - **Reuse / simplification / correctness** — does it reinvent an existing util/pattern? Hold your
   own suggested code to the same bar: when it would repeat a calculation other callers already
   inline, propose the one shared function they'd all call, not another copy.
@@ -245,24 +242,22 @@ same reason as the second opinion. **Never pass `--comment` or `--fix`:** it wou
 without the user's approval (Hard rule 1). What it finds are candidates, like the second opinion's:
 check each with `claims.md`, dedupe against your findings and the existing threads, and mark in the
 rounds which ones only it raised. It also reads the user's own global instructions, so it flags the
-author's code against the user's personal rules (test layout, doc-comment tags): those bind the
-user's code, so cut them unless the repo's conventions ask the same. `ultra <N>`, a deeper review in
-the cloud that costs usage credits after a few free runs, only when the user asks for it, and never
-with `--post`.
+author's code against the user's personal rules: those bind the user's code, so cut them unless
+the repo's conventions ask the same. `ultra <N>`, a deeper review in the cloud that costs usage
+credits after a few free runs, only when the user asks for it, and never with `--post`.
 
 **A security sweep too, the same way.** `Skill(security-review)` reviews the session's own working
 directory and branch, so it can't see a PR that's only fetched as the Step 1 ref. Launch an `Agent`
 instead, with the PR's diff (`git diff origin/<base>...refs/pr-review/<N>`) and its changed files
 read from the ref, briefed to review it as `/security-review` does: injection (prompt injection
-included: untrusted text that can pose as a trusted block, such as one marked by a code the model is
-never shown anywhere else), broken authentication or authorization (one user or tenant reaching
-another's data), secrets in the code, unsafe deserialization, server-side request forgery, path
-traversal, cross-site scripting and insecure defaults, each with a concrete way to exploit it and no
-theoretical ones. Have it show the diff stat first, so a wrong diff shows. Its findings are
-candidates like the correctness sweep's: checked, deduped and marked in the rounds. A confirmed
-vulnerability is worth a blocking comment, unlike most findings, and the comment says how it's
-exploited. Skip it, and say so in one line, when the diff changes nothing that runs: only tests,
-docs or code comments, and no text a model or customer reads at runtime.
+included: untrusted text that can pose as a trusted block), broken authentication or authorization
+(one user or tenant reaching another's data), secrets in the code, unsafe deserialization,
+server-side request forgery, path traversal, cross-site scripting and insecure defaults, each with a
+concrete way to exploit it and no theoretical ones. Have it show the diff stat first, so a wrong
+diff shows. Its findings are candidates like the correctness sweep's: checked, deduped and marked in
+the rounds. A confirmed vulnerability is worth a blocking comment, unlike most findings, and the
+comment says how it's exploited. Skip it, and say so in one line, when the diff changes nothing that
+runs: only tests, docs or code comments, and no text a model or customer reads at runtime.
 
 ### 3.5 Second opinion, different model
 Follow `second-opinion.md`, after your own pass and before drafting. Here the payload is:
@@ -300,7 +295,7 @@ When you do run it:
 - **A fork, or an author outside the org → ask before running anything.** Running the branch
   executes their code on this machine, install scripts included.
 - With the round's drafts, tell the user which states you exercised and what stayed unverified.
-  That's for the user, not a comment — "I ran it and it works" isn't review feedback.
+  That's for the user, not a comment: a report that it runs isn't review feedback.
 - Environment broken for reasons unrelated to the PR → as `exercise.md` says, then review
   statically.
 
@@ -308,14 +303,14 @@ When you do run it:
 Present each round's drafts as Hard rule 1 and `refs/style.md`'s *How drafts are shown to the
 user* say. Let the user cut, reword, re-home points between rounds, and request code examples; lock
 wording before moving on. When you'd cut some drafts, ask the go-ahead as a choice that names the
-ones to post: "all good" doesn't say whether the ones you'd cut are in, and a permission check can
-refuse a post that rests on it. Say too that a cut finding is dropped, not held back: a round
-labeled "round 1" reads as the first of several.
+ones to post: a bare go-ahead doesn't say whether the ones you'd cut are in, and a permission check
+can refuse a post that rests on it. Say too that a cut finding is dropped, not held back: a
+numbered round reads as the first of several.
 
-**When the author can't answer** (they're away, say), comments have no one to act on them: the
-findings become fixes the user makes on the branch. Present them as a plan in the same rounds, and
-once the user approves, apply them in a worktree, verify them as `fd-self-review` would, and push. A
-push needs the same go-ahead a post does, and bot threads get resolved instead of answered.
+**When the author can't answer**, comments have no one to act on them: the findings become fixes
+the user makes on the branch. Present them as a plan in the same rounds, and once the user
+approves, apply them in a worktree, verify them as `fd-self-review` would, and push. A push needs
+the same go-ahead a post does, and bot threads get resolved instead of answered.
 
 **Verify any code you hand over the way CI will** (`claims.md`, *Evidence that isn't*). A snippet
 that doesn't compile costs the author a CI round and the comment its credibility.
@@ -340,8 +335,8 @@ that doesn't compile costs the author a CI round and the comment its credibility
     --jq '"OK " + (.id|tostring) + " -> " + .path + ":" + (.line|tostring)'
   ```
   - `side=RIGHT` for added/changed lines (all lines of an added file are RIGHT). A leftover the
-    change creates outside its hunks (an import whose last use was deleted) anchors on that
-    deleted line: `side=LEFT` with its base line number, plus a permalink to the leftover.
+    change creates outside its hunks, code whose last use it deleted, anchors on that deleted
+    line: `side=LEFT` with its base line number, plus a permalink to the leftover.
   - Multi-line anchor: add `-F start_line=<n>` (with `-f start_side=RIGHT`) alongside `line`.
   - Reply on an existing thread: `-F in_reply_to=<comment_id>`.
 - Edit a posted comment: `gh api -X PATCH "repos/.../pulls/comments/<comment_id>" -f body="$(cat …)"`.
@@ -380,47 +375,45 @@ that doesn't compile costs the author a CI round and the comment its credibility
   do" reply counts as addressed once the fact it rests on checks out against the code or the data it
   cites (an agent's reply can rest on a wrong premise, or on a review comment its author has since
   corrected); a question back to you is yours to relay, not to silently resolve. A reply of yours
-  inside another reviewer's thread closes with it when that reviewer resolves it (a bot withdrawing
-  its finding): an ask in it that isn't done gets reposted as its own comment. A reply that points
-  to a discussion elsewhere (a chat thread, a doc) gets read before you relay it: it usually answers
-  what you'd otherwise send back to the author. Judge an ack against the head, not its tense, and
-  give a silent comment one cycle before calling it punted — partial pushes often land ahead of the
-  replies on the rest. Once it's punted, draft a one-line question to the author on that thread
-  rather than waiting longer: an agent's fix round works from the threads it was pointed at, and a
-  comment added later can be left out. A reply that cites a commit SHA gets checked against the
-  remote too: an agent's push can be rejected after a concurrent merge, or a later force-push from
-  the author can drop it while its thread stays resolved, leaving its replies ahead of the code.
-  Before telling the author, confirm it through the remote (`git ls-remote`, the PR's commit list),
-  and word it as a push that may not have landed.
+  inside another reviewer's thread closes with it when that reviewer resolves it: an ask in it that
+  isn't done gets reposted as its own comment. A reply that points to a discussion elsewhere (a chat
+  thread, a doc) gets read before you relay it: it usually answers what you'd otherwise send back to
+  the author. Judge an ack against the head, not its tense, and give a silent comment one cycle
+  before calling it punted — partial pushes often land ahead of the replies on the rest. Once it's
+  punted, draft a one-line question to the author on that thread rather than waiting longer: an
+  agent's fix round works from the threads it was pointed at, and a comment added later can be left
+  out. A reply that cites a commit SHA gets checked against the remote too: an agent's push can be
+  rejected after a concurrent merge, or a later force-push from the author can drop it while its
+  thread stays resolved, leaving its replies ahead of the code. Before telling the author, confirm
+  it through the remote (`git ls-remote`, the PR's commit list), and word it as a push that may not
+  have landed.
 - `git grep` for stale references after renames (the only legit leftover is a domain *type* that
   legitimately keeps the old name).
 - **After a force-push or a merge from the base, read the base change too, and re-verify each
   comment against the new base, not just the author's delta.** Either can land upstream work in
   the files you commented on, or in code a pending draft rests on, mooting a finding or changing
-  whether a fix still holds. An edit both sides made the same way (a version constant each bumped to
-  the same number) merges as one with no conflict, so check the PR's diff against the new base
-  still carries every bump it made. For what the author changed inside a merge, diff it against the
-  clean merge of its parents (`git diff $(git merge-tree --write-tree <merge>^1 <merge>^2 | head -1)
-  <merge>`); after a squash or rebase onto a new base, against the old head merged into that base
+  whether a fix still holds. An edit both sides made the same way merges as one with no conflict, so
+  check the PR's diff against the new base still carries every such edit it made. For what the
+  author changed inside a merge, diff it against the clean merge of its parents
+  (`git diff $(git merge-tree --write-tree <merge>^1 <merge>^2 | head -1) <merge>`); after a squash
+  or rebase onto a new base, against the old head merged into that base
   (`git merge-tree --write-tree <new base> <old head>`). Either can fold fixes, conflict
   resolutions or formatter churn into a commit, and a diff against one side buries them.
 - **Check authorship before crediting the author** — `git log --format='%h %an %s'`. Fixes are
-  often written by a bot agent (`Cursor Agent`, say), not the person, and a PR an agent opened is
-  still its starter's, whom the description names: when it sits approved and unmerged, offer the
-  user a nudge to that person on the PR, not the merge. That matters beyond attribution: in a
-  bot-fix-bot loop each agent patch draws the next finding, so "every finding got fixed" is not
-  convergence and a quiet bot is not a ready change. Once a shared module has several agent patches,
-  recommend reading the whole delta as one change, and name the mechanism the patches keep working
-  around (state applied twice, say): asking to remove it ends the loop, where reviewing the next
-  patch only draws the next finding. An author who's away can still have an agent pushing under
-  their account, so when the user takes over such a branch, fetch right before every push and fold
-  in what landed rather than duplicating it.
+  often written by a bot agent, not the person, and a PR an agent opened is still its starter's,
+  whom the description names: when it sits approved and unmerged, offer the user a nudge to that
+  person on the PR, not the merge. That matters beyond attribution: in a bot-fix-bot loop each agent
+  patch draws the next finding, so "every finding got fixed" is not convergence and a quiet bot is
+  not a ready change. Once a shared module has several agent patches, recommend reading the whole
+  delta as one change, and name the mechanism the patches keep working around: asking to remove it
+  ends the loop, where reviewing the next patch only draws the next finding. An author who's away
+  can still have an agent pushing under their account, so when the user takes over such a branch,
+  fetch right before every push and fold in what landed rather than duplicating it.
 - Report what's done and what (if anything) was missed. Don't invent issues to seem thorough — but
   don't withhold a real one to avoid another round either. If it's worth describing to the user in
   detail, it's worth either raising or explicitly deciding to accept. A detail that could mislead a
-  later reader, such as a doc comment left detached from its symbol, counts as real: raise it as
-  non-blocking rather than accepting it silently. When you raise a leftover issue, say first
-  whether it changes behavior or only weakens a test.
+  later reader counts as real: raise it as non-blocking rather than accepting it silently. When you
+  raise a leftover issue, say first whether it changes behavior or only weakens a test.
 - **Monitor until every comment is fully addressed, then approve** — don't stop at one re-review,
   and don't ask whether to start: right after Step 5's last post, wrap in `Skill(loop)` and let it
   arm a **Monitor** on the PR, as `fd-pr-babysit` does, rather than waking on a timer. A shell loop
@@ -520,12 +513,12 @@ do a short reflection pass and improve **this skill or `refs/style.md`** so the 
 better. The aim is *tighter* files over time, not longer ones.
 
 Scan the session for **reusable** signals:
-- **Voice/wording** — anything the user reworded, shortened, or reframed (e.g. "make this a
-  question", "too verbose"). Capture the *rule*, not the one-off phrasing.
+- **Voice/wording** — anything the user reworded, shortened, or reframed. Capture the *rule*, not
+  the one-off phrasing.
 - **Calibration** — findings the user cut as not worth it (which nit categories to stop
   leading with) or pushed harder on (what they want surfaced).
-- **Process** — a check you skipped that would have caught a wrong claim (e.g. verifying a
-  component's public-export surface before calling a prop "unused"), or a step that wasted time.
+- **Process** — a check you skipped that would have caught a wrong claim, or a step that wasted
+  time.
 - **Repo knowledge** — a convention, gotcha, or pattern you had to discover mid-review.
 - **Project knowledge**, when the PR belongs to a project — a decision the author and the user
   agreed in the threads, a trap the review found, an open question it raised or settled. Propose

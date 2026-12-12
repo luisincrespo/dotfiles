@@ -59,9 +59,8 @@ theirs there, a skill's `refs/yours.md` or `AGENTS.yours.md`.
 `Skill(loop)` with `/fd-maintain --_looped`, then continue below; the loop re-enters this skill each
 round. Changes land here from other sessions amending a skill after their own task, on no schedule
 anyone announces, so a one-shot run only lands what happened to be pending when someone remembered
-to ask: one backlog of seven files sat uncommitted for three weeks that way. A harness with no
-`loop` (`../fd-deliver/refs/harness.md`) gets a single round: say so, and that the user or a
-scheduler runs the next.
+to ask. A harness with no `loop` (`../fd-deliver/refs/harness.md`) gets a single round: say so, and
+that the user or a scheduler runs the next.
 
 ### Pacing, when watching
 
@@ -73,7 +72,7 @@ round, and an interactive exchange replaces that turn — so a conversation sile
 watch, and the longer the conversation the likelier it is already off. While watching, end *any*
 turn that touched these repos by re-arming, and say when the next check is. If you cannot tell
 whether a wakeup is pending, re-arm: a duplicate replaces the old one, a missing one goes
-unnoticed until someone asks why nothing has been committed for four days.
+unnoticed until someone asks why nothing has been committed.
 
 Start around 30 minutes and stretch when rounds come back clean — 50, then an hour. Skills
 amend themselves on the scale of hours, and an uncommitted change sitting a little longer costs
@@ -82,22 +81,20 @@ done for the day: the skill works the same when run on demand.
 
 **Work each round from this file as it is now.** A watch runs for weeks and this skill is edited
 like any other, so the copy loaded when the watch began goes stale: re-invoke it each round, or at
-least re-read the step you're about to act on. Working from a three-week-old copy, without Step 5's
-log cue or its 5% floor, one round sent a skill grown one lesson per commit to a trim that came
-back at 3.7% (Dec 7).
+least re-read the step you're about to act on.
 
 ## Step 1 — Fold the inboxes
 
 **Lessons.** Sessions don't edit the dotfiles repo: each leaves what it learned as a `*-lesson-*.md`
 note in this role's `inbox/`. Write each one in as `../fd-deliver/refs/self-educate.md` says (*For
-the Air Boss*), with nothing from the job in what lands publicly, then delete the note. One that's
-consequential waits for the user's OK, and stays until then.
+the Air Boss*), with nothing from the job and no examples in what lands publicly, then delete the
+note. One that's consequential waits for the user's OK, and stays until then.
 
 **Voice corrections.** When local config `voice_inbox` is set. Each entry it still marks new is a
 correction that a chat copy of `fd-my-voice` couldn't write itself. Run `fd-my-voice` Step 4 on it,
 checking the anonymization again before anything lands, then mark it folded in, or skipped with the
-reason (a duplicate, say). Its connector missing this session → say so in a line, and leave the
-entries for a round that has it.
+reason. Its connector missing this session → say so in a line, and leave the entries for a round
+that has it.
 
 ## Step 2 — Land what's pending
 
@@ -125,19 +122,16 @@ unless it needs the user (see `## Deciding without asking`). Then log the round 
 
 ## Step 5 — Trim (the counterweight to self-educate)
 
-Every skill ends by capturing learnings, which adds rules; nothing removed them. In one week the
-skills grew 16% — `fd-self-review` 67% — and `fd-deliver` loads seven of them per run. Growth is the
+Every skill ends by capturing learnings, which adds rules; nothing removed them. Growth is the
 default, so trimming has to be a step, not a hope.
 
 **When.** On an idle round — the tree is clean, so there's nothing else to do — pick the one skill
 that has grown most since its last `Trim` commit, if that's over ~15%. One skill per round, so a
 trim never arrives as a wall of diffs. Leave out growth that is design still arriving, not rules
 accreting: a skill under two weeks old, or one whose growth is mostly a change the user asked for
-that landed in the last two weeks (`git log` since the last `Trim` shows it). `fd-respawn` grew 81%
-the day it was written, all of it features the user asked for, with under 30 words a trim could cut;
-`fd-pr-babysit` grew 27% in one reviewed change for several PRs sharing a worktree. Pass over growth
+that landed in the last two weeks (`git log` since the last `Trim` shows it). Pass over growth
 that's one new lesson per commit, each carrying its reason, too: that log is the cue, so read it
-before reading the skill whole. Four skills grown that way left under 2% to cut each (Nov 20).
+before reading the skill whole.
 
 **Once a week, read the usage first.** On the first idle round with no report from the last seven
 days in `~/.agents/local/state/usage-reports/`, run `fd-usage-insights` and put what it finds worth
@@ -148,15 +142,15 @@ acting on in the round's summary. Its misses show what to strengthen, which no t
 point; hedging and throat-clearing.
 
 **Keep the reasons, even though they're the longest part.** The *why* is what lets a rule reach the
-cases it didn't name, and an incident anchor ("it read twenty-eight transcripts") is what stops the
-next editor deleting a rule as paranoia. Cut those and the imperative survives with less effect —
-which is changing impact, not trimming.
+cases it didn't name, and what stops the next editor deleting it as paranoia. Cut it and the
+imperative survives with less effect — which is changing impact, not trimming. Keep the reason, not
+a story: an example or incident in a public file goes, its reason stated in general words.
 
 **Cutting a step from the pipeline needs evidence, not a hunch.** A step earns removal when it
 reliably produces nothing — the pass log, `~/.agents/local/state/review-passes.jsonl`, records for
 each review which passes applied and what each found and kept — or when it re-does what an earlier
-stage already established. "This seems slow" is not enough; a step that catches one bad merge in
-twenty is worth its time on the other nineteen. Before trimming a skill, read its four weeks with
+stage already established. A sense that it's slow is not enough; a step that catches something only
+rarely still earns its time. Before trimming a skill, read its four weeks with
 `./skills/fd-usage-insights/report.py --days 28 --skill <name>`: a rule the run log shows changing
 runs keeps its wording, though a restatement of it can go, and one a miss names needs
 strengthening, not cutting. A rule that never bites isn't a trim's to cut: the weekly read raises
@@ -173,15 +167,13 @@ round can find the last trim and measure growth since. Push it and run `bin/flig
 no files: a trim changes no behaviour, so no session needs telling. Log the round as Step 4 says.
 
 A draft that cuts under about 5% isn't worth the check or the churn: drop it, and treat that
-skill's growth as behaviour until it has grown again. Two drafts in a week cut 1.7% and 2.4%, both
-of files whose growth was nearly all checks with their reasons.
+skill's growth as behaviour until it has grown again.
 
 ## Deciding without asking
 
 Trims and small skill fixes are yours to make. Apply them, commit, and name each in the round's
 summary, so they're reviewed after the fact rather than approved in advance. That covers a trim
-the second opinion clears, and whatever `maintain-dotfiles` already leaves to you. The user asked
-for this after a week of approving every trim and small fix one by one.
+the second opinion clears, and whatever `maintain-dotfiles` already leaves to you.
 
 Bring a change to the user first only when it's big, or consequential as global rule 13 defines
 it. `maintain-dotfiles` already flags anything that should stay private, and its hard constraints

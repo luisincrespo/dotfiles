@@ -31,7 +31,7 @@ Used when the tracker has no native state category, and to separate ranks a cate
 An unrecognized state name → treat as rank 0 (safe: still allows forward moves) and log it so the table can be extended.
 
 ## Posture
-**Autonomous** — low-risk internal workflow updates, no per-transition approval (matches "move the ticket as the task progresses"); the forward-only + no-fight-manual guards keep it safe. To make **Done** confirm-first, set `TICKET_DONE_CONFIRM` in the caller's config → batch a one-line confirm instead of transitioning.
+**Autonomous** — low-risk internal workflow updates, no per-transition approval; the forward-only + no-fight-manual guards keep it safe. To make **Done** confirm-first, set `TICKET_DONE_CONFIRM` in the caller's config → batch a one-line confirm instead of transitioning.
 
 ## Tracker adapters
 
@@ -39,7 +39,7 @@ An unrecognized state name → treat as rank 0 (safe: still allows forward moves
 - **read:** `getJiraIssue <id>` → `status.name`. No reliable category, so rank via the synonym table.
 - **resolve:** `getTransitionsForJiraIssue <id>` → transitions valid *from the current status*; pick the one whose **target status** matches the intent. Jira is transition-graph based, so the wanted status may simply not be reachable from here — that is a legitimate "no match", not a failure.
 - **apply:** `transitionJiraIssue <id> <transitionId>`.
-- Transitions here are usually pure status moves — leave labels and automation (e.g. a label an automation reads) alone. The forward-only guard means we won't double-move if a Jira↔GitHub integration already advanced the status.
+- Transitions here are usually pure status moves — leave labels and automation alone. The forward-only guard means we won't double-move if a Jira↔GitHub integration already advanced the status.
 
 ### Linear — Linear MCP
 - **read:** `get_issue <id>` → the issue's workflow state, and prefer its **`type`** over its name — teams rename states freely but the type is fixed: `triage`/`backlog`/`unstarted` → rank 0, `started` → rank 1+, `completed` → rank 3, `canceled` → terminal, skip per step 2.

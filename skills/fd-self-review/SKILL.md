@@ -67,12 +67,12 @@ The checks themselves live in `passes/` in this skill's folder, and `fd-pr-revie
 
 ## Step 1 — Scope the diff
 - Compute the changeset: `git diff --name-only <base>...HEAD` plus any uncommitted changes (`git status --porcelain`). List the affected packages. **Resolve `<base>` to its remote-tracking ref (`origin/<base>`) when one exists** — in a worktree the local branch ref is frozen at creation time, so a bare name can be far behind and silently widen the diff to include other people's commits.
-- Decide which **targeted passes** apply: every file in `passes/` and `passes/stack/` that has a *When it applies* section, by that section's own test. `passes/stack/` holds the ones for a language, framework or tool, such as `react.md`; the files with no such section are procedures other steps call. Give the design, UX and observability passes what they need to know first: the brief, ticket or project page for what's coming next and what the change should move, and the exercise pass's states when it ran. Note the ones that don't, so the report can say so.
+- Decide which **targeted passes** apply: every file in `passes/` and `passes/stack/` that has a *When it applies* section, by that section's own test. `passes/stack/` holds the ones for a language, framework or tool; the files with no such section are procedures other steps call. Give the design, UX and observability passes what they need to know first: the brief, ticket or project page for what's coming next and what the change should move, and the exercise pass's states when it ran. Note the ones that don't, so the report can say so.
 
 ## Step 2 — Automated gates (fix failures)
 Run the repo-appropriate checks scoped to the change (don't reformat the world):
 - **Read the repo first** — its `CLAUDE.md`/docs name the real lint, build, test and typecheck commands, and the package manager that runs them. Never assume a build system or a package manager.
-- **A single command that bundles several gates is the whole gate.** When the repo says its one command already covers lint, types and formatting, run that and do **not** re-run the parts after it. A repo stating "type checking is included, don't run `tsc`/`check-types` separately" means it: the second pass costs minutes and can disagree with the bundled one.
+- **A single command that bundles several gates is the whole gate.** When the repo says its one command already covers lint, types and formatting, run that and do **not** re-run the parts after it: a second pass costs minutes and can disagree with the bundled one.
 - **Only when the repo names nothing**, fall back by ecosystem. nx monorepos: `npx nx affected --target=eslint:lint|build|test --base=<base> --head=HEAD` (fall back to `lint` if `eslint:lint` isn't the target). Typecheck via **IDE diagnostics first** (`mcp__ide__getDiagnostics`), falling back to scoped `npx tsc --noEmit`.
 - **Repo addenda:** run any `verification_addenda` from `~/.agents/local/config.json` whose `when_paths_under` prefix matches a changed path — e.g. a subproject with its own build.
 - **Check each gate actually ran** before trusting what its output doesn't contain: a filter over a failed command's output is not evidence (`passes/claims.md`, *Evidence that isn't*).
@@ -90,7 +90,7 @@ Run these over the diff and collect findings:
 Run the independent passes in parallel where the tooling allows.
 
 ## Step 3.5 — Exercise it
-Whenever the changed behavior can run locally (user-facing or not: an app screen, a command, a server route), run it as `passes/exercise.md` says, from *this* checkout. For a fix, "works as intended" means the defect is gone. Name the states you exercised in the report, and what stayed unverified, so the PR can record the run. When it can't run locally, say why; "didn't run it" when it could have run blocks the merge (`fd-pr-merge` checks), rather than shipping as unverified. A setup gap (missing secrets, stale dependencies, an expired login) isn't a why: set it up, or ask the user for the one step only they can take. With `--task-slug`, append each friction note the pass asks for to the task ledger's `e2e_friction`.
+Whenever the changed behavior can run locally, user-facing or not, run it as `passes/exercise.md` says, from *this* checkout. For a fix, "works as intended" means the defect is gone. Name the states you exercised in the report, and what stayed unverified, so the PR can record the run. When it can't run locally, say why; "didn't run it" when it could have run blocks the merge (`fd-pr-merge` checks), rather than shipping as unverified. A setup gap (missing secrets, stale dependencies, an expired login) isn't a why: set it up, or ask the user for the one step only they can take. With `--task-slug`, append each friction note the pass asks for to the task ledger's `e2e_friction`.
 
 ## Step 3.6 — Second opinion, different model
 
@@ -99,7 +99,7 @@ Follow `passes/second-opinion.md`. Here the payload is `git diff $(git merge-bas
 ## Step 4 — Triage & fix (loop)
 Triage fix-now vs batch:
 - **Check the claim before acting on it.** A finding that asserts absence, equivalence, redundancy or the like gets checked as `passes/claims.md` says before you fix it: a wrong "this is redundant" becomes a fix that deletes load-bearing code.
-- **Fix now** — clear, bounded, and you can verify the fix (obvious bugs, a missing `const`, a reuse the simplify pass surfaced, a genuine a11y defect, a query hoisted out of a loop). Apply, then re-run the relevant Step-2 check. A finding that two readers of the same value (a flag's targeting attribute, a plan, a cache key) can now disagree is fix-now when one side would offer what the other refuses, however rare: deferring it as "its own change" ships the bug.
+- **Fix now** — clear, bounded, and you can verify the fix. Apply, then re-run the relevant Step-2 check. A finding that two readers of the same value can now disagree is fix-now when one side would offer what the other refuses, however rare: deferring it as "its own change" ships the bug.
 - **Batch** — anything ambiguous, opinion-driven, cross-cutting, or where the "fix" needs a judgment call (including a Sonar/linter rule that fights another). Present these to the user with `file:line` + why-unsure; don't guess.
 - After applying fixes, **re-review the changed areas** — don't stop at one pass; a fix can introduce a new issue. Loop Steps 2–4 until the automated gates are green and no clear findings remain.
 
@@ -139,7 +139,7 @@ What actually recurs here:
 - **A fix the loop kept making** that the code could have been written right for in the first place.
 
 Route by **portability**, which decides the file:
-- **Repo- or employer-specific mechanics** (the actual command, a nested pipeline, a host) → `verification_addenda` or another key in `~/.agents/local/config.json`. This skill travels between jobs; a build command naming a private package doesn't belong in it.
+- **Repo- or employer-specific mechanics** (the actual command, a nested pipeline, a host) → `verification_addenda` or another key in `~/.agents/local/config.json`. This skill travels between jobs.
 - **A procedure that recurs on one project** → a project skill (global rule 13).
 - **A convention that's the user's own taste** (they corrected something the review let through, or waved off something it flagged as theirs) → `passes/personal-conventions.md`, the personal layer, rather than the shared passes.
 - **A lesson that would hold at any job** → the relevant section of this skill, or, when it's about a check itself, its file in `passes/`. `fd-pr-review` reads those too, so word the lesson for both: what the check looks for, not what happens to the finding here. A changed pass means checking the `fd-write-code` principle that cites it still agrees (`CLAUDE.md`).
@@ -155,6 +155,6 @@ Then log the run as `../fd-usage-insights/refs/run-log.md` says, whether or not 
 ## Hard constraints
 - Review *your* changes only; don't wander outside the diff hunting for unrelated issues (that's not the job, and it inflates scope).
 - Don't invent findings to seem thorough — a clean diff is a valid result.
-- Fix at the right layer: a real product bug the change exposes is fixed in source, not papered over in a test. For a problem *outside the task* — and the task decides that, since a refactor's whole point is changing existing code — take it only if it's a genuinely quick win; otherwise batch it rather than silently widening the diff.
+- Fix at the right layer: a real product bug the change exposes is fixed in source, not papered over in a test. For a problem *outside the task* — and the task decides that — take it only if it's a genuinely quick win; otherwise batch it rather than silently widening the diff.
 - When the change bundles fixes for several diagnosed causes, or its commit message or description repeats an inherited account of what went wrong, check each cause as `passes/claims.md` (*Causation*) says before it ships. A fix for a cause that doesn't exist still passes every test written for it.
 - Never bypass a check to make it pass.

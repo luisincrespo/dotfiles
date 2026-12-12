@@ -39,7 +39,7 @@ Code, say this skill drives Claude Code's loop, cron and messaging tools, and st
 3. **Stop everything this session has running:** a pending self-paced wakeup (`ScheduleWakeup`
    with `stop: true`), its cron jobs (`CronList`, then `CronDelete`), monitors, background commands
    and workflows (`TaskList`, then `TaskStop`), and background subagents. A dev server started
-   outside the session's tasks (a detached stack, say) is the user's: leave it, and mention it.
+   outside the session's tasks is the user's: leave it, and mention it.
 4. **Summarize, as your last message**, short enough to read in the agents dashboard:
    - what got done today;
    - what's in flight: each PR or branch, its state, and what it's waiting on;
@@ -47,9 +47,9 @@ Code, say this skill drives Claude Code's loop, cron and messaging tools, and st
    - the next step tomorrow;
    - what was stopped, in a line.
 
-   End with a `needs input:` line saying what brings it back ("say you're back to resume"), never
-   `result:`. The agents list reads that last line, and `result:` shows the session as done, so a
-   paused one drops out of sight.
+   End with a `needs input:` line saying what brings it back, never `result:`. The agents list
+   reads that last line, and `result:` shows the session as done, so a paused one drops out of
+   sight.
 
 Then wait. Until the user says they're back, a task notification or a message from another
 session changes nothing: note it for the morning, re-arm nothing, and reply in a line at most.
@@ -60,8 +60,7 @@ On "I'm back", "resume", or `/fd-eod --back`: read the note, re-arm each thing i
 recorded arguments, mention anything that arrived overnight, then carry on from the next step.
 Re-arm nothing for an `fd-deliver` task another session took over meanwhile: check the hold first,
 as `../fd-deliver/refs/ledger.md` says. Delete the note, and report in a line what you re-armed and
-each task you left alone, with the session that took it over and the machine `hold` named: "Re-armed
-the watch on PR 12. Left acme-web-1 alone: web-abc-7 took it over on your laptop."
+each task you left alone, with the session that took it over and the machine `hold` named.
 
 ## Fleet mode
 
@@ -69,11 +68,12 @@ With `--all`, from any session or typed in the `claude agents` dashboard (which 
 session to run it):
 
 1. List the background sessions from `ListAgents`, leaving out this one. With `--back`, that isn't
-   enough: a paused session's process can stop overnight, and `ListAgents` only shows running ones
-   (three of five were missing, Nov 18). Also take every row of `claude agents --json --all` whose
-   job folder still holds `tmp/eod-resume.md`. One with no `pid` comes back with `cd <its job's
-   state.json cwd> && claude --bg --resume <its sessionId>`, which wakes it under the same ID when
-   that folder is trusted; for an untrusted one, give the user that command to run in a terminal.
+   enough: a paused session's process can stop overnight, and `ListAgents` only shows running ones.
+   Also take every row of `claude agents --json --all` whose job folder still holds
+   `tmp/eod-resume.md`. One with no `pid` comes back with
+   `cd <its job's state.json cwd> && claude --bg --resume <its sessionId>`, which wakes it under
+   the same ID when that folder is trusted; for an untrusted one, give the user that command to run
+   in a terminal.
    A finished task's old note (`state` "done") needs nothing: leave it.
 2. Send each one, with `SendMessage`, "Run the fd-eod skill: stop at a good point, stop everything
    until I'm back, and leave your summary." With `--back`: "Run the fd-eod skill with --back: I'm

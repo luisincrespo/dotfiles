@@ -35,9 +35,9 @@ from. Then the new code does it right and says why it differs.
 
 ## What to look for
 
-- **Responsibilities.** Each new unit does one job a reader can name. A function or component that
-  fetches, transforms, decides and renders is worth a look, not a finding by itself: it's one when
-  splitting it would make a named change or test easier.
+- **Responsibilities.** Each new unit does one job a reader can name. A unit that does several jobs
+  is worth a look, not a finding by itself: it's one when splitting it would make a named change or
+  test easier.
 - **Boundaries.** Logic sits in the layer that owns it, and the change uses another module through
   its interface rather than reaching into its internals.
 - **Coupling.** What else has to change when this does: a rule repeated in several places, two
@@ -45,14 +45,14 @@ from. Then the new code does it right and says why it differs.
 - **Extension, for the known next steps.** Would the next planned change mean editing this code in
   several places, or adding to it in one? The reverse is a finding too, with evidence: an
   abstraction, option or layer that nothing in the current requirements uses and that adds a named
-  cost (a case to handle, a layer to read through). Not knowing the plans isn't that evidence.
+  cost. Not knowing the plans isn't that evidence.
 - **Robustness as a structure.** Failures handled the same way throughout, one owner for each piece
   of state, invariants kept in one place. A single bug is the correctness pass's; a design that makes
   that kind of bug easy to write is this one's.
-- **Endpoints.** A failure returned as a success, like a 200 with a `success: false` body, hides it
-  from status-code monitoring and from anything that only sees thrown errors. And when the change
-  already breaks a request shape, check that the route and field names still say what it does now:
-  renaming later is a second break for every caller.
+- **Endpoints.** A failure returned as a success hides it from status-code monitoring and from
+  anything that only sees thrown errors. And when the change already breaks a request shape, check
+  that the route and field names still say what it does now: renaming later is a second break for
+  every caller.
 - **Readability at the level of the change.** Could a reader new to it find where to start and
   follow the flow? Names of modules and types that say what they are, not how they were built.
 
@@ -62,8 +62,7 @@ Duplication and the level of abstraction inside one function are `/simplify`'s i
 ## The bar for a finding
 
 Each finding names **a concrete change or failure the current shape makes harder, and roughly how
-much harder**: "adding the second provider the ticket mentions means editing these three switch
-statements", not "this could be cleaner". When the cost can't be named, it's taste: leave it out.
+much harder**. When the cost can't be named, it's taste: leave it out.
 
 Prefer the smallest change that removes the cost, and say what it would take. A redesign is rarely
 the right ask for the change at hand; when it is the right answer, it's usually a follow-up, not a

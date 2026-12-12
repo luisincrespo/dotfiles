@@ -3,7 +3,7 @@
 Loaded by the `pr-*` skills when a created/updated MR/PR changes components that have co-located Storybook stories. Goal: capture each in-scope story as a PNG so reviewers can see the UI change.
 
 Two distinct jobs live here:
-- **Capture & deliver** (Steps 1–6) — runs at create time (Phase -2.5). On **GitHub** it captures the PNGs to an easy-to-find local folder and hands off to the user to attach via the GitHub UI (the old assets-branch + raw-URL approach was removed — it didn't render reliably). On **GitLab** it additionally auto-embeds them via the uploads API.
+- **Capture & deliver** (Steps 1–6) — runs at create time (Phase -2.5). On **GitHub** it captures the PNGs to an easy-to-find local folder and hands off to the user to attach via the GitHub UI (not an assets branch with raw-URL images, which don't render reliably). On **GitLab** it additionally auto-embeds them via the uploads API.
 - **Organize & resize** (Step 7) — runs **on request** ("organize the screenshots", "make them smaller/readable") after the user has pasted images into the description. Platform-agnostic; rewrites the existing image refs in the description to a tidy, reviewer-friendly layout with sane widths.
 
 Interactive (permission prompts are acceptable). Never runs inside the polling loop. If any capture step fails, **do not block MR creation** — skip screenshots and batch a one-line note.
@@ -15,7 +15,7 @@ Interactive (permission prompts are acceptable). Never runs inside the polling l
 
 ## Step 1 — Resolve in-scope stories
 
-- For each file in `changed_components`, look for a co-located story: same directory, same basename, `*.stories.tsx`/`*.stories.jsx` (e.g. `src/Foo/Foo.tsx` → `src/Foo/Foo.stories.tsx`). Keep the ones that exist → `story_files`.
+- For each file in `changed_components`, look for a co-located story: same directory, same basename, `*.stories.tsx`/`*.stories.jsx`. Keep the ones that exist → `story_files`.
 - If `story_files` is empty → return "no in-scope stories"; caller skips screenshots.
 - Group `story_files` by owning package: walk up from each story file to the nearest dir containing a `.storybook/` folder (or a `package.json` whose `nx`/project has a `storybook` target) → `pkg`. Most PRs touch one package; handle multiple by repeating Steps 2–4 per package.
 

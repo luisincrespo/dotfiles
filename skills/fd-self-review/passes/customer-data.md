@@ -40,12 +40,10 @@ Missing documentation isn't a finding by itself.
 ## What to look for
 
 - **Data deletion can't reach.** Trace how the applicable deletion would find each new store or
-  copy, and report one it can't: a table with no path to its owner, objects nothing maps back to the
-  item or customer, an index or embedding that survives the deletion of the document it came from.
-  The key's format proves nothing either way: report the unreachable copy, not the random id. For an
-  object several owners share, check that each owner's reference goes and the last owner's removal
-  cleans it up. A vendor copy counts when it outlives the deletion deadline and no purge, expiry or
-  zero-retention setting already covers it.
+  copy, and report one it can't. The key's format proves nothing either way: report the unreachable
+  copy, not the random id. For an object several owners share, check that each owner's reference
+  goes and the last owner's removal cleans it up. A vendor copy counts when it outlives the deletion
+  deadline and no purge, expiry or zero-retention setting already covers it.
 - **Data that outlives its purpose.** A cache key, temp file, queue message or intermediate artifact
   holding customer data with no expiry, cleanup or cascade, when the feature needed it only briefly;
   a copy that survives the retention or deletion deadline that applies to it, with no established
@@ -55,9 +53,8 @@ Missing documentation isn't a finding by itself.
   whether backups expire as the repo's process says. Removing records from backups one by one isn't
   the bar where an established expiry process applies.
 - **Data going somewhere nobody meant it to.** Customer data, personal or not, sent to a destination
-  outside the product that wasn't receiving it, or more of it to one that was (the full document
-  where only titles went before); customer data copied into a place people outside the customer can
-  reach, like a test fixture or seed copied from production.
+  outside the product that wasn't receiving it, or more of it to one that was; customer data copied
+  into a place people outside the customer can reach.
 - **Kept beyond its purpose.** Fields or a raw original stored past what the feature's established
   purpose needs. That no code in the repo reads a field, or that the original is kept beside what was
   derived from it, isn't enough by itself: reprocessing, recovery or another consumer can need it.
@@ -71,24 +68,18 @@ cause once, under the pass that owns it.
 ## The bar for a finding
 
 Each finding names **the data, where it lands, and what fails, measured against the repo's own
-contract or mechanism**: "deleting an account leaves its uploaded receipts in the `receipts/`
-bucket: nothing maps a receipt id back to its account, and the deletion job only walks account
-prefixes", or "full invoice PDFs now go to the OCR provider, which until now only received
-totals". Not "consider data retention" or "is this GDPR-compliant?": a finding says what
-can't be deleted, what lives too long, or what goes where it shouldn't.
+contract or mechanism**. A finding says what can't be deleted, what lives too long, or what goes
+where it shouldn't.
 
-Ask only when one fact you can't check decides a concrete issue, like whether the provider's
-retention is already set to zero. An evidenced transfer of customer data to an outside destination
-nobody meant to receive it is the exception: it's a finding on sight.
+Ask only when one fact you can't check decides a concrete issue. An evidenced transfer of customer
+data to an outside destination nobody meant to receive it is the exception: it's a finding on sight.
 
 ## Why it's a pass of its own
 
 These defects escape feature tests unless something checks deletion, retention and destinations on
-purpose. The feature works and the data is there; the gap shows months later, as a deletion request
-nobody can fully honour because the copies weren't tracked, a cache still holding last year's
-documents, or a vendor holding data no agreement covers. Fixing it then means finding every copy
-after the fact. Agent-written code produces these readily, since a task says what to store and
-rarely when to forget it.
+purpose. The feature works and the data is there; the gap shows months later. Fixing it then means
+finding every copy after the fact. Agent-written code produces these readily, since a task says what
+to store and rarely when to forget it.
 
 ## Left to the skill running it
 

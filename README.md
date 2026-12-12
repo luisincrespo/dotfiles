@@ -58,14 +58,12 @@ copy of what changed, and copies in a chat app that are behind their skill. `mai
 which lands changes to this repo pair, runs it every time.
 
 **Breaking changes catch themselves up.** When a change upstream would break what lives outside
-this repo (a skill renamed, a file the personal layer overrides moved, a config key renamed), it
-comes with a migration in [`migrations/`](./migrations/README.md). `start` runs each one this
-machine hasn't, once: it renames and moves what's yours to match (your companion's files, your
-config and project skills, hook configs and shell aliases that name the skills), backs up what isn't
-in git and commits what is, then says what's left that it can't do, such as restarting sessions
-that still know the old names. `flight-deck changes` lists them all and which have run here;
-`flight-deck migrate --dry-run` shows what one would change. The installer won't run while one is
-pending.
+this repo, it comes with a migration in [`migrations/`](./migrations/README.md). `start` runs each
+one this machine hasn't, once: it renames and moves what's yours to match (your companion's files,
+your config and project skills, hook configs and shell aliases that name the skills), backs up what
+isn't in git and commits what is, then says what's left that it can't do. `flight-deck changes`
+lists them all and which have run here; `flight-deck migrate --dry-run` shows what one would change.
+The installer won't run while one is pending.
 
 Drift is what the split can't prevent on its own. The split keeps your layer out of the way of
 the platform's (*Make it yours*, below), so a `git pull` here has nothing to merge. It holds as
@@ -91,8 +89,7 @@ adapters under `tools/` are the only vendor-specific parts.
 That holds for skills too. A skill belongs in `skills/` when what it does makes sense in any
 harness, even if it uses a Claude Code tool where one exists; most fall back gracefully elsewhere.
 It belongs in `tools/claude/skills/` when its whole purpose is a Claude Code mechanism, so another
-harness has nothing to fall back to: `fd-respawn`, which restarts a Claude Code background session,
-is the first.
+harness has nothing to fall back to.
 
 A skill that only makes sense on one project, because it names that employer's buckets, paths or
 tickets, belongs in neither repo: this one publishes, and the private one's leak guard blocks
@@ -103,9 +100,9 @@ skill rather than walking through it again (the self-educate rule in `AGENTS.md`
 
 Skills share text the way code shares a module. A checklist two skills apply lives once, in the
 folder of the skill that owns it, and the other reads it from there. `skills/fd-self-review/passes/`
-holds every check `fd-self-review` and `fd-pr-review` both run, from cost to the second-model
-review: each file says what the check looks for and when it applies, and each skill decides what a
-finding becomes, a fix in one and a drafted comment in the other. A pass loads only when it runs.
+holds every check `fd-self-review` and `fd-pr-review` both run: each file says what the check looks
+for and when it applies, and each skill decides what a finding becomes, a fix in one and a drafted
+comment in the other. A pass loads only when it runs.
 Pointing at a sibling's step also works for a rule, but loads that whole skill to read one
 paragraph. Don't give shared files a folder of their own under `skills/`, because `install.sh`
 links every directory there as a skill.
@@ -147,11 +144,10 @@ standard anyway.
 
 The skills and config here, and the sessions launching from them, make up **the flight deck**. Most
 of those sessions are sorties: a task launches, and lands when its work merges (`fd-deliver`,
-`fd-pr-review`). Some are deck crews, each holding a standing role on a project, such as its rollout
-or its tracking, with a lead for the project as a whole (`fd-own`). One role sits above the
-projects: the **Air Boss**, which keeps the deck itself ready, landing the skill changes sessions
-make and trimming the skills that grow (`fd-maintain`), and takes what no project owns or every
-session must hear, such as a hold on launches (a merge freeze).
+`fd-pr-review`). Some are deck crews, each holding a standing role on a project, with a lead for the
+project as a whole (`fd-own`). One role sits above the projects: the **Air Boss**, which keeps the
+deck itself ready, landing the skill changes sessions make and trimming the skills that grow
+(`fd-maintain`), and takes what no project owns or every session must hear, such as a merge freeze.
 
 It runs on any harness that reads `AGENTS.md` and Agent Skills (Claude Code, Codex, Gemini CLI,
 Cursor, Devin), locally or in the cloud. A harness with fewer features flies it by hand in places:

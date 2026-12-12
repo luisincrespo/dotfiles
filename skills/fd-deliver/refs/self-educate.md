@@ -32,19 +32,19 @@ holding:
 - **Consequential?**: whether it adds, removes or reorders a step, or changes when a skill asks,
   publishes, merges, files or sends (global rule 13).
 
-Then say in a line that the lesson is waiting for the Air Boss. When sessions wrote lessons straight
-into the public repo, each incident they cited as an anchor carried the job it came from; with one
-writer, that check happens in one place.
+Then say in a line that the lesson is waiting for the Air Boss. With one writer, the check that
+nothing from the job reaches the public repo happens in one place.
 
 ## For the Air Boss: writing a lesson in
 
 `fd-maintain` Step 1 reads each lesson note, writes the edit, and deletes the note:
 
 - **Nothing from the job lands in the public repo.** No product nouns, code names, paths, people,
-  work dates, or figures that describe the employer's codebase. An anchor says what can happen ("a
-  PR can merge seconds after a freeze is posted"), not what happened at work, and an example uses a
-  made-up domain (the repo's is invoicing). A lesson that only makes sense with the specifics goes
-  to the skill's `refs/yours.md` in the companion instead.
+  work dates, or figures that describe the employer's codebase. No examples either: no sample text,
+  no "say" or "e.g." asides, no story of what happened. State the rule and its reason. Usage docs
+  for the flight deck itself (a command, a flag, a config key) stay, kept generic, and the voice
+  skill's examples live in the companion. A lesson that only makes sense with the specifics goes to
+  the skill's `refs/yours.md` in the companion instead.
 - Prefer refining an existing line to adding one, and if a section grows, cut a sentence elsewhere.
 - Consequential → ask the user first (global rule 13); otherwise write it and say what changed.
 

@@ -41,10 +41,10 @@ UX judgments are the most subjective of any pass, so anchor each one in somethin
 
 - **Every state the change creates**: loading, empty, error, success, disabled, partial. Also long
   text, many items, zero items, and a slow or failed request. Also every state the flow can start
-  from: an action offered on something already in its target state (sharing what's already shared)
-  is a state of its own. A missing state is the most common finding and the least subjective one;
-  raise the state, not just its first symptom. A read-only or locked view still lets people select
-  and copy what it shows: `pointer-events: none` or `inert` over the content takes that away.
+  from: an action offered on something already in its target state is a state of its own. A missing
+  state is the most common finding and the least subjective one; raise the state, not just its first
+  symptom. A read-only or locked view still lets people select and copy what it shows:
+  `pointer-events: none` or `inert` over the content takes that away.
 - **Feedback.** After an action, can the user tell it worked, failed, or is still running? Is an
   error message something they can act on?
 - **Safety.** A destructive or expensive action can be undone, or asks first. Work in progress
@@ -62,13 +62,11 @@ re-render costs is [`cost.md`](cost.md)'s.
 
 ## The bar for a finding
 
-Each finding names **a concrete user scenario, what they'd see, and what it's measured against**:
-"a new account with no invoices shows a blank panel; the existing Customers list shows an empty
-state with a create button", not "the empty case feels off". Without a reference (a rule in the
-project's guidance, an existing pattern, the design, the ticket), it's an opinion: raise it as a
-question, and never as a fix. A rule in the project's guidance is the strongest reference: a
-finding against one cites it by name, and an explicit violation is always raised, however the
-reviewing skill words it.
+Each finding names **a concrete user scenario, what they'd see, and what it's measured against**.
+Without a reference (a rule in the project's guidance, an existing pattern, the design, the ticket),
+it's an opinion: raise it as a question, and never as a fix. A rule in the project's guidance is the
+strongest reference: a finding against one cites it by name, and an explicit violation is always
+raised, however the reviewing skill words it.
 
 ## Does a designer need to see it?
 
@@ -77,9 +75,8 @@ surface, a new pattern, or a significant visual change, which rules and existing
 settle; this pass catches what they can, and doesn't stand in for design judgment on a big change.
 It's a call for the user, not the author: who to bring in, and how, is theirs to decide.
 
-A behaviour that's also a bug, such as a double submit creating two copies, is one finding: the
-correctness one, with the user scenario added. Raise a separate UX finding only for a problem of
-its own.
+A behaviour that's also a bug is one finding: the correctness one, with the user scenario added.
+Raise a separate UX finding only for a problem of its own.
 
 ## Why it's a pass of its own
 

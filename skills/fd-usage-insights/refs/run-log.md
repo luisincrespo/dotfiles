@@ -5,8 +5,8 @@ nothing bit and nothing slipped: that's how a reader tells "no rule mattered" fr
 logged". A skill that runs for days, a watch or a standing role, logs each unit of work it finishes
 (a round that landed something, a request handled) and skips the ones where nothing happened. Under
 `fd-deliver`, each stage logs its own run and `fd-deliver` logs its own: a line isn't handed up the
-way a lesson is. A skill read inside another's run, such as `fd-write-code`, logs nothing itself:
-its rules' hits go on the line of the skill that was running.
+way a lesson is. A skill read inside another's run logs nothing itself: its rules' hits go on the
+line of the skill that was running.
 
 Write it with `log_run.py`, in the `fd-usage-insights` skill's folder (`../fd-usage-insights/` from
 the running skill's), which gets the format right:
@@ -29,7 +29,7 @@ reviewer, CI, or this run itself, late (`self`). Name the file whose rule or che
 caught it, or `""` when none covers it, and say whether it was captured: an edit made, or a lesson
 handed up to `fd-deliver`, both count. Only the run it surfaced in logs it, so a skill that called
 another logs only what that one didn't: `fd-deliver` what no stage did, `fd-pr-review` what its
-`fd-my-voice` drafts didn't (one correction logged by both counted twice, Dec 8). A miss nothing
-covers and nobody captured is the most useful line in the log: a lesson not yet written.
+`fd-my-voice` drafts didn't. A miss nothing covers and nobody captured is the most useful line in
+the log: a lesson not yet written.
 
 Keep each `what` and `changed` to a line, with no secrets or customer data.

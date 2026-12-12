@@ -11,7 +11,7 @@ implying it ran: a watch nothing re-runs isn't a watch.
 
 | Capability | Claude Code | Used by | Without it |
 |---|---|---|---|
-| **Find a sibling skill's files** | the skill's base dir | every skill | Resolve from the skill's own folder (`../<skill>/…`), never from one harness's config folder: only the Claude Code installer makes `~/.claude/skills`, and a cloud session read every PR as frozen without it (Dec 10) |
+| **Find a sibling skill's files** | the skill's base dir | every skill | Resolve from the skill's own folder (`../<skill>/…`), never from one harness's config folder: only the Claude Code installer makes `~/.claude/skills` |
 | **Self-paced wakeup**, one per session | `Skill(loop)`, `ScheduleWakeup` | `fd-pr-babysit`, `fd-deliver` B4, `fd-pr-review`'s watch, `fd-maintain`, `fd-own` | Run one cycle (`--once`), save its state, and end the turn with when the next check is due and the command that runs it. Something outside the session can re-run it: the harness's scheduled tasks, or cron running the harness headless (the adapter in `tools/<harness>/` says how) |
 | **Event watch**: a command polled, waking the session when its output changes | `Monitor` | the same | Compute the signature on each wakeup instead, against the last one saved beside the state file, so nothing that changed between cycles is missed |
 | **Schedule days out** | session cron | `fd-own`'s duties | Keep each due time in the role's notes, and run what's due whenever the role starts or wakes |

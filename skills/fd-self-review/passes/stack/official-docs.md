@@ -6,19 +6,16 @@ check too; that pass builds on this one with what the docs don't settle.
 
 ## When it applies
 
-When the diff changes code in or for a specific language, framework, library or tool: a GraphQL
-schema or operations, a React component, SQL migrations, Terraform, a CI workflow, a test
-framework's config, a library's API used in a new way. The repo's main language counts only where
-the change relies on something its version decides (new syntax, a changed default, a deprecated
-API). No tool-specific code at all → it doesn't apply.
+When the diff changes code in or for a specific language, framework, library or tool, including its
+config, or uses a library's API in a new way. The repo's main language counts only where the change
+relies on something its version decides (new syntax, a changed default, a deprecated API). No
+tool-specific code at all → it doesn't apply.
 
 ## What to know first
 
 - **The version in use, and what sits on top.** Read it from the manifest, lockfile or toolchain
-  file, and note anything layered over the tool that changes its rules: for GraphQL, the server
-  library, a federation spec, the codegen setup; for SQL, the database and its version. The
-  defaults the app configures count too (a client's default options decide what an error or a
-  refetch returns): check claims, and the tests, under those, not a test harness's.
+  file, and note anything layered over the tool that changes its rules. The defaults the app
+  configures count too: check claims, and the tests, under those, not a test harness's.
 - **The tool's own docs for that version, not memory.** Its reference or spec, and the
   best-practices or migration guide it publishes, where it has one. Read only the pages that bear
   on what the diff uses. Prefer the project's own docs; reach for anything else only where they're
@@ -31,10 +28,9 @@ API). No tool-specific code at all → it doesn't apply.
 - **APIs the version deprecated or removed**, or a feature the version doesn't have yet.
 - **Behaviour the docs describe differently from what the code assumes**: a default, an error or
   null case, ordering, transactions, caching, what happens on retry.
-- **Patterns the docs advise against, for the reason they give**, and practices they recommend
-  that the change departs from where it matters. For GraphQL, nullability, pagination, errors and
-  evolving a schema without breaking clients are where its own guidance says the most; check what
-  it actually says for the case at hand before raising one.
+- **Patterns the docs advise against, for the reason they give**, and practices they recommend that
+  the change departs from where it matters. Check what they actually say for the case at hand before
+  raising one.
 - **Changes the docs call breaking for whoever consumes them**: other services, clients, saved
   queries, existing data.
 

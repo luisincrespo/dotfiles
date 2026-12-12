@@ -39,9 +39,9 @@ copy already there.
 
 ## Step 3 — Upload through Claude in Chrome
 
-**Since Nov 25, Claude in Chrome refuses claude.ai's Settings, Customize and Plugins pages under any
-permission setting, so the upload is the user's.** Open the copy's page for them (`open <url>`; a
-first upload's is the upload page below), copy the archive to the surface's `handoff_folder` when
+**Claude in Chrome refuses claude.ai's Settings, Customize and Plugins pages under any permission
+setting, so the upload is the user's.** Open the copy's page for them (`open <url>`; a first
+upload's is the upload page below), copy the archive to the surface's `handoff_folder` when
 local config sets one (readable only by the user), reveal it there with `open -R <archive>`, else in
 the build folder, give them the clicks the steps below describe, and wait for them to say the scan
 passed. A copy in the handoff folder is theirs to delete after the upload.
@@ -58,14 +58,12 @@ again.
 3. **A refresh:** open the copy's own page, `https://claude.ai/customize/skills/yours/id/<skill_id>`,
    with the `skill_id` its entry in `~/.agents/local/state/chat-uploads.json` records (the
    `skill_…` id in the page's URL; record it there after a first upload), else from the skills list
-   (Yours). Its ⋯ › Upload new version (Replace until Dec 9) keeps the same skill, instead of
-   removing it and uploading again; the ⋯ on the list row doesn't have it, and is the one people
-   find first. Its file picker greys out `.zip` and takes the build's `.skill`. The previous
-   version stays in use until the new one's scan passes. A "Caution" from an earlier scan ("may
-   send your files or messages to an outside service", for a skill that drafts messages) doesn't
-   block use. It refuses an archive under another name ("Skill name mismatch"), so a changed
-   `upload_name` goes through ⋯ › Rename first, which keeps the same skill, then Upload new
-   version.
+   (Yours). Its ⋯ › Upload new version keeps the same skill, instead of removing it and uploading
+   again; the ⋯ on the list row doesn't have it, and is the one people find first. Its file picker
+   greys out `.zip` and takes the build's `.skill`. The previous version stays in use until the new
+   one's scan passes. A "Caution" from an earlier scan doesn't block use. It refuses an archive
+   under another name ("Skill name mismatch"), so a changed `upload_name` goes through ⋯ › Rename
+   first, which keeps the same skill, then Upload new version.
 4. A security scan runs before the copy can be used, and the list shows it as "In review" meanwhile;
    the page says a minute or two, but scans have taken seven to ten minutes. Don't hold the session
    on it: check back later (`fd-maintain`'s next round will do). Once it passes, check it's
@@ -82,11 +80,10 @@ the archive with `open -R <archive>`, tell the user the clicks, and wait for the
 it. Never before: a failed upload recorded as done hides a stale copy. To tell it has passed
 without the page, look at the copy Claude Code syncs down under
 `~/.claude/skills/synced/*/<upload_name>/`: a live version syncs there within minutes, so a line
-only the new build has (a rule added since the last upload) shows the scan passed.
+only the new build has shows the scan passed.
 
 ## Self-educate
 
-The page is the fragile part. When a step behaved differently from what's written here (a path, a
-button, whether a copy can be replaced in place, a limit the upload enforced, a folder the chat
-couldn't read), fix the step, or `package.py` when it's the archive that has to change, and say what
-changed. Then log the run as the `fd-usage-insights` skill's `refs/run-log.md` says.
+The page is the fragile part. When a step behaved differently from what's written here, fix the
+step, or `package.py` when it's the archive that has to change, and say what changed. Then log the
+run as the `fd-usage-insights` skill's `refs/run-log.md` says.

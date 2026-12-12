@@ -47,30 +47,26 @@ Say so in one line rather than skipping it silently.
   be tied to the request that started it. Changed error handling that discards the cause, stack or
   correlation fields an existing way of diagnosing relies on.
 - **Broken readers.** A renamed or removed event, metric or log line that a dashboard, alert,
-  experiment or another service still reads. A changed property name, type or unit (ms → s) counts
-  too: the reader keeps working and reports the wrong thing. So does a sampling or filter change
-  that quietly stops a signal reaching them.
-- **Signals that lie.** An event sent before the action it reports succeeds ("saved" on click, not
-  on the server's answer), counted more often than what it reports (once per retry or re-render when
-  readers count it once per action), or attributed to the wrong user or workspace. A success log on a
-  path that can still fail.
-- **Leaks.** Secrets, tokens and sensitive payloads nobody meant to send (whole request bodies, text
-  a user typed, contact details) in a log line, event property, span attribute or error report.
-  Personal fields go by the repo's telemetry schema and redaction rules: an identifier it already
-  sends on purpose isn't a leak.
-- **Unbounded volume.** A value with no ceiling (a user id, a URL, a raw error message) as a metric
-  tag, which adds a series per value; a dynamic span name, which breaks trace grouping; a log or
-  event per item in a loop that grows with data.
+  experiment or another service still reads. A changed property name, type or unit counts too: the
+  reader keeps working and reports the wrong thing. So does a sampling or filter change that quietly
+  stops a signal reaching them.
+- **Signals that lie.** An event sent before the action it reports succeeds, counted more often than
+  what it reports, or attributed to the wrong user or workspace. A success log on a path that can
+  still fail.
+- **Leaks.** Secrets, tokens and sensitive payloads nobody meant to send in a log line, event
+  property, span attribute or error report. Personal fields go by the repo's telemetry schema and
+  redaction rules: an identifier it already sends on purpose isn't a leak.
+- **Unbounded volume.** A value with no ceiling as a metric tag, which adds a series per value; a
+  dynamic span name, which breaks trace grouping; a log or event per item in a loop that grows with
+  data.
 - **Convention breaks that matter.** A name, level or raw client call that differs from the repo's
-  scheme in a way that changes what's collected, how it's read, or what's redacted: a direct call
-  that skips the helper's redaction, an error logged at debug that alerts never see. A difference
+  scheme in a way that changes what's collected, how it's read, or what's redacted. A difference
   with no such effect is not a finding.
 
 **When the exercise pass ran the change** ([`exercise.md`](exercise.md)), check that each new or
 changed signal came out as the code intends (count, timing and properties, under whatever sampling
-or batching the repo uses), in whatever the repo shows locally (a dev event log, the console, the
-logger's output). Say which findings you saw at runtime and which you read in code; paths you didn't
-run stay unverified.
+or batching the repo uses), in whatever the repo shows locally. Say which findings you saw at
+runtime and which you read in code; paths you didn't run stay unverified.
 
 **Each root cause goes to one pass.** This one owns whether signals are right, delivered and
 affordable to collect; [`cost.md`](cost.md) owns what instrumenting costs the application at
@@ -81,27 +77,22 @@ stays, whether deletion reaches it, and what leaves the product outside telemetr
 ## The bar for a finding
 
 Each finding names **the question nobody could answer, or the reader that breaks, and what it's
-measured against**: "nobody could tell how many payouts fail at the processor step: the flow emits
-started and completed but nothing on failure, and the ticket's success metric is the failure rate",
-or "the `payout_duration` metric is renamed, and the payout-latency monitor still queries the old
-name". An unbounded-volume finding names what grows and roughly how much: "one series per customer,
-so one more per signup". Not "this could use more logging": a signal nobody reads is noise.
+measured against**. An unbounded-volume finding names what grows and roughly how much. A signal
+nobody reads is noise.
 
 Without a reader or a reference (the ticket's metric, a named dashboard or alert, a diagnosis the
 team relies on, or for usage the neighbouring flows' events), leave it out. Ask only when one fact
-you couldn't check decides it, like whether anything still reads a renamed event. Two exceptions. A
-secret or an unintended sensitive payload is a finding on sight. A new user-facing flow with no
-usage signal and nothing to measure it against isn't dropped: it becomes a question for the user,
-what should be tracked for it, since that's their call or the author's (*Left to the skill running
-it*). Most tickets name no metric, so dropping it there leaves product usage unchecked.
+you couldn't check decides it. Two exceptions. A secret or an unintended sensitive payload is a
+finding on sight. A new user-facing flow with no usage signal and nothing to measure it against
+isn't dropped: it becomes a question for the user, what should be tracked for it, since that's their
+call or the author's (*Left to the skill running it*). Most tickets name no metric, so dropping it
+there leaves product usage unchecked.
 
 ## Why it's a pass of its own
 
 Missing and broken signals fail silently, and late. Tests pass and the feature works; the gap shows
-weeks later as a dashboard flat at zero after a rename, an incident nobody can diagnose, or an
-experiment that can't be read. Every other pass checks what the code does, not what it tells anyone.
-Agent-written code leaves the gap readily: the task describes the behaviour, rarely the events, and a
-renamed function takes its log line's name with it.
+weeks later. Every other pass checks what the code does, not what it tells anyone. Agent-written
+code leaves the gap readily: the task describes the behaviour, rarely the events.
 
 ## Left to the skill running it
 

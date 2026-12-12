@@ -88,13 +88,12 @@ repo's hooks stay authoritative, so the two can't drift — don't edit the copy.
 | **Merged on install** | the keys in `settings.stable.json` and `global.stable.json` | Preferences that should hold on every machine |
 | **Yours alone** | everything else in `settings.json` and `~/.claude.json`; `local/config.json`; `local/commit-denylist.txt` | Rewritten by the tool, or machine-specific by nature |
 
-`settings.json` can't be linked: Claude Code rewrites it at runtime, and a `/model` switch strips the
-`model` pin — which showed up here as spurious deletions and two pointless restore commits. But most
-of what's in it *is* worth carrying, so the durable half lives in `settings.stable.json` and
-`install.sh` merges it in key-by-key. Anything not named there is left untouched, so `model`,
-`modelSettings` and anything Claude Code writes later all survive. Hooks merge per event: an event's
-list keeps the machine's own entries and takes the stable file's in place of those it shipped
-before, which it records in `settings.json.shipped-hooks.json` beside it.
+`settings.json` can't be linked: Claude Code rewrites it at runtime, and a `/model` switch strips
+the `model` pin. But most of what's in it *is* worth carrying, so the durable half lives in
+`settings.stable.json` and `install.sh` merges it in key-by-key. Anything not named there is left
+untouched, so `model`, `modelSettings` and anything Claude Code writes later all survive. Hooks
+merge per event: an event's list keeps the machine's own entries and takes the stable file's in
+place of those it shipped before, which it records in `settings.json.shipped-hooks.json` beside it.
 
 **Global config is merged the same way, from `global.stable.json`.** Some preferences exist only as
 keys in `~/.claude.json`, Claude Code's global config, with no `settings.json` equivalent —
@@ -103,9 +102,9 @@ history), rewritten by every running session, so the merge replaces it atomicall
 mode, and skips it until Claude Code's first run has created it. A session writing the file at the
 same moment can still undo the merge; re-running install puts it back.
 
-**`model` and `modelSettings` are deliberately excluded.** Both encode a model id (`opus[1m]`,
-`claude-opus-5`) that ages out as new models ship, so the intent worth carrying is "newest Opus,
-1M context, xhigh effort" rather than the literal strings. Set them per machine with `/model`.
+**`model` and `modelSettings` are deliberately excluded.** Both encode a model id that ages out as
+new models ship, so the intent worth carrying is "newest Opus, 1M context, xhigh effort" rather than
+the literal strings. Set them per machine with `/model`.
 
 Two consequences of merging rather than seeding: re-running install **re-asserts** the stable keys,
 so a local `/config` change to one of them gets overwritten — set machine-specific preferences on
@@ -170,9 +169,9 @@ skills uploaded to your account, and only claude.ai's own UI can upload one. `fd
 packages an installed skill, private overlay included, and drives that upload through Claude in
 Chrome once you approve it. Three things follow:
 
-- **The copy goes by another name** (`my-voice-chat` for `fd-my-voice`). claude.ai skills sync down
-  into Claude Code as `anthropic-skills:<name>`, and a stale copy under the same name could be
-  picked in place of the live skill.
+- **The copy goes by another name** (its `upload_name`). claude.ai skills sync down into Claude
+  Code as `anthropic-skills:<name>`, and a stale copy under the same name could be picked in place
+  of the live skill.
 - **It stays as it was until the next upload.** `flight-deck status` and `sync` list a copy whose
   skill has changed once it's older than its `refresh_after_days`, and `fd-maintain` offers a new
   one.
@@ -307,13 +306,12 @@ on every commit, and audited across all history.
 
 The blanket "real email address" rule is deliberately not applied here: an identity is an address by
 construction, so it would flag every commit ever made and say nothing. What's caught is an address
-carrying a **denylisted term** or an **internal hostname** — an employer's domain, a `.lan` machine
-name.
+carrying a **denylisted term** or an **internal hostname**.
 
 `install.sh` sets a repo-local identity to GitHub's no-reply address (`<id>+<login>@users.noreply.
 github.com`), leaving your global identity alone so work repos still commit as you. That address is
-also now exempt from the email check — "noreply" sits in its domain rather than its local part, so
-the original `noreply@` exclusion never matched it.
+also exempt from the email check — "noreply" sits in its domain rather than its local part, so the
+`noreply@` exclusion doesn't match it.
 
 **The audit reads historical identities too**, not only the ones about to be committed, so a wrong
 address already in history gets reported rather than going quiet. `git filter-repo --mailmap` is
@@ -321,10 +319,10 @@ the fix for one it finds.
 
 That last check works the other way round from the rest. The voice corpus is anonymized by contract,
 so every person in it is invented; the hook therefore keeps an **allowlist** of placeholders and
-flags anything person-shaped that isn't on it — `@mentions` and narrative references like
-`Firstname asked`. A real name is caught the first time it appears, with nobody having to predict
-it, which a denylist can't do. Coined a new placeholder? Add it to the roster. The roster is
-committed, since fake names are safe to share and it should work on a fresh machine with no setup.
+flags anything person-shaped that isn't on it — `@mentions` and narrative references. A real name is
+caught the first time it appears, with nobody having to predict it, which a denylist can't do.
+Coined a new placeholder? Add it to the roster. The roster is committed, since fake names are safe
+to share and it should work on a fresh machine with no setup.
 
 The denylist is where employer, product and service names go. It's **machine-local on purpose** — a
 denylist naming your employer would itself be the leak it prevents, so it lives in `~/.agents/local/`,

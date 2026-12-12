@@ -47,8 +47,7 @@ several thousand tokens, and a task can come back to the page four or five times
   that's superseded moves to the archive, with what replaced it.
 - **Stay under the cap.** Count the brain's words before every edit, not after: an addition that
   would push it past the cap moves something older or more granular to the archive in the same
-  edit, or stays out. A brain can pass four times its cap in under two weeks of hourly edits
-  that each add a little.
+  edit, or stays out. Small additions add up fast.
 - **History goes to the archive**, never the brain: who reviewed what when, PR-by-PR status, run
   logs. Current state is one line per workstream: what it is, who owns it, and the gate it waits
   on next (a PR, a decision); a PR's own progress (opened, reviewed, revised) is history.
