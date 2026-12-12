@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -442,12 +443,16 @@ class McpBackendTest(unittest.TestCase):
         if self.page:
             code, _, said = self.on(machine, "import", stdin=self.page)
             self.assertEqual(code, 0, said)
-        code, document, said = self.on(machine, "export")
+        code, page, said = self.on(machine, "export")
         self.assertEqual(code, 0, said)
-        if document:
-            self.page = f"Agents' shared state.\n\n```json\n{document}```\n"
-            version = json.loads(document)["version"]
+        if page:
+            self.page = f"Agents' shared state.\n\n{page}"
+            version = re.search(r"sent ([0-9a-f]{40})", said).group(1)
             self.assertEqual(self.on(machine, "sent", version)[0], 0)
+
+    def document(self) -> dict:
+        """@returns the document on the page, as JSON."""
+        return json.loads(re.search(r"(`{3,})json\n(.*?)\n\1", self.page, re.S).group(2))
 
     def write(self, machine: Path, path: str, text: str) -> None:
         file = machine / path
@@ -527,7 +532,7 @@ class McpBackendTest(unittest.TestCase):
         self.sync(self.a)
 
         # Assert
-        files = json.loads(self.page.split("```json\n")[1].split("```")[0])["files"]
+        files = self.document()["files"]
         self.assertNotEqual(self.page, overwritten)
         self.assertEqual(files["config.json"], '{"v": "b"}')
         self.assertEqual(files["state/roles/acme/lead/notes.md"], "a's note, changed")
@@ -552,7 +557,7 @@ class McpBackendTest(unittest.TestCase):
         # Arrange
         self.share_from_a()
         for path in ("../../.bashrc", "state/run-log.jsonl", "skills/../config.example.json"):
-            document = json.loads(self.page.split("```json\n")[1].split("```")[0])
+            document = self.document()
             document["files"][path] = "x"
             document["version"] = "f" * 40
 
@@ -563,6 +568,53 @@ class McpBackendTest(unittest.TestCase):
             self.assertEqual(code, 1, path)
             self.assertIn("outside the shared set", said)
         self.assertFalse((self.b / "state" / "run-log.jsonl").exists())
+
+    def test_a_file_holding_code_fences_travels_inside_a_longer_fence(self) -> None:
+        # Arrange
+        skill = "Run it:\n\n```shell\n./run.sh\n```\n\n````md\nnested\n````\n"
+        self.write(self.a, "skills/acme/run/SKILL.md", skill)
+
+        # Act
+        self.share_from_a()
+
+        # Assert
+        self.assertIn("\n`````json\n", self.page)
+        self.assertEqual((self.b / "skills/acme/run/SKILL.md").read_text(), skill)
+
+    def test_a_document_copied_wrong_brings_nothing_in(self) -> None:
+        # Arrange
+        self.share_from_a()
+        self.write(self.a, "config.json", '{"v": "a"}')
+        self.sync(self.a)
+        miscopied = self.document()
+        miscopied["files"]["config.json"] = '{"v": "A"}'
+
+        # Act
+        code, _, said = self.on(self.b, "import", stdin=json.dumps(miscopied))
+
+        # Assert
+        self.assertEqual(code, 1)
+        self.assertIn("don't match its `tree`", said)
+        self.assertEqual((self.b / "config.json").read_text(), '{"v": 0}')
+
+    def test_seen_keeps_the_copy_current_only_while_the_page_holds_its_version(self) -> None:
+        # Arrange
+        self.share_from_a()
+        held = self.document()["version"]
+        hour_ago = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(timespec="seconds")
+        subprocess.run(["git", f"--git-dir={self.b.parent / 'state.git'}", "config", "agents.current",
+                        hour_ago], check=True)
+
+        # Act
+        seen, _, _ = self.on(self.b, "seen", held)
+        fresh, _, _ = self.on(self.b, "pull")
+        self.write(self.a, "config.json", '{"v": "a"}')
+        self.sync(self.a)
+        newer, _, said = self.on(self.b, "seen", self.document()["version"])
+
+        # Assert
+        self.assertEqual((seen, fresh, newer), (0, 0, 1))
+        self.assertIn("state.py import", said)
 
     def test_nothing_is_exported_until_the_user_agrees_nor_with_a_credential_in_it(self) -> None:
         # Arrange

@@ -80,7 +80,7 @@ security decision before it's a convenience.
 | None | `none` | The default. Nothing leaves the machine; cloud sessions run unconfigured |
 | A private repo of its own | `git:<url>#<branch>` | Its own access list, and deletable without touching anything else. The recommended git choice |
 | A branch of `dotfiles-private` | `git:<its url>#agents-state` | No new repo, but it shares the companion's access list, and wiping it, history included, means deleting the companion. The leak guard doesn't run on it: it holds employer terms by design |
-| A page or file reached through MCP (Notion, Drive) | `mcp:<server>:<where>` | No program to write: the session carries it with the server's own tools (*Syncing over MCP*). Scripts can't call MCP, so they see what a session last brought in, and every sync reads the whole state into the session and writes it back: it suits a small shared set |
+| A page or file reached through MCP (Notion, Drive) | `mcp:<server>:<where>` | No program to write: the session carries it with the server's own tools (*Syncing over MCP*). Scripts can't call MCP, so they see what a session last brought in, and every sync reads the whole state into the session, and one that sends a change writes it all back: it suits a small shared set |
 | Anything else (Notion, a bucket, a vault) | `exec:<program>` | A program of the user's (below), against the platform's CLI or API, which scripts run themselves. For Notion: an integration token shared with one private page, never a teamspace |
 
 **An `exec:` program** implements `pull`, `push`, `status` and `init`, called as `<program> <verb>
@@ -152,19 +152,22 @@ in more than 15 minutes ago (`FRESH`) reads to the scripts as a backend they can
 **How.**
 1. Read `<where>` with the server's read tool. A page with nothing on it yet: nothing is shared
    there yet, so go on to step 3.
-2. Pipe what the tool returned to `state.py import`, which finds the document in it and merges it
-   into this machine's copy. Exit 2 is a conflict, settled as *When skills pull and push* says.
-   Exit 1 brought nothing in: tell the user what it printed, and never copy files in by hand.
-3. `state.py export`. When it prints no document, the store already has this machine's copy: done.
+2. `state.py seen <version>`, with the `version` in the page's document: exit 0 means this machine
+   already holds it, so go on to step 3. Otherwise pass what the tool returned to `state.py import`
+   exactly as it came, which finds the document in it and merges it into this machine's copy.
+   Exit 2 is a conflict, settled as *When skills pull and push* says. Exit 1 brought nothing in:
+   tell the user what it printed, and never copy files in by hand.
+3. `state.py export`. When it prints no page, the store already has this machine's copy: done.
 4. Read `<where>` again. If its document's `version` isn't the `base` in what `export` printed,
    another machine wrote it since: go back to step 2.
-5. Write the document as the page's whole content, inside a ```json block, with the server's write
-   tool, then run the `state.py sent <version>` that `export` named.
+5. Write what `export` printed as the page's whole content, exactly, with the server's write tool,
+   then run the `state.py sent <version>` it named.
 
-Every sync puts the whole shared set through the session, read and written, so skip one the scripts
-don't need: `state.py pull` exits 0 while the copy is current, and `state.py status` says whether
-there's a change to send. Nobody edits the page by hand: an edit outside the document is lost at the next
-write, and one inside it keeps its version, so no machine brings it in.
+A sync that finds nothing new puts the page through the session once, and one that sends a change
+about three times, so skip a sync the scripts don't need: `state.py pull` exits 0 while the copy is
+current, and `state.py status` says whether there's a change to send. Nobody edits the page by
+hand: an edit outside the document is lost at the next write, and one inside it never comes in,
+since `import` refuses a document whose files don't match its `tree`.
 
 ## When skills pull and push
 
