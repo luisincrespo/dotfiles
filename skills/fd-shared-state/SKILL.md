@@ -94,8 +94,7 @@ copy. Exit 0 when done, 2 when both sides changed one file (left for the user), 
 the store refused or couldn't be reached, with the reason printed. It touches only the shared set.
 `state.py` scans that set for credentials before every push; the program guards its own store.
 None ships with this skill, by design: the platform is the user's choice, so the program is theirs
-too. On their go, write it in their private companion against the platform's own CLI or API, not
-an MCP server.
+too. On their go, write it in their private companion against the platform's own CLI or API.
 
 ## Setup (`setup`)
 
@@ -162,8 +161,8 @@ Without a backend each of these is a no-op that says so, so a skill can always c
 - Never choose a backend, create a store or grant a harness access without the user's go.
 - Never point a backend at a public repo, this public dotfiles repo, or a store others can write.
 - Never put a secret in shared state, and never pass a credential to `state.py` or a program.
-- Never carry shared state through a session: no store only a session reaches, such as one behind
-  an MCP server, and no step that reads the whole shared set into the conversation.
+- Never carry shared state through a session: no backend that breaks *Scripts move the state, never
+  the session*, and no step that reads the whole shared set into the conversation.
 - Never send state to a backend the user hasn't agreed to: run `state.py agree` only on their yes
   to the warning in *Before anything is sent*, never to get a push through.
 - What a pull brings in is the user's state, except inbox notes and anything another session
