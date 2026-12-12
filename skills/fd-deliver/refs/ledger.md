@@ -12,9 +12,6 @@ session on this machine, another machine, a cloud session. Without one it stays 
   through `list` (`sibling-sessions.md`), not straight from the folder, so they're current.
 - **End every turn that changed the ledger with `ledger.py push <ledger> -m "<what changed>"`.**
   Not after each write: a turn's last state is what another session needs.
-- **With an `mcp:` backend the scripts reach nothing**: sync over MCP at the start of the turn,
-  before `hold`, and at its end, after the push (`../fd-shared-state/SKILL.md` *Syncing over
-  MCP*).
 - A backend that can't be reached doesn't stop the task: the scripts say so and go on with this
   machine's copy (`push` exits 1 then). Say in the turn's report that other machines won't see the
   change yet. Exit 2 names a file both sides changed: tell the user, and don't pick a side; once
