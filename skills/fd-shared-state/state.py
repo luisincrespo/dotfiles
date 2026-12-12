@@ -354,7 +354,7 @@ class GitBackend:
         if not self.ready():
             return f"{self.url}#{self.branch}: not set up here yet"
         self.write_exclude()
-        changed = self.git("status", "--porcelain", "--", *SHARED).stdout.strip()
+        changed = self.git("status", "--porcelain", "--", *SHARED).stdout.rstrip()
         remote = self.fetch()
         behind = ahead = "0"
         if remote and self.has_commits():

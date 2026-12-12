@@ -76,6 +76,19 @@ class GitBackendTest(unittest.TestCase):
                          {"config.json", "state/roles/linear-p1/lead/notes.md",
                           f"{state.AGREED}{hashlib.sha256(self.spec.encode()).hexdigest()[:16]}.json"})
 
+    def test_status_lists_each_changed_file_the_way_git_marks_it(self) -> None:
+        # Arrange
+        self.write(self.a, "config.json", "{}")
+        self.on(self.a, "init", "--from-local")
+        self.write(self.a, "config.json", '{"v": 1}')
+
+        # Act
+        code, out = self.on(self.a, "status")
+
+        # Assert
+        self.assertEqual(code, 0, out)
+        self.assertIn("  changed here:  M config.json", out)
+
     def test_first_pull_takes_the_shared_copy_and_backs_up_what_was_there(self) -> None:
         # Arrange
         self.write(self.a, "config.json", '{"shared": true}')
