@@ -985,7 +985,7 @@ def main(argv: list[str]) -> int:
         if args.command == "measure":
             count, size = measure(local_dir())
             fits = size <= LARGEST
-            print(f"{count} file{"" if count == 1 else "s"}, {size:,} characters on an mcp page: " + (
+            print(f"{count} file{'' if count == 1 else 's'}, {size:,} characters on an mcp page: " + (
                 "one write carries it" if fits else f"past the {LARGEST:,} one write can carry"))
             return 0 if fits else 1
         chosen = backend()
