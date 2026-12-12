@@ -28,8 +28,11 @@ Usage:
                                 settle files both sides changed, as the user chose: this machine's
                                 copy, or the shared one (a git or mcp backend; an exec one settles
                                 its own)
+    state.py measure            how many files the shared set holds here, and the size of its
+                                page for an mcp backend; exit 1 when one write can't carry it
     state.py seen <version>     mcp: record that the store still holds this machine's version
-    state.py import             mcp: merge in the store's document, read on stdin
+    state.py import [--file <path>]
+                                mcp: merge in the store's document, read from the file or stdin
     state.py export             mcp: print the page to write to the store, if it needs one
     state.py sent <version>     mcp: record that the store now holds the version `export` printed
 
@@ -38,8 +41,8 @@ With an mcp backend, `pull` sends no request: it says whether the copy here was 
 session brings it in again. `push` records the change here and exits 1 until the session sends it.
 
 Nothing is sent to a backend until the user has agreed to it, after the warning
-`fd-shared-state` puts to them: `push`, `init --from-local` and `resolve` exit 3 until then, and
-send nothing. Their yes is kept in the shared set (`AGREED`), so it travels to the machines that
+`fd-shared-state` puts to them: `push`, `init --from-local`, a git backend's `resolve` and an mcp
+backend's `export` exit 3 until then, and send nothing. Their yes is kept in the shared set (`AGREED`), so it travels to the machines that
 pull from that backend, and a new backend, or a wider shared set, asks again.
 
 `pull` and `push` exit 0 when done or when there's no backend, 1 when the backend refused or
@@ -278,16 +281,19 @@ class GitBackend:
         self.git(*IDENTITY, "commit", "--quiet", "-m", message)
         return True
 
-    def merge_remote(self, ref: str = "FETCH_HEAD") -> None:
+    def merge_remote(self, ref: str = "FETCH_HEAD", unrelated: bool = False) -> None:
         """Merge the shared copy into this side, both sides' changes kept.
 
         @param ref: the shared copy: the fetched branch, or the version brought in over MCP.
+        @param unrelated: whether `ref` may share no history with this side, so that every file the
+            two hold differently conflicts.
         @raises Conflict: when both sides changed one file; this side's commit stays, unmerged.
         """
         if not self.has_commits():
             self.git("reset", "--quiet", "--hard", ref)
             return
-        run = self.git(*IDENTITY, "merge", "--no-edit", "--quiet", ref, check=False)
+        run = self.git(*IDENTITY, "merge", "--no-edit", "--quiet",
+                       *(["--allow-unrelated-histories"] if unrelated else []), ref, check=False)
         if run.returncode != 0:
             files = self.git("diff", "--name-only", "--diff-filter=U", check=False).stdout.split()
             self.git("merge", "--abort", check=False)
@@ -315,13 +321,15 @@ class GitBackend:
         self.send()
         return f"{kept}, and shared it" if kept else "nothing conflicts any more; shared"
 
-    def settle(self, files: list[str], keep: str, ref: str) -> Optional[str]:
+    def settle(self, files: list[str], keep: str, ref: str, unrelated: bool = False) -> Optional[str]:
         """Merge the shared copy `ref` in again, keeping one side's copy of the files in conflict.
 
+        @param unrelated: as for `merge_remote`.
         @returns what was kept, or None when nothing conflicts any more.
         @raises StateError: when a file isn't one in conflict, or others are too.
         """
-        run = self.git(*IDENTITY, "merge", "--no-edit", "--quiet", ref, check=False)
+        run = self.git(*IDENTITY, "merge", "--no-edit", "--quiet",
+                       *(["--allow-unrelated-histories"] if unrelated else []), ref, check=False)
         if run.returncode == 0:
             return None
         conflicted = set(self.git("diff", "--name-only", "--diff-filter=U", check=False).stdout.split())
@@ -487,6 +495,14 @@ can't be reached, so a merge check holds until the session brings the store's co
 FORMAT = 1
 """The version of the document's layout, in its `agents_state` field."""
 
+LINEAGE = 20
+"""How many versions a document names as the ones it was built on, newest first, so a machine that
+missed some still finds one it knows to merge on."""
+
+LARGEST = 200_000
+"""The most characters a page `export` prints may hold: what one Notion code block carries, and far
+more than a session should write on every sync."""
+
 _VERSION = re.compile(r"[0-9a-f]{40}")
 """A document version: the commit it was exported from."""
 
@@ -499,11 +515,13 @@ class McpBackend(GitBackend):
     (fd-shared-state *Syncing over MCP*).
 
     The document is a JSON object: `agents_state` (its layout, `FORMAT`), `version` (the commit it
-    was exported from), `base` (the version it was built on), `tree` (the git tree of its files) and
-    `files`, each shared file's text by its path, or `{"base64": ...}` for one that isn't text, with
-    `"executable": true` for a script. `base` lets a machine merge a version written over one it
-    never saw without losing its own change: its next send carries both. `tree` catches a document
-    copied wrong or edited by hand: its files must hash to it.
+    was exported from), `base` (the version it was built on) and `earlier` (the ones before that,
+    newest first), `tree` (the git tree of its files) and `files`, each shared file's text by its
+    path, or `{"base64": ...}` for one that isn't text, with `"executable": true` for a script.
+    `base` and `earlier` let a machine merge a version written over ones it never saw without losing
+    its own change: it merges on the newest it knows, and treats every difference as a conflict when
+    it knows none. `tree` catches a document copied wrong or edited by hand: its files must hash to
+    it.
     """
 
     STORE = "refs/store/latest"
@@ -533,12 +551,25 @@ class McpBackend(GitBackend):
         run = self.git("rev-parse", "--verify", "--quiet", self.STORE, check=False)
         return run.stdout.strip() or None
 
-    def record_version(self, version: str, commit: str) -> None:
-        """Record `commit` as the store's latest version, and this copy as just brought in."""
+    def record_version(self, version: str, commit: str, built_on: list[str]) -> None:
+        """Record `commit` as the store's latest version.
+
+        @param built_on: the versions it was built on, newest first.
+        """
         self.git("update-ref", f"refs/store/versions/{version}", commit)
         self.git("update-ref", self.STORE, commit)
         self.git("config", "agents.version", version)
+        self.git("config", "agents.lineage", " ".join(built_on[:LINEAGE]))
+
+    def mark_current(self) -> None:
+        """Record this copy as holding the store's latest version as of now."""
         self.git("config", "agents.current", datetime.now(timezone.utc).isoformat(timespec="seconds"))
+
+    def merged(self) -> bool:
+        """@returns whether this machine's copy holds the store's latest version it knows."""
+        store = self.stored()
+        return store is None or not self.has_commits() or self.git(
+            "merge-base", "--is-ancestor", store, "HEAD", check=False).returncode == 0
 
     def age(self) -> Optional[timedelta]:
         """@returns how long ago the store's copy was last brought in or sent, or None if never."""
@@ -555,8 +586,11 @@ class McpBackend(GitBackend):
     def pull(self) -> str:
         """Scripts can't reach the store: they read this machine's copy, if it's current.
 
-        @raises StateError: when it was never brought in, or not within `FRESH`.
+        @raises StateError: when it was never brought in, or not within `FRESH`; a Conflict while one
+            an import met waits on the user.
         """
+        if self.ready() and self.setting("conflict"):
+            raise Conflict(self.setting("conflict"))
         age = self.age() if self.ready() else None
         if age is None:
             raise StateError(f"nothing brought in from {self.where} yet: only the session reaches "
@@ -599,27 +633,27 @@ class McpBackend(GitBackend):
             raise StateError("the document's files don't match its `tree`: it was copied wrong or "
                              "edited by hand, so nothing was brought in. Read it again and pass it on "
                              "exactly as the tool returned it")
+        built_on = [v for v in (document.get("base"), *document["earlier"]) if v]
         if commit is None:
-            parent = self.commit_of(document.get("base")) or self.stored()
+            # On the newest version this machine knows; on none, every difference is a conflict.
+            parent = next(filter(None, map(self.commit_of, built_on)), None)
             commit = self.git(*IDENTITY, "commit-tree", tree, *(["-p", parent] if parent else []),
                               "-m", f"state: {self.where} at {version}").stdout.strip()
-        self.record_version(version, commit)
+        self.record_version(version, commit, built_on)
         if not self.has_commits():
-            return f"took the shared copy from {self.where}" + self.take(self.STORE)
-        self.commit_local(f"state: changes from {stamp()}")
-        if self.git("merge-base", "HEAD", self.STORE, check=False).returncode != 0:
-            # `init --from-local` here, before this store had been read: this copy goes on top.
-            mine = self.git(*IDENTITY, "commit-tree", "HEAD^{tree}", "-p", self.STORE, "-m",
-                            f"state: this machine's copy as of {stamp()}").stdout.strip()
-            self.git("update-ref", "HEAD", mine)
-            return f"put this machine's copy on top of {self.where}'s: send it with `state.py export`"
-        try:
-            self.merge_remote(self.STORE)
-        except Conflict:
-            self.git("config", "--unset", "agents.current", check=False)
-            raise
-        return f"up to date with {self.where}" + (": send this machine's changes with `state.py "
-                                                  "export`" if self.unsent() else "")
+            said = f"took the shared copy from {self.where}" + self.take(self.STORE)
+        else:
+            self.commit_local(f"state: changes from {stamp()}")
+            try:
+                self.merge_remote(self.STORE, unrelated=True)
+            except Conflict as error:
+                self.git("config", "agents.conflict", str(error))
+                raise
+            said = f"up to date with {self.where}" + (": send this machine's changes with `state.py "
+                                                      "export`" if self.unsent() else "")
+        self.git("config", "--unset", "agents.conflict", check=False)
+        self.mark_current()
+        return said
 
     def tree_of(self, files: dict) -> str:
         """@returns the git tree holding exactly `files`, each `{path: (bytes, git mode)}`."""
@@ -653,10 +687,9 @@ class McpBackend(GitBackend):
         self.commit_local(f"state: changes from {stamp()}")
         if not self.unsent():
             return None
-        store = self.stored()
-        if store and self.git("merge-base", "--is-ancestor", store, "HEAD", check=False).returncode:
+        if not self.merged():
             raise StateError(f"the copy last brought in from {self.where} isn't merged here yet: "
-                             "settle the conflict first (`state.py resolve`)")
+                             "settle the conflict first (`state.py resolve`), or import it again")
         head = self.rev("HEAD")
         files = {}
         for line in self.git("ls-tree", "-r", "-z", "HEAD").stdout.split("\0"):
@@ -666,28 +699,31 @@ class McpBackend(GitBackend):
             mode, _, blob = meta.split()
             data = subprocess.run(["git", f"--git-dir={self.git_dir}", "cat-file", "blob", blob],
                                   capture_output=True, check=True).stdout
-            try:
-                entry = data.decode("utf-8")
-                entry = {"text": entry, "executable": True} if mode == "100755" else entry
-            except UnicodeDecodeError:
-                entry = {"base64": base64.b64encode(data).decode(), **(
-                    {"executable": True} if mode == "100755" else {})}
-            files[path] = entry
-        document = json.dumps({"agents_state": FORMAT, "version": head, "base": self.setting("version"),
-                               "tree": self.rev("HEAD^{tree}"), "files": files},
-                              indent=1, sort_keys=True, ensure_ascii=False)
-        fence = "`" * max(3, 1 + max((len(run) for run in re.findall(r"`+", document)), default=0))
-        return f"{fence}json\n{document}\n{fence}", head
+            files[path] = file_entry(data, mode == "100755")
+        page = page_of({"agents_state": FORMAT, "version": head, "base": self.setting("version"),
+                        "earlier": self.lineage()[:LINEAGE - 1], "tree": self.rev("HEAD^{tree}"),
+                        "files": files})
+        if len(page) > LARGEST:
+            raise StateError(f"the page comes to {len(page):,} characters, past the {LARGEST:,} one "
+                             f"write can carry: nothing to send. An mcp backend suits a small shared "
+                             "set (fd-shared-state *Choosing a backend*)")
+        return page, head
+
+    def lineage(self) -> list[str]:
+        """@returns the versions the store's latest one was built on, newest first."""
+        return (self.setting("lineage") or "").split()
 
     def seen(self, version: str) -> str:
         """Record that the store still holds the version this machine last brought in or sent.
 
         @raises StateError: when it holds another, which only `import` brings in.
         """
-        if not self.ready() or self.setting("version") != version:
+        if self.ready() and self.setting("conflict"):
+            raise Conflict(self.setting("conflict"))
+        if not self.ready() or self.setting("version") != version or not self.merged():
             raise StateError(f"{version} isn't the version this machine holds: pass what was read "
                              "to `state.py import`")
-        self.git("config", "agents.current", datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        self.mark_current()
         return f"current: {self.where} still holds this machine's version"
 
     def sent(self, version: str) -> str:
@@ -698,7 +734,10 @@ class McpBackend(GitBackend):
         if not _VERSION.fullmatch(version) or self.git(
                 "merge-base", "--is-ancestor", version, "HEAD", check=False).returncode:
             raise StateError(f"{version} isn't a version `state.py export` printed here")
-        self.record_version(version, self.rev(version))
+        previous = self.setting("version")
+        if previous != version:
+            self.record_version(version, self.rev(version), [previous, *self.lineage()] if previous else [])
+        self.mark_current()
         return f"recorded {self.where} as holding this machine's copy"
 
     def status(self) -> str:
@@ -709,7 +748,8 @@ class McpBackend(GitBackend):
         changed = self.git("status", "--porcelain", "--", *SHARED).stdout.rstrip()
         lines = [f"{self.server} {self.where}: " + (f"brought in {ago(age)} ago" if age is not None
                                                      else "never brought in here")
-                 + ("; changes to send" if self.unsent() or changed else "")]
+                 + ("; changes to send" if self.unsent() or changed else "")
+                 + ("; a conflict waits on the user" if self.setting("conflict") else "")]
         lines += [f"  changed here: {line}" for line in changed.splitlines()]
         return "\n".join(lines)
 
@@ -731,9 +771,9 @@ class McpBackend(GitBackend):
         if not self.ready() or not self.stored():
             raise StateError("nothing brought in here yet: nothing to resolve")
         self.commit_local(f"state: changes from {stamp()}")
-        kept = self.settle(files, keep, self.STORE)
-        self.git("config", "agents.current", datetime.now(timezone.utc).isoformat(timespec="seconds"))
-        return (f"{kept}: " if kept else "nothing conflicts any more: ") + "send it with `state.py export`"
+        kept = self.settle(files, keep, self.STORE, unrelated=True)
+        self.git("config", "--unset", "agents.conflict", check=False)
+        return (f"{kept}: " if kept else "nothing conflicts any more: ") + "sync over MCP to send it"
 
 
 def read_document(text: str) -> dict:
@@ -742,12 +782,7 @@ def read_document(text: str) -> dict:
     @returns the document, its `files` as `{path: (bytes, git mode)}`.
     @raises StateError: when there's none, or it names a path outside `SHARED`.
     """
-    fenced = re.findall(r"^[ \t]*(`{3,})(?:json)?[ \t]*\n(.*?)\n[ \t]*\1(?!`)", text, re.S | re.M)
-    for candidate in [text, *(body for _, body in fenced)]:
-        try:
-            document = json.loads(candidate)
-        except ValueError:
-            continue
+    for document in documents_in(text):
         if isinstance(document, dict) and "agents_state" in document:
             break
     else:
@@ -757,10 +792,12 @@ def read_document(text: str) -> dict:
         raise StateError(f"the document's layout is {document.get('agents_state')!r}, and this "
                          f"reads {FORMAT}: update the flight deck here, then bring it in")
     version, base, tree = document.get("version"), document.get("base"), document.get("tree")
-    if not all(isinstance(hash_, str) and _VERSION.fullmatch(hash_) for hash_ in (version, tree)) or not (
-            base is None or isinstance(base, str) and _VERSION.fullmatch(base)):
-        raise StateError("the document's version or tree isn't one `state.py export` writes: nothing "
-                         "was brought in")
+    earlier = document.setdefault("earlier", [])
+    hashes = [version, tree, *([base] if base is not None else []),
+              *(earlier if isinstance(earlier, list) else [None])]
+    if not all(isinstance(hash_, str) and _VERSION.fullmatch(hash_) for hash_ in hashes):
+        raise StateError("the document's versions or tree aren't ones `state.py export` writes: "
+                         "nothing was brought in")
     files = {}
     for path, entry in (document.get("files") or {}).items():
         if not shareable(path):
@@ -776,6 +813,75 @@ def read_document(text: str) -> dict:
         files[path] = (entry, "100755" if executable else "100644")
     document["files"] = files
     return document
+
+
+def documents_in(text: str, depth: int = 0) -> Iterator[object]:
+    """@returns each JSON value `text` might be the document in: itself, each fenced block in it,
+    and, when it's a tool's JSON wrapper, the same for each string inside it."""
+    try:
+        whole = json.loads(text)
+    except ValueError:
+        whole = None
+    else:
+        yield whole
+    for _, body in re.findall(r"^[ \t]*(`{3,})(?:json)?[ \t]*\n(.*?)\n[ \t]*\1(?!`)", text, re.S | re.M):
+        try:
+            yield json.loads(body)
+        except ValueError:
+            continue
+    if depth < 3:
+        for value in strings_in(whole):
+            yield from documents_in(value, depth + 1)
+
+
+def strings_in(value: object) -> Iterator[str]:
+    """@returns every string in a JSON value, at any depth."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from strings_in(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from strings_in(item)
+
+
+def file_entry(data: bytes, executable: bool) -> object:
+    """@returns a file as a document holds it: its text, or `{"base64": ...}` when it isn't text, with
+    `"executable": true` for a script."""
+    try:
+        entry: dict = {"text": data.decode("utf-8")}
+    except UnicodeDecodeError:
+        entry = {"base64": base64.b64encode(data).decode()}
+    if executable:
+        entry["executable"] = True
+    return entry if len(entry) > 1 or "text" not in entry else entry["text"]
+
+
+def page_of(document: dict) -> str:
+    """@returns the page holding `document`: a ```json block fenced longer than any run of backticks
+    in it."""
+    text = json.dumps(document, indent=1, sort_keys=True, ensure_ascii=False)
+    fence = "`" * max(3, 1 + max((len(run) for run in re.findall(r"`+", text)), default=0))
+    return f"{fence}json\n{text}\n{fence}"
+
+
+def measure(local: Path) -> tuple[int, int]:
+    """@returns how many files the shared set holds in `local`, and how many characters the page an
+    mcp backend writes for it comes to."""
+    files = {}
+    for entry in SHARED:
+        root = local / entry
+        found = [root] if root.is_file() else sorted(p for p in root.rglob("*") if p.is_file()) \
+            if root.is_dir() else []
+        for path in found:
+            if path.name != ".DS_Store" and path.suffix != ".tmp":
+                files[path.relative_to(local).as_posix()] = file_entry(path.read_bytes(),
+                                                                       os.access(path, os.X_OK))
+    hash_ = "0" * 40
+    page = page_of({"agents_state": FORMAT, "version": hash_, "base": hash_,
+                    "earlier": [hash_] * (LINEAGE - 1), "tree": hash_, "files": files})
+    return len(files), len(page)
 
 
 def shareable(path: object) -> bool:
@@ -866,8 +972,9 @@ def main(argv: list[str]) -> int:
     settle = commands.add_parser("resolve")
     settle.add_argument("files", nargs="+")
     settle.add_argument("--keep", choices=("here", "there"), required=True)
+    commands.add_parser("measure")
     commands.add_parser("seen").add_argument("version")
-    commands.add_parser("import")
+    commands.add_parser("import").add_argument("--file")
     commands.add_parser("export")
     commands.add_parser("sent").add_argument("version")
     args = parser.parse_args(argv)
@@ -875,6 +982,12 @@ def main(argv: list[str]) -> int:
         if args.command == "where":
             print(backend_spec())
             return 0
+        if args.command == "measure":
+            count, size = measure(local_dir())
+            fits = size <= LARGEST
+            print(f"{count} file{"" if count == 1 else "s"}, {size:,} characters on an mcp page: " + (
+                "one write carries it" if fits else f"past the {LARGEST:,} one write can carry"))
+            return 0 if fits else 1
         chosen = backend()
         if chosen is None:
             print("no backend: this machine only")
@@ -885,7 +998,7 @@ def main(argv: list[str]) -> int:
         if args.command in ("seen", "import", "export", "sent") and not isinstance(chosen, McpBackend):
             raise StateError(f"`{args.command}` is for an mcp: backend; this one is {backend_spec()}")
         if args.command == "import":
-            text = sys.stdin.read()
+            text = Path(args.file).read_text(encoding="utf-8") if args.file else sys.stdin.read()
         with taking_turns():
             if args.command == "pull":
                 print(chosen.pull())
