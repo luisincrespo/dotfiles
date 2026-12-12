@@ -459,6 +459,12 @@ class McpBackendTest(unittest.TestCase):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(text, encoding="utf-8")
 
+    def make_stale(self, machine: Path) -> None:
+        """Make that machine's copy read as brought in an hour ago."""
+        hour_ago = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(timespec="seconds")
+        subprocess.run(["git", f"--git-dir={machine.parent / 'state.git'}", "config", "agents.current",
+                        hour_ago], check=True)
+
     def share_from_a(self) -> None:
         self.write(self.a, "config.json", '{"v": 0}')
         self.on(self.a, "init", "--from-local")
@@ -499,7 +505,7 @@ class McpBackendTest(unittest.TestCase):
         self.assertEqual((never, fresh, stale), (1, 0, 1))
         self.assertIn("bring it in again", said)
 
-    def test_both_sides_changing_one_file_is_left_for_the_user_then_settled_here(self) -> None:
+    def test_both_sides_changing_one_file_waits_on_the_user_then_is_settled_here(self) -> None:
         # Arrange
         self.share_from_a()
         self.write(self.a, "config.json", '{"v": "a"}')
@@ -514,7 +520,7 @@ class McpBackendTest(unittest.TestCase):
         self.sync(self.a)
 
         # Assert
-        self.assertEqual((conflicted, held, settled), (2, 1, 0))
+        self.assertEqual((conflicted, held, settled), (2, 2, 0))
         self.assertIn("config.json", said)
         self.assertEqual((self.a / "config.json").read_text(), '{"v": "b"}')
 
@@ -536,6 +542,115 @@ class McpBackendTest(unittest.TestCase):
         self.assertNotEqual(self.page, overwritten)
         self.assertEqual(files["config.json"], '{"v": "b"}')
         self.assertEqual(files["state/roles/acme/lead/notes.md"], "a's note, changed")
+
+    def test_settling_a_conflict_leaves_the_copy_as_old_as_its_last_read(self) -> None:
+        # Arrange
+        self.share_from_a()
+        self.write(self.a, "config.json", '{"v": "a"}')
+        self.sync(self.a)
+        self.write(self.b, "config.json", '{"v": "b"}')
+        self.make_stale(self.b)
+        self.on(self.b, "import", stdin=self.page)
+
+        # Act
+        self.on(self.b, "resolve", "config.json", "--keep", "here")
+        after_resolve, _, _ = self.on(self.b, "pull")
+        seen, _, _ = self.on(self.b, "seen", self.document()["version"])
+        after_seen, _, _ = self.on(self.b, "pull")
+
+        # Assert
+        self.assertEqual((after_resolve, seen, after_seen), (1, 0, 0))
+
+    def test_an_import_that_fails_part_way_leaves_the_copy_as_old_as_before(self) -> None:
+        # Arrange
+        self.share_from_a()
+        self.write(self.a, "config.json", '{"v": "a"}')
+        self.sync(self.a)
+        self.make_stale(self.b)
+        self.write(self.b, "state/roles/acme/lead/notes.md", "token ghp_" + "b" * 36)
+
+        # Act
+        imported, _, _ = self.on(self.b, "import", stdin=self.page)
+        pulled, _, _ = self.on(self.b, "pull")
+        seen, _, _ = self.on(self.b, "seen", self.document()["version"])
+
+        # Assert
+        self.assertEqual((imported, pulled, seen), (1, 1, 1))
+
+    def test_a_version_built_on_ones_never_seen_merges_on_the_newest_one_known(self) -> None:
+        # Arrange: a sends v1; b writes v2 over it from v0; c builds v3 on v2; a never saw v2
+        c = Path(self.tmp.name) / "c" / "local"
+        self.write(self.a, "state/roles/acme/lead/notes.md", "v0")
+        self.share_from_a()
+        self.sync(c)
+        v0 = self.page
+        self.write(self.a, "state/roles/acme/lead/notes.md", "a's change")
+        self.sync(self.a)
+        self.write(self.b, "config.json", '{"v": "b"}')
+        self.page = v0
+        self.on(self.b, "import", stdin=self.page)
+        self.sync(self.b)
+        self.write(c, "state/roles/acme/lead/inbox.md", "c's note")
+        self.sync(c)
+
+        # Act
+        self.sync(self.a)
+
+        # Assert
+        files = self.document()["files"]
+        self.assertEqual(files["state/roles/acme/lead/notes.md"], "a's change")
+        self.assertEqual(files["config.json"], '{"v": "b"}')
+        self.assertEqual(files["state/roles/acme/lead/inbox.md"], "c's note")
+
+    def test_a_version_built_on_none_this_machine_knows_conflicts_wherever_they_differ(self) -> None:
+        # Arrange
+        c = Path(self.tmp.name) / "c" / "local"
+        self.on(c, "agree")
+        self.write(c, "config.json", '{"c": 1}')
+        self.write(c, "state/roles/acme/lead/notes.md", "n")
+        self.on(c, "init", "--from-local")
+        self.write(self.a, "state/roles/acme/lead/notes.md", "n")
+        self.share_from_a()
+
+        # Act
+        code, _, said = self.on(c, "import", stdin=self.page)
+
+        # Assert
+        self.assertEqual(code, 2)
+        self.assertIn("both sides changed config.json:", said)
+
+    def test_a_page_in_a_tools_json_wrapper_comes_in_from_a_file(self) -> None:
+        # Arrange
+        self.write(self.a, "config.json", '{"v": "a"}')
+        self.on(self.a, "init", "--from-local")
+        _, page, said = self.on(self.a, "export")
+        self.on(self.a, "sent", re.search(r"sent ([0-9a-f]{40})", said).group(1))
+        saved = Path(self.tmp.name) / "tool-result.json"
+        saved.write_text(json.dumps({"metadata": {"type": "page"},
+                                     "text": f"<page>\n<content>\n{page}</content>\n</page>"}))
+
+        # Act
+        code, _, said = self.on(self.b, "import", "--file", str(saved))
+
+        # Assert
+        self.assertEqual(code, 0, said)
+        self.assertEqual((self.b / "config.json").read_text(), '{"v": "a"}')
+
+    def test_a_page_too_big_for_one_write_is_refused_and_measure_says_so_first(self) -> None:
+        # Arrange
+        self.write(self.a, "config.json", '{"v": "' + "x" * 600 + '"}')
+        self.on(self.a, "init", "--from-local")
+
+        # Act
+        with mock.patch.object(state, "LARGEST", 500):
+            measured, said, _ = self.on(self.a, "measure")
+            exported, page, refused = self.on(self.a, "export")
+        fits, _, _ = self.on(self.a, "measure")
+
+        # Assert
+        self.assertEqual((measured, exported, page, fits), (1, 1, "", 0))
+        self.assertIn("2 files", said)
+        self.assertIn("past the 500 one write can carry", refused)
 
     def test_deletions_and_scripts_travel(self) -> None:
         # Arrange
@@ -586,16 +701,19 @@ class McpBackendTest(unittest.TestCase):
         self.share_from_a()
         self.write(self.a, "config.json", '{"v": "a"}')
         self.sync(self.a)
-        miscopied = self.document()
+        miscopied, emptied = self.document(), self.document()
         miscopied["files"]["config.json"] = '{"v": "A"}'
+        emptied["files"] = {}
 
         # Act
-        code, _, said = self.on(self.b, "import", stdin=json.dumps(miscopied))
+        codes = [self.on(self.b, "import", stdin=json.dumps(doc))[0] for doc in (miscopied, emptied)]
+        self.on(self.b, "import", stdin=self.page)
+        known_but_edited, _, said = self.on(self.b, "import", stdin=json.dumps(miscopied))
 
         # Assert
-        self.assertEqual(code, 1)
+        self.assertEqual(codes + [known_but_edited], [1, 1, 1])
         self.assertIn("don't match its `tree`", said)
-        self.assertEqual((self.b / "config.json").read_text(), '{"v": 0}')
+        self.assertEqual((self.b / "config.json").read_text(), '{"v": "a"}')
 
     def test_seen_keeps_the_copy_current_only_while_the_page_holds_its_version(self) -> None:
         # Arrange

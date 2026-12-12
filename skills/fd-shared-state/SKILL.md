@@ -80,7 +80,7 @@ security decision before it's a convenience.
 | None | `none` | The default. Nothing leaves the machine; cloud sessions run unconfigured |
 | A private repo of its own | `git:<url>#<branch>` | Its own access list, and deletable without touching anything else. The recommended git choice |
 | A branch of `dotfiles-private` | `git:<its url>#agents-state` | No new repo, but it shares the companion's access list, and wiping it, history included, means deleting the companion. The leak guard doesn't run on it: it holds employer terms by design |
-| A page or file reached through MCP (Notion, Drive) | `mcp:<server>:<where>` | No program to write: the session carries it with the server's own tools (*Syncing over MCP*). Scripts can't call MCP, so they see what a session last brought in, and every sync reads the whole state into the session, and one that sends a change writes it all back: it suits a small shared set |
+| A page or file reached through MCP (Notion, Drive) | `mcp:<server>:<where>` | No program to write: the session carries it with the server's own tools (*Syncing over MCP*). Scripts can't call MCP, so they see what a session last brought in, and every sync reads the whole state into the session, and one that sends a change writes it all back: it suits a small shared set, and one bigger than a write can carry is out (`state.py measure` exits 1) |
 | Anything else (Notion, a bucket, a vault) | `exec:<program>` | A program of the user's (below), against the platform's CLI or API, which scripts run themselves. For Notion: an integration token shared with one private page, never a teamspace |
 
 **An `exec:` program** implements `pull`, `push`, `status` and `init`, called as `<program> <verb>
@@ -98,7 +98,8 @@ the sessions already reach the platform through an MCP server, `mcp:` needs no p
 
 ## Setup (`setup`)
 
-1. Walk the user through the five questions and the table; they pick.
+1. Walk the user through the five questions and the table; they pick. Run `state.py measure`
+   before offering `mcp:`, and leave it out when it exits 1.
 2. Create the store, private: a new private repo, nothing for a `dotfiles-private` branch
    (`state.py` creates it on the first push), or an empty page or file for `mcp:`, named in the
    spec by its URL. Confirm it's private before writing anything to it.
@@ -154,7 +155,8 @@ in more than 15 minutes ago (`FRESH`) reads to the scripts as a backend they can
    there yet, so go on to step 3.
 2. `state.py seen <version>`, with the `version` in the page's document: exit 0 means this machine
    already holds it, so go on to step 3. Otherwise pass what the tool returned to `state.py import`
-   exactly as it came, which finds the document in it and merges it into this machine's copy.
+   exactly as it came, its JSON wrapper and all: `--file <path>` when the harness saved it to a
+   file, else on stdin. It finds the document in it and merges it into this machine's copy.
    Exit 2 is a conflict, settled as *When skills pull and push* says. Exit 1 brought nothing in:
    tell the user what it printed, and never copy files in by hand.
 3. `state.py export`. When it prints no page, the store already has this machine's copy: done.
@@ -165,14 +167,17 @@ in more than 15 minutes ago (`FRESH`) reads to the scripts as a backend they can
 
 A sync that finds nothing new puts the page through the session once, and one that sends a change
 about three times, so skip a sync the scripts don't need: `state.py pull` exits 0 while the copy is
-current, and `state.py status` says whether there's a change to send. Nobody edits the page by
+current, and `state.py status` says whether there's a change to send. Never skip the one right
+before a merge check: another machine may have set a freeze since. Nobody edits the page by
 hand: an edit outside the document is lost at the next write, and one inside it never comes in,
 since `import` refuses a document whose files don't match its `tree`.
 
 ## When skills pull and push
 
 - **`fd-merge-freeze`'s `freeze.py` syncs itself**: every command pulls first and every change
-  pushes. A `check` that can't reach the backend holds the PR, as an unreadable record does.
+  pushes. A `check` that can't reach the backend holds the PR, as an unreadable record does. With
+  an `mcp:` backend the session syncs over MCP for it: right before a `check`, and right before
+  and right after a command that changes the record (`set`, `lift`, `allow`, `allow-push`).
 - **`fd-deliver`'s `ledger.py` syncs the ledgers**: holding a task and listing them pull first,
   and a turn that changed a ledger ends by pushing it (`fd-deliver/refs/ledger.md`).
 - **Pull before reading what another machine may have changed**: a role's load and each wake
@@ -182,13 +187,14 @@ since `import` refuses a document whose files don't match its `tree`.
 - **Exit 2** names the file both sides changed: tell the user, don't pick a side, and end the
   turn on `needs input:`, since nothing settles it but their choice. Once they choose, `state.py
   resolve <file> --keep here` (this machine's copy) or `--keep there` (the shared one) settles it
-  and shares the result; an `exec:` backend's program settles its own. `fd-merge-freeze`'s check
-  holds every merge until then, exiting 3.
+  and shares the result (with `mcp:`, the next sync sends it); an `exec:` backend's program settles
+  its own. `fd-merge-freeze`'s check holds every merge until then, exiting 3.
 - **A refused push** leaves the change on this machine only: say so in the turn's report, since
   other sessions won't see it. With an `mcp:` backend every push says so until the session sends
   it: sync over MCP before the turn ends instead.
 - **With an `mcp:` backend, scripts reach nothing**: their pulls read the copy here while it's
-  current and fail as unreachable once it isn't, so sync over MCP when *Syncing over MCP* says.
+  current and fail as unreachable once it isn't, or exit 2 while a conflict an import met waits on
+  the user, so sync over MCP when *Syncing over MCP* says.
 - **Exit 3, or a push that says the user hasn't agreed**: nothing was sent. Ask them as *Before
   anything is sent* says, then push again on their yes; the change stays on this machine until
   then.
