@@ -147,19 +147,19 @@ Count open threads, not reviews: a bot reviewer's clean re-review on each push a
 thread, so a review count wakes the loop on nothing, while a real finding, from a bot or a human,
 always opens one. Don't drop a bot from the signature to quiet it; that hides its findings too.
 The edit time is the one widening that pays its churn: a bot that adds findings by editing its
-comment in place changes no count, and a review bot's advisory can sit unweighed for days that way. A bot rewriting its summary after a push costs a wake. A comment that only reports
-status (a preview deploy, test results, a tracker linkback) can be left out, by its marker, not its
-author: one bot account can post an advisory's findings too. A gate's verdict or reasoning isn't
-status: an approval bot can raise its rating in place.
+comment in place changes no count, and a review bot's advisory can sit unweighed for days that way.
+A bot rewriting its summary after a push costs a wake. A comment that only reports status can be
+left out, by its marker, not its author: one bot account can post an advisory's findings too. A
+gate's verdict or reasoning isn't status: an approval bot can raise its rating in place.
 Leave out `mergeStateStatus` (the conflict flag is the part of it that matters) and any per-check
 running *count*: both flap on their own (GitHub recomputes merge state unprompted, and a draft is
 permanently `BLOCKED`), each flip burning a wakeup on nothing. Resist widening any of these "so
 nothing is missed": every false wake is churn, and the skipped/neutral check states are the usual
 way in. When any API call in the loop fails, **skip the cycle** rather than substituting a
-placeholder like `?`: it changes the signature and fires twice, once out and once back. A re-armed
-Monitor compares with the last signature the previous one saw, kept in a file beside the PR's state
-file, not with its own first poll: taking that poll as a silent baseline sleeps through whatever
-changed between the two (an approval went unseen for two ticks).
+placeholder: it changes the signature and fires twice, once out and once back. A re-armed Monitor
+compares with the last signature the previous one saw, kept in a file beside the PR's state file,
+not with its own first poll: taking that poll as a silent baseline sleeps through whatever changed
+between the two.
 
 **Re-arm on every turn, not just loop turns.** An interactive exchange replaces the turn that would
 have called `ScheduleWakeup`, so a conversation silently ends the watch, and the longer the
@@ -169,9 +169,9 @@ re-arm: a duplicate is replaced, a missing one goes unnoticed until the user ask
 
 **Under a `fd-deliver` task with several PRs in flight, `fd-deliver` runs the loop.** A session holds one self-paced wakeup, so a second PR's loop would replace the first's: `fd-deliver` runs one loop for the task and calls this skill with `--once` per PR (its B4).
 
-**One loop per PR, one task per loop.** Don't append another task's chores (a staging check, another
-PR's watch) to this loop's prompt: every firing re-reads it, so piggybacked work runs under the
-wrong task's state and blurs which ledger owns it. Give that work its own loop or monitor.
+**One loop per PR, one task per loop.** Don't append another task's chores to this loop's prompt:
+every firing re-reads it, so piggybacked work runs under the wrong task's state and blurs which
+ledger owns it. Give that work its own loop or monitor.
 
 ## Phase 0: Detect platform, resolve MR/PR, load state
 
@@ -258,12 +258,11 @@ Conflicts or a stale base must be fixed first. After resolving, skip Phases 1-2 
 - **GitHub**: `gh api "repos/<repo_id>/commits/<head_sha>/check-runs?per_page=100" --paginate` + `gh api "repos/<repo_id>/commits/<head_sha>/status"`. Synthesize `status`: any non-`completed`/pending → `running`; any `failure`/`timed_out`/`action_required` → `failed`; all success/skipped/neutral → `success`. `pipeline_id = head_sha`.
 
 > **A `statusCheckRollup` entry without a `status` is not a pending check.**
-> The rollup mixes `CheckRun` nodes with legacy `StatusContext` ones (Vercel
-> deploys, external reviewers), and a StatusContext carries `state`, never
-> `status` — so a bare `status != "COMPLETED"` test reads every one of them as
-> forever-running and CI never looks finished. Filter on
-> `__typename == "CheckRun"` before testing `status`, in the rollup read and in
-> the Monitor signature alike.
+> The rollup mixes `CheckRun` nodes with legacy `StatusContext` ones, and a
+> StatusContext carries `state`, never `status` — so a bare
+> `status != "COMPLETED"` test reads every one of them as forever-running and
+> CI never looks finished. Filter on `__typename == "CheckRun"` before testing
+> `status`, in the rollup read and in the Monitor signature alike.
 
 > **Far fewer checks than the previous head_sha means conflicts, not broken CI.**
 > GitHub cannot build a merge ref for a conflicting PR, and `pull_request`
@@ -296,7 +295,7 @@ Conflicts or a stale base must be fixed first. After resolving, skip Phases 1-2 
 
 **Categorize by name (contains, case-insensitive):** `eslint`/`lint`/`format`/`prettier` → **lint**; `typecheck`/`tsc` → **typecheck**; `build` → **build**; `test`/`vitest`/`jest`/`unit-test` → **unit-test**; `e2e`/`playwright`/`integration`/`export` → **flaky-retry**; `security`/`codeowners`/`changeset`/`danger`/`scenario`/else → **skip** (batch `CI failure needs eyes: <job> — <reason>`).
 
-The name is a heuristic, not the classification: read the failure before auto-fixing one that landed in **unit-test**. A suite whose name merely contains `test` can be a Docker-backed integration run against a third party, failing on that service's error page rather than anything in the diff. Don't edit source to satisfy it: retry once, then batch.
+The name is a heuristic, not the classification: read the failure before auto-fixing one that landed in **unit-test**. When it fails on an external service rather than anything in the diff, don't edit source to satisfy it: retry once, then batch.
 
 **Not `checked_out` (0.4b)?** A fix needs the files: queue `fix <job>` in `needs_checkout` instead. Retrying a flaky job needs no checkout.
 
@@ -361,7 +360,7 @@ Filter notes with `note_id` not in `state.seen_human_note_ids` and not system. B
 Reconcile metadata with the diff as commits land — **without clobbering human edits.**
 - **2.5.0** No fingerprint (`managed_body_hash == null`, as a state file from before `pr_state.py` reads): pipe the current description to `pr_state.py body-mark <pr>` now, whether or not the head moved, so a person's edit before the next commit reads as theirs. First sight (`metadata_synced_head_sha == null`): baseline it (`metadata_synced_head_sha = head_sha`, `managed_title = current title`, and the description fingerprinted as above), skip the rest. `head_sha == metadata_synced_head_sha` → skip. Else proceed.
 - **2.5.1** `git fetch origin <target> <source_branch>`, then re-derive intended title/description against `origin/<target>...origin/<source_branch>`, never `HEAD`, exactly as `fd-pr-open` Steps 2-3 would; determine whether snapshottable UI changed (Step 4 gate).
-- **2.5.2 Screenshots** (capturing needs `checked_out`, since it runs Storybook from the files; else queue it): a story is stale when the component it renders changed, not only its stories file, so a commit to a component re-captures its co-located stories, the description's screenshots and any repo gallery comment (a bot comment that collects screenshots, say) alike. GitLab — the `SCREENSHOT_MARKER` block is skill-owned; re-capture/re-embed if in-scope stories changed, remove if UI no longer in scope, else leave. GitHub — if the in-scope set changed, re-capture and upload through the description editor in Chrome as `fd-pr-open` Step 4 does, replacing the stale images in place; with no Chrome automation, copy the captures to `~/Desktop/pr-screenshots-<branch>/` and batch `UI changed — refreshed screenshots; re-attach on GitHub and ask me to organize them.` Don't touch a block the user arranged.
+- **2.5.2 Screenshots** (capturing needs `checked_out`, since it runs Storybook from the files; else queue it): a story is stale when the component it renders changed, not only its stories file, so a commit to a component re-captures its co-located stories, the description's screenshots and any comment in the repo that collects screenshots alike. GitLab — the `SCREENSHOT_MARKER` block is skill-owned; re-capture/re-embed if in-scope stories changed, remove if UI no longer in scope, else leave. GitHub — if the in-scope set changed, re-capture and upload through the description editor in Chrome as `fd-pr-open` Step 4 does, replacing the stale images in place; with no Chrome automation, copy the captures to `~/Desktop/pr-screenshots-<branch>/` and batch `UI changed — refreshed screenshots; re-attach on GitHub and ask me to organize them.` Don't touch a block the user arranged.
 - **2.5.3 Title**: current == `managed_title` and re-derived differs materially → update (GitLab `glab mr update <number> --title`; GitHub `gh pr edit <number> --title`), set `managed_title`. Human renamed → don't touch (batch one line if clearly stale).
 - **2.5.4 Description**: pipe the current description to `pr_state.py body-ours <pr>`. Exit 0 (still the one the skills wrote) → regenerate body + re-attach screenshots block, update, then read it back from the platform and pipe that to `pr_state.py body-mark <pr>`. Exit 1, a human edited the prose → leave prose; still swap only the marker-delimited screenshots block if 2.5.2 changed it (batch one line if prose clearly stale). Exit 2 (no description read, or state it can't read) → change nothing this cycle and batch what it printed.
 - **2.5.5** Set `metadata_synced_head_sha = head_sha`, and `managed_title` when 2.5.3 changed it. Announce `📝 Updated <title|description|screenshots> to match new commits.`
@@ -384,7 +383,7 @@ Runs every cycle. Read `refs/storybook-screenshots.md` (Step 7) for the sizing a
 `fd-pr-merge` owns the full merge gate and the merge itself, so this stage only decides whether it's worth *asking*:
 
 - **First, ask a label-triggered reviewer to review a head it skipped.** When the repo's `auto_approval` entry has a `re_review` and that reviewer hasn't reviewed the current head 15 minutes after this loop first saw it (record `head_seen_at` with the head through `pr_state.py set`), ask it once for that head: its `opt_in` when the label isn't on the PR (it only requests a review, so it needs no ask), else `re_review`. Record it as `re_reviewed_head` the same way, and say so in the report. Some bots never review a push on their own, and re-adding a label that's still on does nothing, so without this the PR waits on a verdict that won't come (`fd-pr-merge` condition 10, or the only approval it has). This runs even when a skip below applies.
-- Skip (keep looping) if any of: `held_by_freeze` (0.7; the report says the PR is held by the freeze, with its reason), `is_draft == true`, `state != opened`, batch non-empty this cycle (Phase 3 already gated), `state.last_pipeline_id` status is not `success`, a question to the user about this PR (reviewers, scope) is still unanswered, or **no approval has landed yet** — GitHub `reviewDecision` ∈ {`REVIEW_REQUIRED`, `CHANGES_REQUESTED`} (already in the 0.1 payload, so free), GitLab an empty `approved_by`. Approval is `fd-pr-merge`'s first gate, so without one the handoff can only load the skill, re-run local pre-merge verification and come back "not ready", every cycle the review sits unclaimed. **Fail open**: no cheap approval signal ⇒ hand off anyway.
+- Skip (keep looping) if any of: `held_by_freeze` (0.7; the report says the PR is held by the freeze, with its reason), `is_draft == true`, `state != opened`, batch non-empty this cycle (Phase 3 already gated), `state.last_pipeline_id` status is not `success`, a question to the user about this PR is still unanswered, or **no approval has landed yet** — GitHub `reviewDecision` ∈ {`REVIEW_REQUIRED`, `CHANGES_REQUESTED`} (already in the 0.1 payload, so free), GitLab an empty `approved_by`. Approval is `fd-pr-merge`'s first gate, so without one the handoff can only load the skill, re-run local pre-merge verification and come back "not ready", every cycle the review sits unclaimed. **Fail open**: no cheap approval signal ⇒ hand off anyway.
 - **Not `checked_out`?** `fd-pr-merge` verifies against the merged state in the files, so it can't run: queue `merge (ready)` in `needs_checkout` and keep looping.
 - Otherwise invoke `Skill(fd-pr-merge)` with `<mr-ref>` (this MR/PR), `--task-slug <slug>` if set and `--lock-token <token>` (the checkout lock you hold), and take any `merge (ready)` item off the queue (`pr_state.py done <pr> "merge (ready)"`). It re-verifies every condition and either merges (→ `fd-post-merge-cleanup`) or returns "not ready — keep watching." A "needs the user's call" return (its automated reviewers disagree) goes in this cycle's batch as a question about this PR, asked once; while it's unanswered, the skip above holds. Either way this cycle ends; `/loop` re-checks next cycle (Phase 0.3 catches a successful merge and stops the loop).
 

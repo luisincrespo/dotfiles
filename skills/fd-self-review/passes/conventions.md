@@ -5,9 +5,8 @@ re-deriving them.
 
 ## The repo's
 
-- **`CLAUDE.md`**, the root one and the nearest one to each changed file: versioning and changeset
-  rules, styling and design-system preferences, barrel-file and file-layout rules. Read them instead
-  of assuming another project's.
+- **`CLAUDE.md`**, the root one and the nearest one to each changed file. Read them instead of
+  assuming another project's.
 - **`REVIEW.md`**, the root one plus any in a directory that is an ancestor of a changed file.
   Claude Code auto-loads `CLAUDE.md` but **not** `REVIEW.md`, so fetch it explicitly; none is
   normal. A repo that keeps one encodes what a general reviewer can't infer: PR classes to skip,

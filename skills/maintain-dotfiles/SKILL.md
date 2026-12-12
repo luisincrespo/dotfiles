@@ -89,9 +89,9 @@ Note each repo's `HEAD` first: Steps 6 and 7 act on what the round brought in or
 
 `git status --porcelain` in both repos, and `git fetch` to see if either is behind. Behind →
 `git pull` (merge, never rebase — global rule 10) before anything else, then `bin/flight-deck
-migrate` in the public repo: a pull can bring a breaking change (a skill renamed), and that catches
-this machine's own files up with it, saying what it did. It stops on what needs the user; pass that
-on, and don't run Step 6 until it's done.
+migrate` in the public repo: a pull can bring a breaking change, and that catches this machine's own
+files up with it, saying what it did. It stops on what needs the user; pass that on, and don't run
+Step 6 until it's done.
 
 Clean, nothing to push, and nothing pulled → stop: nothing to land. That is the common outcome. A
 pull with nothing else → Step 6.
@@ -102,8 +102,8 @@ pull with nothing else → Step 6.
 of everything modified: committing half a skill is worse than committing nothing.
 
 **Hold per file, not per round.** A file touched in the last ~10 minutes waits; the rest
-proceed. Backlogs here run to nine files spanning seven hours, and parking the settled ones
-behind one active edit means they sit until the editing stops — which may be days.
+proceed. Parking the settled ones behind one active edit means they sit until the editing stops —
+which may be days.
 
 Two things the clock alone won't tell you, so check both before acting on the settled ones:
 
@@ -111,8 +111,7 @@ Two things the clock alone won't tell you, so check both before acting on the se
   file stale and another current. If the settled files only make sense alongside the fresh one,
   hold them together.
 - **Right at the boundary, read the diff instead.** The mtime is a proxy for "is it finished";
-  the content is the evidence. A complete, self-contained edit at exactly ten minutes is safe,
-  and a truncated one at thirty is not.
+  the content is the evidence.
 
 Say what you held, so a caller knows the round wasn't idle.
 
@@ -123,8 +122,7 @@ immediately.
 
 The leak guard is mechanical. It catches credentials, real addresses, internal hostnames,
 ticket ids, denylisted employer terms, and commit identities. It cannot catch a change that is
-merely *private* — and the `fd-my-voice` corpus is the proof: anonymized by design, so it passes
-every rule we have, which is exactly why it lives in the other repo.
+merely *private*.
 
 So flag, don't assume, when a change:
 
@@ -150,14 +148,13 @@ self-educate edit that puts one in a shared skill is a small fix: move it there 
 A `skills/fd-my-voice/refs/examples-*` file in the public checkout is a voice example saved to the
 wrong repo. The pre-commit hook refuses it, so there's no rush: once the companion's copy of that
 file is quiet, append the entries there, commit them in the companion, and delete the public file.
-It happened three times in one day, all from one long-running session that had started writing to
-the public path, which no skill fix reaches once it's in a session's context. When one recurs, find
-the writer (grep recent transcripts under `~/.claude/projects/` for the public path) and message it
-the companion's path.
+A session that has started writing to the public path keeps doing so, since no skill fix reaches
+what's already in its context. When one recurs, find the writer (grep recent transcripts under
+`~/.claude/projects/` for the public path) and message it the companion's path.
 
 ## Step 4 — Check the change is finished
 
-Twice now a skill has landed referencing something that did not exist. Before committing:
+Before committing:
 
 - a new config key the skill reads → is it in `local/config.example.json`?
 - a referenced path, script or sibling skill → does it exist at that path?
@@ -168,8 +165,8 @@ Twice now a skill has landed referencing something that did not exist. Before co
   is needed and how to write it. Writing one is consequential (global rule 13): ask first.
 - a changed review pass, or a changed `fd-write-code` principle → does the other one still say the
   same thing? Each principle cites its pass, so the two drift apart quietly.
-- a new list item → does it start where the item before it ends? Twice an edit cut an existing
-  item in two, leaving that item's last sentence under the new item's heading: move it back.
+- a new list item → does it start where the item before it ends? An edit that cut an existing
+  item in two leaves that item's last sentence under the new item's heading: move it back.
 
 Complete it, or say why you left it.
 
@@ -178,7 +175,7 @@ Complete it, or say why you left it.
 - **Group by concern.** Unrelated changes get separate commits, even in the same file: one body
   cannot carry the real rationale for two unrelated things.
 - **Stage explicitly by path.** Never `git add -A` — it sweeps in whatever another session
-  touched thirty seconds ago, and the message will not mention it.
+  just touched, and the message will not mention it.
 - **Message style:** imperative subject, then a body saying what was wrong and why the fix
   takes the shape it does.
 
@@ -186,7 +183,7 @@ Complete it, or say why you left it.
 
 `git push` in each repo with commits to send. The public repo's pre-push hook runs `bin/check`
 first: when it fails, nothing was pushed. Fix what it names, commit, and push again. A failure the
-round's change didn't cause (a test that broke upstream) goes to the user, never past the hook.
+round's change didn't cause goes to the user, never past the hook.
 Then, after any round that pushed or pulled, first list the files the round's commits changed
 (`git diff --name-only <Step 1's HEAD>..HEAD` in each repo) that alter what a skill does: not a
 `Trim`, a rewrap or a wording fix, nor `fd-my-voice`'s principles or examples, which it re-reads
@@ -215,13 +212,12 @@ The surfaces don't stay current the same way, which is why it's one command:
 ## Step 7 — Tell the sessions working from an old copy
 
 A session reads a skill when it loads it and works from that copy until it ends, days later for
-some. A change landed here never reaches it: a review session started six minutes before
-`fd-pr-review` gained a step, and ran that step only because the user asked and this session
-messaged it (Dec 7). So send each session `sync` lists one message (`SendMessage`, by its name),
-whatever the number of commits: per skill, the commit subjects and the file to re-read before its
-next step that uses it; and that a finished step the new text would change is redone if its result
-hasn't reached anyone yet, or raised with the user if it has. `AGENTS.md` counts for every session
-started before it changed. Claude Code only: elsewhere `sync` says it can't list them.
+some. A change landed here never reaches it. So send each session `sync` lists one message
+(`SendMessage`, by its name), whatever the number of commits: per skill, the commit subjects and the
+file to re-read before its next step that uses it; and that a finished step the new text would
+change is redone if its result hasn't reached anyone yet, or raised with the user if it has.
+`AGENTS.md` counts for every session started before it changed. Claude Code only: elsewhere `sync`
+says it can't list them.
 
 ## Step 8 — Capture learnings (self-educate)
 
@@ -237,8 +233,7 @@ something.
 Small fixes are yours to make. Apply them, commit, and name each in the round's summary, so they're
 reviewed after the fact rather than approved in advance: a wording or formatting fix, a stale
 reference or wrong rule number, finishing a half-done edit (Step 4), and a lesson whose fix is
-local and plainly what the user would want. The user asked for this after a week of approving every
-trim and small fix one by one.
+local and plainly what the user would want.
 
 Bring a change to the user first only when it's big, or consequential as global rule 13 defines
 it. Step 3 already flags anything that should stay private.

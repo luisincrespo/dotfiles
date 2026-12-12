@@ -39,8 +39,7 @@ LaunchDarkly's write tools; a migration is on each session). The CI hold covers 
 only those `--hold-branches` names: `main,prod` holds CI there and lets a PR's own CI through. Under
 a scoped hold the hook lets through a rerun of a `pull_request` run outside the scope, and a
 dispatch with no inputs whose ref is spelled `refs/heads/<branch>`; anything it can't place is
-held, since a `pull_request_target` run, a short ref (a tag's, maybe) or an input can run what the
-scope covers.
+held, since a `pull_request_target` run, a short ref or an input can run what the scope covers.
 
 `freeze.py` below is the one in this skill's folder, which does every read and write of the record;
 its docstring has the usage. The record is a file on this machine, so a freeze holds only here,
@@ -62,9 +61,9 @@ about it. None means `status`.
    (`github/<org>/*` for the org's), which branches (the ones they name, as named; none for every
    branch), the reason, the link to the announcement, when it began (the announcement's time,
    else now), what else it holds (pushes, CI reruns, rollouts; CI on which branches), and what it
-   lets through as announced ("incident work"). That last is a note: nothing enforces it, so a PR
-   it covers is cleared one by one with `allow`, and a branch with `allow-push`. Widening a freeze
-   already in force is a `set` over the same repos, which keeps what it cleared.
+   lets through as announced. That last is a note: nothing enforces it, so a PR it covers is
+   cleared one by one with `allow`, and a branch with `allow-push`. Widening a freeze already in
+   force is a `set` over the same repos, which keeps what it cleared.
 2. `freeze.py set --repos <glob> [--branches <b>,...] --reason <text> [--link <url>]
    [--since <iso time>] [--except <text>] [--holds push,ci,rollout] [--hold-branches <b>,...]`.
 3. **Turn off auto-merge on the user's open PRs it covers**, since auto-merge fires on the
@@ -75,9 +74,8 @@ about it. None means `status`.
    "merge_requests?scope=created_by_me&state=opened"`, those in scope with
    `merge_when_pipeline_succeeds`, and `glab api -X POST
    "projects/<project_id>/merge_requests/<iid>/cancel_merge_when_pipeline_succeeds"`. A search
-   reaches past a scope like `github/<org>/service-*`, so touch only the PRs `freeze.py check <url>
-   <target branch>` holds (exit 1), and once it's off record each with `freeze.py auto-merge-off
-   <url>`.
+   reaches past a glob scope, so touch only the PRs `freeze.py check <url> <target branch>` holds
+   (exit 1), and once it's off record each with `freeze.py auto-merge-off <url>`.
 4. **Tell every running session once**, in Claude Code: `ListAgents`, leaving out this session,
    then one `SendMessage` each, whatever its project. Say what's frozen, why, since when and the
    link; that `fd-pr-merge` and the hook enforce it; to turn off auto-merge on its own PRs there and

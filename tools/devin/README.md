@@ -49,9 +49,9 @@ them.
 
 ## What does NOT carry across
 
-**claude.ai connectors.** Linear, Slack, Google Drive and the rest are account-level
-connectors on Anthropic's side, not entries in `~/.claude/mcp_servers.json`, so Devin
-sees none of them — `devin mcp list` starts empty even with the flag on.
+**claude.ai connectors.** They are account-level connectors on Anthropic's side, not
+entries in `~/.claude/mcp_servers.json`, so Devin sees none of them — `devin mcp list`
+starts empty even with the flag on.
 
 Skills that name an `mcp__claude_ai_*` tool degrade rather than break: `ticket-status.md`
 treats a missing connector as "skip silently", by design for exactly this case. But under
@@ -127,7 +127,7 @@ themselves:
 | Devin, cloud | fetched per session from the git source | **next session** — nothing to do |
 | Devin, local | a cached **copy** under `~/.local/share/devin/cli/plugins/cache/` | **only after `devin plugins update`** |
 
-So on this machine `/fd-deliver` (the Claude import, live) and `/dotfiles:fd-deliver` (the plugin,
+So on this machine `/<name>` (the Claude import, live) and `/dotfiles:<name>` (the plugin,
 a snapshot) can be different versions of the same skill, and nothing warns you. Whichever
 the model reaches for is what runs.
 
@@ -164,8 +164,7 @@ cloud in the first place.
 - **A force-push, to remove something from a published history.** GitHub retains the previous
   tip, and the whole pre-rewrite history stays fetchable by that sha. Deleting and recreating
   the repo is what actually removes it.
-- **The repo name.** Briefly suspected when this was called `.dotfiles`; it clones fine over
-  HTTPS with a token either way.
+- **The repo name.** A name with or without a leading dot clones fine over HTTPS with a token.
 
 ### Packaging it as a zip — the private-source fallback
 

@@ -18,14 +18,14 @@ committed:
 |---|---|
 | `~/.claude/settings.json` | Model choice — the durable preferences are merged in by `install.sh`, the rest is yours |
 | `~/.agents/local/config.json` | This machine's repo id, SonarQube host, protected branches, reviewer bots — see [Machine-local overrides](#machine-local-overrides) |
-| `~/.agents/local/commit-denylist.txt` | Employer, product and service names the [leak guard](#leak-guard) must keep out of commits |
+| `~/.agents/local/commit-denylist.txt` | Optional: employer, product and service names the [leak guard](#leak-guard) keeps out of the public repo |
 | `~/.agents/local/placeholder-roster.txt` | Your own name, the one real person the leak guard lets appear in your voice corpus |
 
 The skills work unconfigured, so filling these in can wait until you know the new setup: SonarQube
 is skipped, no extra branches are protected, and `fd-pr-review` derives the repo from `git remote`.
-The denylist is the exception worth doing on day one — until it names the new employer, the leak
-guard is only catching the generic patterns, and the whole point of it is the employer-specific
-words. Confirm it works with a throwaway staged line:
+The denylist is optional: the leak guard's own checks run without it. On a work machine it's an
+extra layer for the terms you most want kept out of the public repo. Confirm it works with a
+throwaway staged line:
 
 ```shell
 echo "<denylisted term>" > leaktest.md && git add leaktest.md && .githooks/pre-commit
@@ -88,13 +88,12 @@ repo's hooks stay authoritative, so the two can't drift — don't edit the copy.
 | **Merged on install** | the keys in `settings.stable.json` and `global.stable.json` | Preferences that should hold on every machine |
 | **Yours alone** | everything else in `settings.json` and `~/.claude.json`; `local/config.json`; `local/commit-denylist.txt` | Rewritten by the tool, or machine-specific by nature |
 
-`settings.json` can't be linked: Claude Code rewrites it at runtime, and a `/model` switch strips the
-`model` pin — which showed up here as spurious deletions and two pointless restore commits. But most
-of what's in it *is* worth carrying, so the durable half lives in `settings.stable.json` and
-`install.sh` merges it in key-by-key. Anything not named there is left untouched, so `model`,
-`modelSettings` and anything Claude Code writes later all survive. Hooks merge per event: an event's
-list keeps the machine's own entries and takes the stable file's in place of those it shipped
-before, which it records in `settings.json.shipped-hooks.json` beside it.
+`settings.json` can't be linked: Claude Code rewrites it at runtime, and a `/model` switch strips
+the `model` pin. But most of what's in it *is* worth carrying, so the durable half lives in
+`settings.stable.json` and `install.sh` merges it in key-by-key. Anything not named there is left
+untouched, so `model`, `modelSettings` and anything Claude Code writes later all survive. Hooks
+merge per event: an event's list keeps the machine's own entries and takes the stable file's in
+place of those it shipped before, which it records in `settings.json.shipped-hooks.json` beside it.
 
 **Global config is merged the same way, from `global.stable.json`.** Some preferences exist only as
 keys in `~/.claude.json`, Claude Code's global config, with no `settings.json` equivalent —
@@ -103,9 +102,9 @@ history), rewritten by every running session, so the merge replaces it atomicall
 mode, and skips it until Claude Code's first run has created it. A session writing the file at the
 same moment can still undo the merge; re-running install puts it back.
 
-**`model` and `modelSettings` are deliberately excluded.** Both encode a model id (`opus[1m]`,
-`claude-opus-5`) that ages out as new models ship, so the intent worth carrying is "newest Opus,
-1M context, xhigh effort" rather than the literal strings. Set them per machine with `/model`.
+**`model` and `modelSettings` are deliberately excluded.** Both encode a model id that ages out as
+new models ship, so the intent worth carrying is "newest Opus, 1M context, xhigh effort" rather than
+the literal strings. Set them per machine with `/model`.
 
 Two consequences of merging rather than seeding: re-running install **re-asserts** the stable keys,
 so a local `/config` change to one of them gets overwritten — set machine-specific preferences on
@@ -157,10 +156,11 @@ behind both.
 and routes what it finds by portability — repo- or employer-specific facts to `~/.agents/local/`, a
 procedure that recurs on one project into a [project skill](#project-skills), a lesson that holds
 anywhere into the skill (into its `refs/yours.md` in the companion, where the platform is someone
-else's), a one-off into a memory. Edits apply without asking and are reported for
-review after the fact, unless they change how a skill behaves (the self-educate rule in
-`AGENTS.md`). Run under `fd-deliver`, a skill hands its lesson up rather than editing,
-so `fd-deliver`'s end-of-run reflection routes it once instead of two skills recording it twice.
+else's), a one-off into a memory. A lesson for this repo goes to the Air Boss's inbox rather than
+into the file: the Air Boss writes it, with nothing from the job in it, without asking and reported
+for review after the fact, unless it changes how a skill behaves (the self-educate rule in
+`AGENTS.md`). Run under `fd-deliver`, a skill hands its lesson up rather than editing, so
+`fd-deliver`'s end-of-run reflection routes it once instead of two skills recording it twice.
 
 ## Skills in claude.ai chats
 
@@ -169,9 +169,9 @@ skills uploaded to your account, and only claude.ai's own UI can upload one. `fd
 packages an installed skill, private overlay included, and drives that upload through Claude in
 Chrome once you approve it. Three things follow:
 
-- **The copy goes by another name** (`my-voice-chat` for `fd-my-voice`). claude.ai skills sync down
-  into Claude Code as `anthropic-skills:<name>`, and a stale copy under the same name could be
-  picked in place of the live skill.
+- **The copy goes by another name** (its `upload_name`). claude.ai skills sync down into Claude
+  Code as `anthropic-skills:<name>`, and a stale copy under the same name could be picked in place
+  of the live skill.
 - **It stays as it was until the next upload.** `flight-deck status` and `sync` list a copy whose
   skill has changed once it's older than its `refresh_after_days`, and `fd-maintain` offers a new
   one.
@@ -279,18 +279,25 @@ drift apart:
 
 | Check | Catches |
 |---|---|
-| Credential or token | `ghp_`/`gho_`, `github_pat_`, `glpat-`, `sk-ant-`, `xoxb-`, `AKIA…`, private keys, bearer headers |
+| Credential or token | `ghp_`/`gho_`, `github_pat_`, `glpat-`, `sk-ant-`, `xoxb-`, `AKIA…`, `AIza…`, `sk_live_`, `npm_`, JWTs, Slack webhooks, private keys, bearer headers |
+| Password in a URL | `scheme://user:<secret>@host`, placeholders such as `<password>` or `${VAR}` aside |
 | Real email address | any address outside `example.*` / `noreply@` |
-| Absolute home path | `/Users/<name>/…`, `/home/<name>/…` |
 | Internal hostname | `*.internal`/`*.corp`/`*.lan`, and `sonarqube.`/`gitlab.`/`jira.`/`jenkins.`… on a real domain |
-| Real-looking ticket id | any `[A-Z]{2,}-\d+` that isn't the `ABC-1234` placeholder |
-| Denylisted term | anything in `~/.agents/local/commit-denylist.txt` |
+| Secret or raw-data file | **`pre-commit` only**, by name — `.env`, private keys, `*.har`, logs, CSV/SQL dumps, database files |
+| Absolute home path | **public only** — `/Users/<name>/…`, `/home/<name>/…` |
+| Real-looking ticket id | **public only** — any `[A-Z]{2,}-\d+` that isn't the `ABC-1234` placeholder |
+| Date without a year | **public only, `pre-commit` only** — a month and day, the shape of a story about what happened; a date with its year passes |
+| Denylisted term | **public only** — anything in `~/.agents/local/commit-denylist.txt`; a `!term` line is refused in the companion too |
 | Unrecognized person | **`pre-commit` only**, in `skills/fd-my-voice/refs/` — any person not on `.githooks/placeholder-roster.txt` or your local `~/.agents/local/placeholder-roster.txt` |
 | Voice example | **`pre-commit` only**, in any repo but the private companion — a `skills/fd-my-voice/refs/examples-*` file, whatever it says |
 | Commit identity | the author/committer address, when it names an employer or an internal host |
 
-Every check but the last three runs over both a diff and a message. The person and example checks
-are path-scoped, so they have no meaning for a message and stay in `pre-commit`.
+Checks not marked `pre-commit` only run over both a diff and a message. The person, example, file
+and date checks are scoped to paths or files, so they stay in `pre-commit`.
+
+**Two levels.** The companion holds your personal examples, so it skips the checks marked public
+only: those are a problem in public, not in a private repo. What's never fine anywhere, credentials,
+secret files, real addresses and internal hosts, is refused in both.
 
 The example check goes by path because no content check can catch an example: the corpus is
 anonymized by design, so an entry passes every rule above while still being someone's real message.
@@ -306,13 +313,12 @@ on every commit, and audited across all history.
 
 The blanket "real email address" rule is deliberately not applied here: an identity is an address by
 construction, so it would flag every commit ever made and say nothing. What's caught is an address
-carrying a **denylisted term** or an **internal hostname** — an employer's domain, a `.lan` machine
-name.
+carrying a **denylisted term** or an **internal hostname**.
 
 `install.sh` sets a repo-local identity to GitHub's no-reply address (`<id>+<login>@users.noreply.
 github.com`), leaving your global identity alone so work repos still commit as you. That address is
-also now exempt from the email check — "noreply" sits in its domain rather than its local part, so
-the original `noreply@` exclusion never matched it.
+also exempt from the email check — "noreply" sits in its domain rather than its local part, so the
+`noreply@` exclusion doesn't match it.
 
 **The audit reads historical identities too**, not only the ones about to be committed, so a wrong
 address already in history gets reported rather than going quiet. `git filter-repo --mailmap` is
@@ -320,12 +326,15 @@ the fix for one it finds.
 
 That last check works the other way round from the rest. The voice corpus is anonymized by contract,
 so every person in it is invented; the hook therefore keeps an **allowlist** of placeholders and
-flags anything person-shaped that isn't on it — `@mentions` and narrative references like
-`Firstname asked`. A real name is caught the first time it appears, with nobody having to predict
-it, which a denylist can't do. Coined a new placeholder? Add it to the roster. The roster is
-committed, since fake names are safe to share and it should work on a fresh machine with no setup.
+flags anything person-shaped that isn't on it — `@mentions` and narrative references. A real name is
+caught the first time it appears, with nobody having to predict it, which a denylist can't do.
+Coined a new placeholder? Add it to the roster. The roster is committed, since fake names are safe
+to share and it should work on a fresh machine with no setup.
 
-The denylist is where employer, product and service names go. It's **machine-local on purpose** — a
+The denylist is where employer, product and service names go, when you keep one: it's an optional
+extra on a work machine, and a term in it is refused in the public repo only. Start a line with `!`
+to refuse that term in the companion too, for what mustn't leave work even into a private repo.
+It's **machine-local on purpose** — a
 denylist naming your employer would itself be the leak it prevents, so it lives in `~/.agents/local/`,
 outside this repo, and `.gitignore` blocks the in-repo path as a backstop. List what was named
 in-house rather than what was bought: a codename nobody coins by accident is worth catching, while a

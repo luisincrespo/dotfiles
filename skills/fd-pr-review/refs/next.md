@@ -10,8 +10,7 @@ Local config `review_queue` lists where those asks arrive, one entry per source;
 review requests alone. Read every source, merge what they return by URL, and keep which sources
 each one came from. Then leave out, saying in a line how many each rule left out:
 
-- **No activity in 60 days**: a request on a forgotten repo stays open for years (some are
-  years old).
+- **No activity in 60 days**: a request on a forgotten repo stays open for years.
 - **A review the user has started**: a review or comments of theirs since they were last asked,
   pending ones included (GitHub returns the user's own unsubmitted review with the others; GitLab
   shows their reviewer state past `unreviewed`). GitHub drops a reviewer from the request once they

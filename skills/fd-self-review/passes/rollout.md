@@ -26,7 +26,7 @@ silently.
   description: a staged percentage, internal or beta first, an experiment, or "ships to everyone".
 - **The gates already on what the change touches.** Search the surrounding code paths for flag
   checks on the same feature, and where the flag tool has a connector, read the flag's current
-  targeting and rollout. A feature that's at 10% today is the reference for a change to it.
+  targeting and rollout. A feature's current rollout is the reference for a change to it.
 
 ## What to look for
 
@@ -36,14 +36,14 @@ silently.
   a background job, another client, an agent tool or skill. The UI hidden while the endpoint it
   calls stays open counts, and so does the reverse.
 - **The wrong gate.** A new piece of a feature that's already rolling out, put behind a new or
-  different flag, so users can get half of it; or evaluated on a different context than the
-  existing gate (per user where it's per workspace), so the halves disagree for the same person.
+  different flag, so users can get half of it; or evaluated on a different context than the existing
+  gate, so the halves disagree for the same person.
 - **Unsafe fallback.** A missing flag, an environment where it isn't defined yet, or a failed
   evaluation that turns the new behaviour on.
-- **Rollback.** With the flag turned off again, the old path still works, and it can still read
-  data written while the flag was on. A migration or a data shape change that only the on path
+- **Rollback.** With the flag turned off again, the old path still works, and it can still read data
+  written while the flag was on. A migration or a data shape change that only the on path
   understands makes the flag one-way. A shape change outside the flag is rolled back by a revert:
-  the old code must read the new data, or see it as stale (a version bump).
+  the old code must read the new data, or see it as stale.
 - **Removal too early.** A flag, or its check, removed while the flag isn't fully rolled out, which
   ships it to everyone with the merge.
 
@@ -55,11 +55,9 @@ migration's own correctness, to the general correctness review.
 
 Each finding names the gate, or the missing one, and the users who'd get the behaviour at merge or
 the path that gets around the gate, measured against the stated rollout or the gate already on the
-feature: "the new export step is behind `new-export`, but the public API calls the same endpoint
-ungated, so every API client gets it". Without a stated rollout or an existing
-gate to measure against, it isn't a finding, with one exception: a large change users can reach,
-with no gate and no plan anyone stated, is a question for the user (does this ship to everyone at
-merge?).
+feature. Without a stated rollout or an existing gate to measure against, it isn't a finding, with
+one exception: a large change users can reach, with no gate and no plan anyone stated, is a question
+for the user (does this ship to everyone at merge?).
 
 ## Why it's a pass of its own
 

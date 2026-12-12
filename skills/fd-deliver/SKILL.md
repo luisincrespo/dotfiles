@@ -150,13 +150,12 @@ adopted PR's description to seed `requirements`/`plan_summary` is fine, but don'
 - **Name the session** (once), now that the task's project is known: `<prefix>-<slug>`. The prefix
   is local config `session_name_prefixes` for the task's project, keyed like `project_context` (none
   when the project has no entry, and not repeated when the slug already starts with it); the slug is
-  two to four words on the work (`billing-rollout-gate`). Under Claude Code, set it with the
-  `fd-session-name` skill, which leaves a name the user gave alone, so a later accepted plan doesn't
-  override it either. Elsewhere, propose the name and ask the user to rename the session, once, in a
-  line, without gating on it. Don't rename on later units or resumes. Record it in the ledger at the
-  same time, with `ledger.py hold <ledger> --name <name>`. It happens here, before the plan
-  checkpoint, because a session waiting on the user there is when its name in the dashboard matters
-  most.
+  two to four words on the work. Under Claude Code, set it with the `fd-session-name` skill, which
+  leaves a name the user gave alone, so a later accepted plan doesn't override it either. Elsewhere,
+  propose the name and ask the user to rename the session, once, in a line, without gating on it.
+  Don't rename on later units or resumes. Record it in the ledger at the same time, with
+  `ledger.py hold <ledger> --name <name>`. It happens here, before the plan checkpoint, because a
+  session waiting on the user there is when its name in the dashboard matters most.
 
 ### A2. Plan + PR breakdown *(skip when adopting past this stage)*
 - From the brief, form the smallest approach that satisfies the acceptance criteria (reuse existing
@@ -169,8 +168,8 @@ adopted PR's description to seed `requirements`/`plan_summary` is fine, but don'
 - **Check sibling sessions**: before writing the plan, read the other open tasks for the same
   project and ask the live ones what their work changes that this plan touches, as
   `refs/sibling-sessions.md` says. Write this task's `touches` with the plan. A plan that changes a
-  shared contract (a schema, an API) also reads its open PRs by anyone, not only siblings, and says
-  at the checkpoint how it fits them; when the acceptance can be met without the change, plan that.
+  shared contract also reads its open PRs by anyone, not only siblings, and says at the checkpoint
+  how it fits them; when the acceptance can be met without the change, plan that.
 - **Follow the brief's Project context.** The plan says in a line how it fits the project's current
   state and in-flight work. A plan that departs from a decision recorded on the project page says so
   at the plan checkpoint, rather than quietly diverging.
@@ -203,12 +202,12 @@ the first switch. Take the checkout lock before switching branches or changing f
 (`checkout.py lock <worktree> --for fd-deliver:<slug>`), and release it once the change is
 committed (`checkout.py release <worktree> --token <token>`).
 
-**Follow the repo's location convention even when you skip its setup steps.** "I won't need a
-running stack" is a prediction about work you haven't done, and the location is not where it pays
-off: a worktree nested inside the main checkout silently inherits that checkout's environment
-files and breaks every path the repo resolves relative to its root. And if you do skip the setup, still verify **in that worktree** — verifying from a checkout
-that is already installed and built hides exactly the missing-prerequisite failures a collaborator
-will hit first.
+**Follow the repo's location convention even when you skip its setup steps.** Deciding you won't
+need a running stack is a prediction about work you haven't done, and the location is not where it
+pays off: a worktree nested inside the main checkout silently inherits that checkout's environment
+files and breaks every path the repo resolves relative to its root. And if you do skip the setup,
+still verify **in that worktree** — verifying from a checkout that is already installed and built
+hides exactly the missing-prerequisite failures a collaborator will hit first.
 
 **Ticket → In Progress** (once): before the first unit's `B1` — or, on adoption entering past
 execute, right away — move the associated ticket forward per `## Ticket status sync`.
@@ -308,17 +307,17 @@ For each unit:
   and Step 7's `ledger.py close`), with `--task-slug`, for the last unit that merged. Its
   every-unit steps already ran at that merge. Either way, drop its Monitor only.
 - **`fd-pr-merge` does not confirm before merging.** A merge freeze the user announces goes in
-  `fd-merge-freeze`'s record, which `fd-pr-merge` enforces. If the user adds another merge precondition
-  the platform can't see (a release in progress) and then steps away, pause the task rather than let the
-  condition lift unattended: set the ledger's `paused` to the reason, stop the loop **and** every Monitor of
-  the task (a Monitor event would otherwise still run a cycle), and resume with `--resume`, which
-  clears it. A firing that finds `paused` set does nothing.
+  `fd-merge-freeze`'s record, which `fd-pr-merge` enforces. If the user adds another merge
+  precondition the platform can't see and then steps away, pause the task rather than let the
+  condition lift unattended: set the ledger's `paused` to the reason, stop the loop **and** every
+  Monitor of the task (a Monitor event would otherwise still run a cycle), and resume with
+  `--resume`, which clears it. A firing that finds `paused` set does nothing.
 - `fd-post-merge-cleanup` marks the unit `merged`, advances any stacked dependents, and — on the
   **last** unit — proposes the task's `deferred_items` as follow-ups (approval-gated). A follow-up
-  the user raises mid-task ("let's add a follow-up") goes in `deferred_items` too, not straight into
-  a ticket: it's decided with the rest when the ledger closes, unless the user says to file it now.
-  Don't put deferred items up for decision before then: "what's left?" mid-task asks for the
-  remaining work (units, checks, merges), not follow-ups.
+  the user raises mid-task goes in `deferred_items` too, not straight into a ticket: it's decided
+  with the rest when the ledger closes, unless the user says to file it now. Don't put deferred
+  items up for decision before then: a mid-task question about what's left asks for the remaining
+  work (units, checks, merges), not follow-ups.
 - Advance to the next unit until all are `merged`.
 
 ### B5. Verify on staging (deploy-gated, resumable)
@@ -330,22 +329,22 @@ config.
 
 - **Watch for the deploy from the merge on.** Once `fd-post-merge-cleanup` flags a unit, start a
   background command (Bash `run_in_background`) that runs the repo's `deploy_state_cmd` against the
-  unit's merge sha every few minutes and exits with one line once every track the unit touched
-  (server, client, worker: read each, not the composite) has reached staging, or a few hours
-  after the merge with what deploy-state last showed. Its exit wakes the session, so unlike a
-  Monitor (30 minutes at most) it needs no re-arming. Run it from a copy of the command outside the
-  task's worktree, with the main checkout as its directory: the command's path is relative, and
-  cleanup removes the worktree while the watch still runs. Record it on the unit as
-  `staging_watch: {sha, tracks, armed_at}`, so `fd-eod` and a resume re-arm it (a `fd-respawn` carries a
-  background command over). When it gives up, say what deploy-state shows and end the turn on `needs input:`.
+  unit's merge sha every few minutes and exits with one line once every track the unit touched (each
+  read on its own, not the composite) has reached staging, or a few hours after the merge with what
+  deploy-state last showed. Its exit wakes the session, so unlike a Monitor (30 minutes at most) it
+  needs no re-arming. Run it from a copy of the command outside the task's worktree, with the main
+  checkout as its directory: the command's path is relative, and cleanup removes the worktree while
+  the watch still runs. Record it on the unit as `staging_watch: {sha, tracks, armed_at}`, so
+  `fd-eod` and a resume re-arm it (a `fd-respawn` carries a background command over). When it gives
+  up, say what deploy-state shows and end the turn on `needs input:`.
 - **Run the rest of this step the moment the watch fires**, for every unit with
   `needs_staging_verification: true` that hasn't passed yet. A unit that failed stays pending, label
   on, until its fix is verified or the user clears it. It's also entered by hand, with
-  `fd-deliver --stage verify-staging` or when the user says a deploy is ready to test. When the ask is
-  broader than one task ("anything pending?"), don't stop at this ledger — it only knows units this
-  task opened. Enumerate the user's recent merged PRs and read each one's labels directly; `--label`
-  filters query a search index that lags both ways, so it both misses entries and reports ones
-  already cleared.
+  `fd-deliver --stage verify-staging` or when the user says a deploy is ready to test. When the ask
+  is broader than one task, don't stop at this ledger — it only knows units this task opened.
+  Enumerate the user's recent merged PRs and read each one's labels directly; `--label` filters
+  query a search index that lags both ways, so it both misses entries and reports ones already
+  cleared.
 - **Confirm the unit is actually deployed first.** Merged is not deployed, and a stack merges one
   unit at a time, so testing a unit still sitting on a branch produces findings that describe
   nothing. Check `deploy_state_cmd` as the watch does, each surface separately, and skip any unit
@@ -370,19 +369,17 @@ config.
   Step 6).
 - **On a clean pass, clear the label without asking**: post a one-line note on the PR saying what
   was verified and against which sha, then `gh pr edit <n> --remove-label <needs_testing_label>`,
-  then whatever else the repo's `staging_verification` notes say clearing it takes (a release note
-  entry, say). Record the pass in `staging_verified` only once the label is off; a
-  step that fails before that leaves it on and gets reported. The user chose this so a pending label
-  doesn't hold up a release while they're away. The label is the signal: it's what the repo's
-  release tooling queries, and an unresolved one blocks the release.
-  Anything short of a clean pass (a failure, a step that couldn't run, a result you can't attribute)
-  leaves the label on: report it and end the turn on `needs input:`.
+  then whatever else the repo's `staging_verification` notes say clearing it takes. Record the pass
+  in `staging_verified` only once the label is off; a step that fails before that leaves it on and
+  gets reported. The user chose this so a pending label doesn't hold up a release while they're
+  away. The label is the signal: it's what the repo's release tooling queries, and an unresolved one
+  blocks the release. Anything short of a clean pass (a failure, a step that couldn't run, a result
+  you can't attribute) leaves the label on: report it and end the turn on `needs input:`.
 - **Production checks after it lands.** A unit's PR description can name checks for once it's live
-  in production (a post-deploy checks section, say). Staging
-  verification doesn't cover them. Record them on the unit as `prod_checks` at merge, each
-  `{check, result}`, run them once `deploy_state_cmd` shows the unit in production, and record each
-  result. They keep the ledger open like a pending staging verification, and the last result
-  recorded ends with `ledger.py close <ledger>` the same way.
+  in production. Staging verification doesn't cover them. Record them on the unit as `prod_checks`
+  at merge, each `{check, result}`, run them once `deploy_state_cmd` shows the unit in production,
+  and record each result. They keep the ledger open like a pending staging verification, and the
+  last result recorded ends with `ledger.py close <ledger>` the same way.
 
 ## Gates (the only reasons to stop)
 
@@ -403,14 +400,14 @@ session, needs to pick up exactly where this left off, on this machine or, throu
 another. Push it at the end of every turn that changed it, and let one session at a time hold it
 (`refs/ledger.md`). Keep a one-line status when you pause:
 `deliver: task <slug> — unit <i>/<N> in <phase>; <what's next>.` With several in flight, name each:
-`units 1 (babysit), 2 (babysit, waiting for a checkout), 3 (execute)`.
+`units <i> (<phase>), <j> (<phase>, <what it waits on>), …`.
 
 **One ledger per task; hand items across explicitly.** When one session runs two tasks, keep each
 task's work in its own ledger and its own loop. When a finished task's ledger should close but an
-item is still pending (a post-deploy check, a reminder), move it into the active task's ledger under
-`carried_over` as `{from, item, owner}`, then close the old one with `ledger.py close`; one it
-keeps for an item you moved is archived as `fd-post-merge-cleanup` Step 7 says. On resume, handle
-`carried_over` items before the task's own next step, and drop each once done.
+item is still pending, move it into the active task's ledger under `carried_over` as
+`{from, item, owner}`, then close the old one with `ledger.py close`; one it keeps for an item you
+moved is archived as `fd-post-merge-cleanup` Step 7 says. On resume, handle `carried_over` items
+before the task's own next step, and drop each once done.
 
 ## Project page
 

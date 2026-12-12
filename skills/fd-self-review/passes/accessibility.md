@@ -15,11 +15,10 @@ The specs, not memory. Read the page a finding rests on before raising it:
 
 - [Understanding WCAG 2.2](https://www.w3.org/WAI/WCAG22/Understanding/): what each success
   criterion requires, at which level, and how it's met. This is the normative bar.
-- [ARIA Authoring Practices patterns](https://www.w3.org/WAI/ARIA/apg/patterns/): the roles,
-  states and keyboard interaction a custom widget needs (dialog, menu, tabs, combobox, listbox and
-  the rest), and its [read-me-first](https://www.w3.org/WAI/ARIA/apg/practices/read-me-first/) on
-  why no ARIA beats bad ARIA. It's guidance, not a standard: a different but working design isn't a
-  WCAG failure.
+- [ARIA Authoring Practices patterns](https://www.w3.org/WAI/ARIA/apg/patterns/): the roles, states
+  and keyboard interaction a custom widget needs, and its
+  [read-me-first](https://www.w3.org/WAI/ARIA/apg/practices/read-me-first/) on why no ARIA beats bad
+  ARIA. It's guidance, not a standard: a different but working design isn't a WCAG failure.
 - [ARIA in HTML](https://www.w3.org/TR/html-aria/): which roles and attributes a native element
   already carries, and which it may take.
 - [MDN's ARIA reference](https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA) for a
@@ -36,8 +35,7 @@ WCAG 2.2 AA as it shows in the source. What changed code most often gets wrong:
   state that the page's own sticky headers or overlays don't entirely cover (2.4.11). Focus goes
   somewhere sensible when a dialog opens or closes. A [modal](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)
   has a name, keeps focus inside, closes on Escape and makes the page behind it inert; a composite
-  widget (tabs, menu, listbox) moves between items with the arrow keys, so not every item is a Tab
-  stop.
+  widget moves between items with the arrow keys, so not every item is a Tab stop.
 - **Pointer and touch**: targets at least 24×24 CSS pixels, or spaced as 2.5.8 allows; anything done
   by dragging also works with a single tap or click (2.5.7).
 - **Names and labels**: an image has a text alternative that says what it's for, or is marked

@@ -61,9 +61,9 @@ wrong, so a report never goes into either dotfiles repo, a commit or a PR.
 before it changed, so it can be told to re-read; `flight-deck sync` runs it after every push or
 pull. A load is the `Skill` tool, a slash command, or reading or writing the skill's `SKILL.md`; a
 partial read with a shell command doesn't count, so a session that re-read that way may get a
-redundant note, never a missed one. One that only grepped a skill gets one too: sessions read refs whole with
-`cat` as often as with `Read`, so a shell lookup can't be told from a shell read (Dec 8). Claude Code
-only.
+redundant note, never a missed one. One that only grepped a skill gets one too: sessions read refs
+whole with `cat` as often as with `Read`, so a shell lookup can't be told from a shell read. Claude
+Code only.
 
 ## Capture learnings (self-educate)
 

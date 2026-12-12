@@ -11,17 +11,15 @@
 - **Doc comments**: every export and interface member has one, in the language's own doc-comment
   format (`/** */` in TypeScript, not a `//` line), even when a `//` comment's text is already
   good. Each is **shorter than the thing it documents**: coverage is the rule, length is the failure
-  mode. Keep only what a reader can't recover from the code, such as cross-file coupling, a platform
-  quirk, or a caveat about what the function does not check.
+  mode. Keep only what a reader can't recover from the code.
 - **Naming**: use the design-system and domain vocabulary already in the codebase (prefer the UI
   kit's existing noun), and watch for a new name colliding with a domain type name.
 
 ## Product copy
 
 - **Say what happened**: "couldn't" for a failed action, not "can't" or "not available".
-- **The user's things are theirs**: "your account", not "an account".
-- **Don't presume what the user gave you**: describe what's there, not what it probably is (an
-  upload isn't necessarily a receipt).
+- **The user's things are theirs**: "your", not "a" or "an", for what belongs to the user.
+- **Don't presume what the user gave you**: describe what's there, not what it probably is.
 
 ## TypeScript
 

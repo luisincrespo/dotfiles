@@ -13,7 +13,7 @@
   of its own*, and optionally *Left to the skill running it*. It says what to check, never what a
   finding becomes: that's the reviewing skill's.
 - Each root cause has one owning pass. A pass that touches another's ground names the owner in a
-  line, as `customer-data.md` hands data in logs to `observability.md`.
+  line.
 
 ## Adding a stack pass
 
@@ -23,15 +23,14 @@ calling out on every change. That pass layers on `official-docs.md`, which still
 tool, and owns the findings it lists. `stack/react.md` is the model. A stack pass:
 
 - reads the version and docs as `official-docs.md` says, plus anything that changes the rules for
-  this stack (a compiler, a framework on top);
+  this stack;
 - lists only what the docs don't settle, each finding linked to the doc page it rests on;
 - leaves out what the repo's linter or type checker already reports;
 - lets the repo's own guidance for the stack win where they differ;
 - carries no taste: the user's own conventions for a stack go in `personal-conventions.md`, under
   that stack's heading.
 
-A project's own library (a company's UI kit, its ORM conventions) gets no pass here. The repo
-supplies that guidance, the way the UX pass reads a project's design guidance.
+A project's own library gets no pass here: the repo supplies that guidance.
 
 ## Kept in step with fd-write-code
 

@@ -69,8 +69,7 @@ keeping the branch current with its base (below).
 Work that needs the files but can't run now goes into the PR's state file, under `needs_checkout`,
 once per kind of work: `../fd-pr-babysit/pr_state.py queue <platform>:<repo path>#<number> "<the
 work>"`. It writes it at once, since a cycle that returns early would otherwise lose it, and creates
-the state file when there's none yet (a dependent never babysat, a PR merged straight from
-`fd-pr-merge`).
+the state file when there's none yet.
 
 - **Say once** that it's waiting for a checkout of `source_branch`: when it says `queued`, not
   `already queued`. Don't batch it again every cycle.
@@ -88,7 +87,7 @@ it needs no lock. Act on its exit:
 - **0**: merged and pushed, or already current.
 - **1**: a conflict. Queue `resolve conflicts with <target_branch>`. A lockfile conflict lands here
   too, since regenerating one needs the files.
-- **2**: an error, the remote refusing the push (a protected branch, a push rule) included. Batch it.
+- **2**: an error, the remote refusing the push included. Batch it.
 - **3**: the branch moved since the fetch, so the push lost a race. Try again next cycle.
 
 Its merge commit runs no commit hooks (the push still runs the repo's pre-push hook). That's

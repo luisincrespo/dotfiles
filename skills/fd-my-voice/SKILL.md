@@ -18,7 +18,7 @@ The user has a specific, consistent communication style, and reworks drafts that
 This skill exists so messages sound like them on the first pass, and so every correction makes the
 next one better. It applies to:
 
-- **Slack** — messages to teammates or channels (review requests, heads-ups, questions).
+- **Slack** — messages to teammates or channels.
 - **PR/MR** — review comments, replies to reviewers, and PR/MR titles/descriptions.
 
 The skill's own folder is the base dir for the relative paths below.
@@ -49,9 +49,8 @@ drafting:
 **Read the Slack and comment files by entry, not whole.** List their headings (`grep -n '^## '`),
 pick the entries whose heading matches this draft (the kind of message, who it's to, the
 situation), usually three to eight, and read just those, each from its heading to the next. When no
-heading fits, read the latest entries of that kind. Whole, the Slack file alone is over 40,000
-words: reading it for one draft cost about 60,000 tokens and helped fill `fd-deliver` sessions within
-minutes (Dec 3).
+heading fits, read the latest entries of that kind. The Slack file alone is tens of thousands of
+words: read whole for one draft, it fills a session's context fast.
 
 **The examples are the ground truth.** When the abstract rules and a real example disagree, imitate
 the closest example.
@@ -72,9 +71,9 @@ Show the draft and get **explicit approval** before posting or sending. Post onl
 
 The approval gate is for **a message to a person** (Slack, a reply to a human reviewer). Content drafted in this voice that *isn't* a message to a person — a PR/MR **title or description**, a bounded **ack to a bot reviewer** — is an editable draft the caller posts without a separate approval step. (Draw title/description drafts from `examples-pr-descriptions.md`, comments/replies from `examples-pr-comments.md` — different genres.)
 
-If the caller asks to **generate but not send** — e.g. a review-request ping the user will send themselves — draft it and hand it over; don't send. Send only when they explicitly say to.
+If the caller asks to **generate but not send**, draft it and hand it over; don't send. Send only when they explicitly say to.
 
-A Slack draft the user will paste themselves goes in a fenced code block, as plain text: Markdown rendered in the terminal (a `[text](url)` link, bold) loses its formatting when pasted into Slack, so each link is its full URL, after the term it backs.
+A Slack draft the user will paste themselves goes in a fenced code block, as plain text: Markdown rendered in the terminal, links included, loses its formatting when pasted into Slack, so each link is its full URL, after the term it backs.
 
 - **Slack:** never send unapproved. After approval, send via the native Slack sender/scheduler.
 - **PR/MR:** post via `gh api` (GitHub) / `glab api` (GitLab). If the message is a reply addressing a
@@ -82,8 +81,8 @@ A Slack draft the user will paste themselves goes in a fenced code block, as pla
 
 ## Step 4 — Learn from every iteration (this is the point of the skill)
 
-Whenever the user edits, rewrites, or rejects a draft — or gives tone feedback ("too formal", "less
-robotic", "you don't say it like that") — capture it **before moving on**:
+Whenever the user edits, rewrites, or rejects a draft — or gives tone feedback — capture it
+**before moving on**:
 
 **In a copy that can't write these files** (one uploaded to a chat app, which carries a
 `refs/chat-copy.md`), build the entry and any principle change exactly as below, anonymized first
@@ -91,27 +90,25 @@ robotic", "you don't say it like that") — capture it **before moving on**:
 fails, end your reply with them as one block the user can paste into a coding session, which
 records it with this step.
 
-1. Append a new entry to the **genre-matching** `refs/examples-*.md` (`examples-slack.md`, `examples-pr-comments.md`, or `examples-pr-descriptions.md`) **in the private companion repo**, never in this public one: they're real messages. The companion is the `dotfiles-private` checkout beside the public one (e.g. `~/code/dotfiles-private` next to `~/code/dotfiles`), or `$DOTFILES_PRIVATE`; write to its `skills/fd-my-voice/refs/<file>`. Before writing, check that `git -C <that dir> rev-parse --show-toplevel` names the companion, not the public repo: `principles.md` lives in the public checkout, and a session once created a fresh `examples-pr-comments.md` beside it there, one `git add` from publishing a real message. Create a missing file in the companion and re-run `tools/claude/install.sh` so it's linked in. With no companion repo at all, skip the example and keep only the principle (step 2), and say once that examples need one. Each entry has:
-   - **A heading** naming the kind of message and its lesson ("Review request to one person,
-     outside a review channel: ask them, warmly"): Step 1 picks entries by heading alone.
+1. Append a new entry to the **genre-matching** `refs/examples-*.md` (`examples-slack.md`, `examples-pr-comments.md`, or `examples-pr-descriptions.md`) **in the private companion repo**, never in this public one: they're real messages. The companion is the `dotfiles-private` checkout beside the public one (e.g. `~/code/dotfiles-private` next to `~/code/dotfiles`), or `$DOTFILES_PRIVATE`; write to its `skills/fd-my-voice/refs/<file>`. Before writing, check that `git -C <that dir> rev-parse --show-toplevel` names the companion, not the public repo: `principles.md` lives in the public checkout, and an examples file created beside it there is one `git add` from publishing a real message. Create a missing file in the companion and re-run `tools/claude/install.sh` so it's linked in. With no companion repo at all, skip the example and keep only the principle (step 2), and say once that examples need one. Each entry has:
+   - **A heading** naming the kind of message and its lesson: Step 1 picks entries by heading alone.
    - **Context** — one line on what the message was about.
    - **❌ draft** — the version that missed (verbatim), if there was one.
    - **✅ final** — their approved/edited wording (verbatim — this is the most valuable signal).
    - **What changed** — one line on the tone shift, so the lesson is explicit.
-2. If it reveals a new or sharper rule, **apply the `refs/principles.md` edit and say what you changed** (the line, new or changed), unless it's consequential (global rule 13); prefer refining an existing line over adding one. The step-1 ✅ example append needs no approval — it's their own approved words.
+2. If it reveals a new or sharper rule, **apply the edit to the companion's `refs/principles.md` and say what you changed** (the line, new or changed), unless it's consequential (global rule 13); prefer refining an existing line over adding one. It's the personal layer, so it's yours to write; the public checkout's copy is a neutral default that only the Air Boss changes, and with no companion copy the rule goes to the Air Boss's inbox (`../fd-deliver/refs/self-educate.md`). The step-1 ✅ example append needs no approval — it's their own approved words.
 
 3. **Anonymize as you write it — before it lands on disk.** These files live in a portable dotfiles
    repo that travels between machines and employers, so an entry must never carry confidential
    detail. While appending, replace:
    - **People** → placeholder first names and handles (`Sam`, `Jordan`, `@sam`), never real ones.
      Take them, group handles included, from the repo's `.githooks/placeholder-roster.txt`: the
-     pre-commit hook refuses any name not on it (three coined ones were refused on Dec 3), and a
-     new one is added there first.
+     pre-commit hook refuses any name not on it, and a new one is added there first.
    - **Org, repo, product and service names** → `acme-org/web-monorepo` and neutral stand-ins.
    - **Internal hosts, endpoints, scopes, channels** → `example.com` / `#website` style placeholders.
    - **Ticket ids** → `ABC-1234`.
    - **Proprietary identifiers** — table, column, function, codename — → plausible neutral
-     equivalents (`syncAcmeLedgerId` → `syncLedgerId`, `acme_invoice_v2` → `invoice_record`).
+     equivalents.
 
    Keep **verbatim** everything that carries the voice: sentence shape, openers, hedges, punctuation,
    word choice, the ❌→✅ contrast. Those are the signal; the identifying nouns are not. If a lesson

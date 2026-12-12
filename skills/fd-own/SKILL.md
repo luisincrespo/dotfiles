@@ -1,14 +1,13 @@
 ---
 name: fd-own
 description: >-
-  Run a standing role on a project: a long-lived session that owns one area of it (its tracking, its
-  rollout, a subsystem) or, as its lead, the project as a whole and the questions about it. Also
-  runs the flight deck's Air Boss, the one role above the projects. Keeps the role's working notes
-  outside the session, so it survives a restart onto an empty context; answers for its area, routes
-  what isn't its own to the role that owns it, and hands code changes to an fd-deliver session. Use
-  for "/fd-own <project> <role>", "/fd-own <project>" (the lead), "/fd-own flight-deck" (the Air
-  Boss), "own this area", "adopt this session as the X owner", "who owns X on this project"
-  (--list), or to restart a role fresh.
+  Run a standing role on a project: a long-lived session that owns one area of it or, as its lead,
+  the project as a whole and the questions about it. Also runs the flight deck's Air Boss, the one
+  role above the projects. Keeps the role's working notes outside the session, so it survives a
+  restart onto an empty context; answers for its area, routes what isn't its own to the role that
+  owns it, and hands code changes to an fd-deliver session. Use for "/fd-own <project> <role>",
+  "/fd-own <project>" (the lead), "/fd-own flight-deck" (the Air Boss), "own this area", "adopt
+  this session as the X owner", "who owns X on this project" (--list), or to restart a role fresh.
 ---
 
 # fd-own — a standing role on a project
@@ -61,8 +60,7 @@ Local config (`~/.agents/local/config.json`; schema in `~/.agents/local/config.e
 - **Role folder**: `~/.agents/local/state/roles/<project key>/<role>/`, the key with `:` as `-`
   (a short name can be renamed; the tracker id can't); the Air Boss's is
   `roles/flight-deck/air-boss/`. It holds `notes.md`, an `inbox/` folder and the role's scripts,
-  and a lead's `punted.md` (*The lead*). Never a session's job folder: `claude rm` deletes that,
-  and a handover once pointed at notes in a job folder that no longer existed.
+  and a lead's `punted.md` (*The lead*). Never a session's job folder: `claude rm` deletes that.
 
 ## Step 0 — Resolve the role
 
@@ -102,9 +100,9 @@ what's armed.
 
 ## Step 2 — Standing duties
 
-Each duty is something the role does unprompted, on a schedule or on an event (a release reaching
-production, a merge into its area). Run it, compare with the last result in the notes, and replace
-that result: the notes keep the latest, not a history. Report what moved.
+Each duty is something the role does unprompted, on a schedule or on an event. Run it, compare with
+the last result in the notes, and replace that result: the notes keep the latest, not a history.
+Report what moved.
 
 **One schedule for all of them.** A session holds one self-paced wakeup, and arming a second
 replaces the first, so a `/loop` per duty silently drops all but the last. Keep each duty's next due
@@ -118,8 +116,8 @@ what's due next and when. While the notes' *In flight* has entries, checking the
 every few hours, so a role with no other duty still gets woken for it; so is a lead's punted list,
 weekly (*The lead*).
 
-A duty that changes production state (a flag flip, a rollout step) goes through its procedure
-skill's own gates, and the user's go.
+A duty that changes production state goes through its procedure skill's own gates, and the user's
+go.
 
 ## Step 3 — Answering, and routing what isn't yours
 
@@ -132,8 +130,7 @@ skill's own gates, and the user's go.
   `cd <launch_dir> && claude --bg -n <name> "/fd-own <project> <role>"`.
 - **Nobody's**: the lead's. The lead answers, or says it's unowned and offers the user a role for
   it once the same kind of question has come up twice.
-- **No project's, or every session's** (an ask that names no project, a merge freeze, a change to
-  the skills): the Air Boss's. A lead sends it there.
+- **No project's, or every session's**: the Air Boss's. A lead sends it there.
 
 **Code work goes to a `fd-deliver` session**, except a one-line fix in the role's own area. Start
 one when the user asked for the change or approved the role's proposal of it: write the ask to a
@@ -142,10 +139,10 @@ checkout, `claude --bg "$(cat <that file>)"` with the file's first line `/fd-del
 file keeps the shell from reading quotes or `$(…)` in the ask. Record the session under the notes'
 *In flight*, and on each check record its PRs and their state (`gh pr view` on GitHub, `glab mr
 view` on GitLab). Drop the entry once the session has finished and every one of its PRs is merged or
-closed. Running the task inside the role is what turned one role session into a 233 MB transcript in
-a three-week-old task worktree. A `/fd-deliver` brief another session sends for a follow-up the user
-wants done now (`fd-post-merge-cleanup` Step 6's *do it now*) is the user's ask: start it without
-asking again, since the sender already told the user.
+closed. Running the task inside the role bloats the role's transcript and ties it to a task's
+worktree. A `/fd-deliver` brief another session sends for a follow-up the user wants done now
+(`fd-post-merge-cleanup` Step 6's *do it now*) is the user's ask: start it without asking again,
+since the sender already told the user.
 
 The flight deck's own repos are the exception: they change in place, landed by
 `maintain-dotfiles`, not through a PR. The Air Boss makes a small fix itself. A larger build goes
@@ -177,8 +174,7 @@ follow-ups nobody gets to; a list the lead brings back gets decided.
 The Air Boss owns the flight deck: its upkeep, through the skills its entry names
 (`fd-maintain` first), and what spans the projects. It doesn't take a project's questions,
 which are its lead's, or a task's work, which is a `fd-deliver` session's. What the skills leave to
-the user stays theirs: setting or lifting a freeze, a skill change consequential enough to need
-their OK.
+the user stays theirs.
 
 ## Step 4 — Keep the notes
 
@@ -196,12 +192,11 @@ about 1,500 words, since every start reads it whole; move what's settled and old
 - **Latest results**: the last result of each check, replaced each run.
 - **In flight**: `fd-deliver` sessions and PRs started for this role, and their state.
 
-`inbox/` is where other sessions leave the role a note (a merge into its area, a handover) without
-touching the notes: each note is a new file of its own, named `<UTC timestamp>-<what>.md`, so two
-writers never edit one file. The role reads the folder on load and whenever it's told there's
-something new, acts on each note, moves what matters into the notes, and deletes the notes it
-handled. A note for an event it has already acted on (the same PR merged, say) is deleted without
-acting twice.
+`inbox/` is where other sessions leave the role a note without touching the notes: each note is a
+new file of its own, named `<UTC timestamp>-<what>.md`, so two writers never edit one file. The role
+reads the folder on load and whenever it's told there's something new, acts on each note, moves what
+matters into the notes, and deletes the notes it handled. A note for an event it has already acted
+on is deleted without acting twice.
 
 The notes aren't the project page. A decision, constraint or trap the whole project should know
 goes on the page; the notes hold this role's working memory, and they hold no secrets.
@@ -242,8 +237,8 @@ stops.
    the user the restart failed and why.
 7. End with `needs input: pin <name> (Ctrl+T) and unpin <name>-retired; stop it with claude stop
    <id> once you've checked the new one`. `<id>` is this session's job id (its job folder's name),
-   not the ref `ListAgents` prints, which `claude stop` doesn't take: one restart handed the user
-   that ref. Don't `claude rm` it: its conversation is the fallback if the notes missed something.
+   not the ref `ListAgents` prints, which `claude stop` doesn't take. Don't `claude rm` it: its
+   conversation is the fallback if the notes missed something.
 
 ## Capture learnings (self-educate)
 

@@ -49,12 +49,11 @@ hold the work's requirements and plans, and some of it steers every session, so 
 security decision before it's a convenience.
 
 1. **Who can read it.** Only the user: not a team space, not a repo others read, not an
-   org-scoped store. Work state may belong in the employer's own systems (a private page in the
-   work Notion, a private repo in the work org) rather than a personal account: that's the
-   employer's policy, so ask the user which applies.
+   org-scoped store. Work state may belong in the employer's own systems rather than a personal
+   account: that's the employer's policy, so ask the user which applies.
 2. **Who can write it.** Whoever can write it steers every session: the freeze record holds
    merges, and config and project skills are instructions sessions follow. Write access is the
-   user's alone. A store others can edit, such as a shared Notion page, is out.
+   user's alone. A store others can edit is out.
 3. **How sessions get in.** Each harness authenticates through its own credential store, with a
    credential scoped to this store only: a fine-grained token for one repo, a Notion integration
    shared with one page. Never a token in config, in the state, or in a prompt. A harness with no

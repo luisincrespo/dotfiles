@@ -12,16 +12,14 @@ Look for these in the plan, and again as the diff takes shape:
 - **Behaviour slices.** The first cut to look for is a piece of behaviour that works and can be
   reviewed on its own, even inside one large concern: a whole feature that touches every layer is
   still several increments.
-- **A layer whose contract can be reviewed by itself**, such as an API endpoint a client will
-  call, or a function another module will use. Split by layer when the contract is the thing to review,
-  not by habit: four layers aren't four PRs.
+- **A layer whose contract can be reviewed by itself.** Split by layer when the contract is the
+  thing to review, not by habit.
 - **A substantial preparatory refactor, move or rename.** Ships first, alone, when separating it
   makes the behaviour change easier to review. A small supporting change stays with the behaviour
   it enables.
 - **A drive-by fix or cleanup the task doesn't need.** Its own independent PR, or a deferred item.
-- **A removal someone may rely on, even unofficially** (an endpoint or option some callers use
-  without it being documented). Its own PR, and the last to touch the code it removes, so reverting that one
-  PR brings it back while a supported replacement is built.
+- **A removal someone may rely on, even unofficially.** Its own PR, and the last to touch the code
+  it removes, so reverting that one PR brings it back while a supported replacement is built.
 - **Mechanical churn** (a rename across many files, a bulk reformat), apart from the logic, but only
   when every intermediate state stays valid. Generated artifacts go with the inputs that produce
   them; a migration says how it stays compatible and in which order it deploys.
@@ -57,10 +55,9 @@ Every unit has to stand on its own, given the prerequisites it names:
 - the default branch still builds and works once it merges, with new code unused until a later PR
   calls it, or behind a flag, rather than broken.
 
-Combine units when their correctness needs reviewing together, for example a function and its only
-caller when how they fit is exactly what's in question. A small preparatory PR is fine when its
-purpose is clear from its own description; one that only makes sense after reading the next is a
-sign to merge them.
+Combine units when their correctness needs reviewing together. A small preparatory PR is fine when
+its purpose is clear from its own description; one that only makes sense after reading the next is
+a sign to merge them.
 
 ## At the plan checkpoint
 

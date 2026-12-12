@@ -23,15 +23,14 @@ files fit together all pass it. Narrating what the code says doesn't.
   shows it, depth past what the reader needs to act. Judge the doc as a whole, not only line by line:
   every sentence can be new and the doc still twice as long as it should be.
 - **The obvious, explained, and the throat-clearing.** Background any engineer on the codebase has,
-  a definition of a common term, "This document describes…", "It's important to note that…", a
-  closing summary of what the doc just said.
+  a definition of a common term, a filler opener, a closing summary of what the doc just said.
 - **Agent instruction files** (`CLAUDE.md`, `AGENTS.md`, and their nested copies): every line loads
   into every session's context. A line repeating what a parent instruction file or the global rules
   already say is a finding; must-follow constraints, the commands to build, run and verify, and their
   prerequisites stay where an agent will see them; background goes behind a link, not inline.
 - **Doc comments.** Where the repo's or the user's rules require one on every symbol or parameter,
-  the check is length, never existence: each says what the name and type don't, in as few words as it
-  takes ("the user's id" on `userId: string` restates; "an id from the auth provider, not ours" adds).
+  the check is length, never existence: each says what the name and type don't, in as few words as
+  it takes.
 - **Something a reader will need, missing.** Only for a concrete reader task or risk: a command
   nobody could guess, an invariant whose breakage fails quietly, a decision someone will otherwise
   reverse. Propose the wording from evidence in the diff or the PR; when the reason behind a choice
@@ -43,9 +42,8 @@ finding too: move it, don't keep both.
 ## The bar for a finding
 
 Each finding quotes the sentence or section and says what to do with it: cut it, with where the
-reader already gets it ("the `fetchInvoice` doc comment says this", "these four lines of the function
-body"), or shorten it, with the shorter wording shown. Repeated boilerplate across a doc is one
-finding, not one per instance. Not "this could be more concise": a finding names what to remove.
+reader already gets it, or shorten it, with the shorter wording shown. Repeated boilerplate across a
+doc is one finding, not one per instance. A finding names what to remove.
 
 ## Why it's a pass of its own
 

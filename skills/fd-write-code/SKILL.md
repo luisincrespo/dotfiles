@@ -33,8 +33,8 @@ this setup puts their own principles at the same path in their private companion
    `../fd-self-review/passes/personal-conventions.md`, the sections for the stacks in play).
 3. Read the passes that will check this change: each file in `../fd-self-review/passes/` and its
    `stack/` folder whose *When it applies* matches what you're about to write. Their *What to look
-   for* is what to build in, and the project guidance they point to (the UX pass's design guidance,
-   say) binds the code as much as it binds the review.
+   for* is what to build in, and the project guidance they point to binds the code as much as it
+   binds the review.
 4. **Fixing a regression** (behavior that used to work): read `refs/regressions.md` first. When it
    broke, whose change it was and whether a gate decides it come before the root cause, and the fix
    comes with a test that fails without it.
@@ -44,9 +44,9 @@ Where the repo's own rules disagree with a principle, the repo wins; say so once
 ## While writing
 
 Keep the change the smallest one that does the job. A principle this change can't meet without a
-redesign it shouldn't carry is a deferred item or a question for the user, never a silent
-exception. Building it differently from the approved plan (a new command where the plan had a
-flag) is the same: say so in the report when you make the change, not when review finds it.
+redesign it shouldn't carry is a deferred item or a question for the user, never a silent exception.
+Building it differently from the approved plan is the same: say so in the report when you make the
+change, not when review finds it.
 
 A problem the user flags is fixed everywhere it appears in the change's reach, not only where they
 pointed. Leaving some of it out is a question for them, asked in the plan or before opening, not a
@@ -64,9 +64,9 @@ prevented, capture it before moving on:
   `../fd-self-review/passes/personal-conventions.md`, under its stack;
 - something only one repo does → its `CLAUDE.md`, which is the user's to change: suggest the line.
 
-Prefer sharpening a line to adding one. Apply the edit and say what changed, unless it's
-consequential (global rule 13). Under `fd-deliver`, hand the lesson up instead: its end-of-run
-reflection routes it once.
+Prefer sharpening a line to adding one. Route it as `../fd-deliver/refs/self-educate.md` says: a
+change to this repo's files goes to the Air Boss's inbox (global rule 13). Under `fd-deliver`, hand
+the lesson up instead: its end-of-run reflection routes it once.
 
 ## Kept in step with the passes
 
