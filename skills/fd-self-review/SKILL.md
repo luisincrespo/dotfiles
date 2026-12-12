@@ -148,7 +148,7 @@ Route by **portability**, which decides the file:
 
 **Under `fd-deliver`** (`--task-slug` set): don't edit a skill here. Hand the lesson up with the batch — `fd-deliver`'s end-of-run reflection owns the routing, and two skills acting on one lesson records it twice.
 
-**Apply the edit yourself and say what you changed** (which file, which section, the new wording), unless it's consequential (global rule 13). Prefer refining an existing line to adding one; if a section grows, cut a sentence elsewhere.
+**Route it as `../fd-deliver/refs/self-educate.md` says**: local config and the companion's `personal-conventions.md` you write yourself; a lesson for this skill, a pass or `fd-write-code`'s principles goes to the Air Boss's inbox, naming the file, the section and the new wording.
 
 Then log the run as `../fd-usage-insights/refs/run-log.md` says, whether or not there was anything to capture: a finding the loop fixed that a principle or pass should have prevented is a miss caught by `self`.
 

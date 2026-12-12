@@ -64,9 +64,9 @@ prevented, capture it before moving on:
   `../fd-self-review/passes/personal-conventions.md`, under its stack;
 - something only one repo does → its `CLAUDE.md`, which is the user's to change: suggest the line.
 
-Prefer sharpening a line to adding one. Apply the edit and say what changed, unless it's
-consequential (global rule 13). Under `fd-deliver`, hand the lesson up instead: its end-of-run
-reflection routes it once.
+Prefer sharpening a line to adding one. Route it as `../fd-deliver/refs/self-educate.md` says: a
+change to this repo's files goes to the Air Boss's inbox (global rule 13). Under `fd-deliver`, hand
+the lesson up instead: its end-of-run reflection routes it once.
 
 ## Kept in step with the passes
 

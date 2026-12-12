@@ -207,10 +207,12 @@ layer, in `~/.agents/local/`, which the installer seeds: see
 
 **Then it learns your way.** Every skill's self-educate step routes what it learns, and
 `flight-deck start` records whose platform this repo is (`flight_deck.mode`, from whether you can
-push to it). On yours, a lesson goes into the skill. On someone else's, it goes into your layer: a
-lesson into that skill's `refs/yours.md`, your taste into your copy of its file, a rule into
-`AGENTS.yours.md`. Nothing is sent upstream, and this checkout only ever pulls. A nearly empty voice
-principles file is a fine start, since `fd-my-voice` adds a principle each time you correct a draft.
+push to it). A session never edits this repo to record a lesson: it leaves it for the Air Boss,
+which writes it in with nothing from your job in it. On yours, a lesson goes into the skill. On
+someone else's, it goes into your layer: a lesson into that skill's `refs/yours.md`, your taste into
+your copy of its file, a rule into `AGENTS.yours.md`. Nothing is sent upstream, and this checkout
+only ever pulls. A nearly empty voice principles file is a fine start, since `fd-my-voice` adds a
+principle each time you correct a draft.
 
 **Or fork it**, to change the platform itself. A fork you can push to counts as yours, so the
 skills improve it in place, and pulling from upstream conflicts only where you changed the same

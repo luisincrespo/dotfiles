@@ -157,10 +157,11 @@ behind both.
 and routes what it finds by portability — repo- or employer-specific facts to `~/.agents/local/`, a
 procedure that recurs on one project into a [project skill](#project-skills), a lesson that holds
 anywhere into the skill (into its `refs/yours.md` in the companion, where the platform is someone
-else's), a one-off into a memory. Edits apply without asking and are reported for
-review after the fact, unless they change how a skill behaves (the self-educate rule in
-`AGENTS.md`). Run under `fd-deliver`, a skill hands its lesson up rather than editing,
-so `fd-deliver`'s end-of-run reflection routes it once instead of two skills recording it twice.
+else's), a one-off into a memory. A lesson for this repo goes to the Air Boss's inbox rather than
+into the file: the Air Boss writes it, with nothing from the job in it, without asking and reported
+for review after the fact, unless it changes how a skill behaves (the self-educate rule in
+`AGENTS.md`). Run under `fd-deliver`, a skill hands its lesson up rather than editing, so
+`fd-deliver`'s end-of-run reflection routes it once instead of two skills recording it twice.
 
 ## Skills in claude.ai chats
 

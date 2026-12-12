@@ -98,7 +98,7 @@ records it with this step.
    - **❌ draft** — the version that missed (verbatim), if there was one.
    - **✅ final** — their approved/edited wording (verbatim — this is the most valuable signal).
    - **What changed** — one line on the tone shift, so the lesson is explicit.
-2. If it reveals a new or sharper rule, **apply the `refs/principles.md` edit and say what you changed** (the line, new or changed), unless it's consequential (global rule 13); prefer refining an existing line over adding one. The step-1 ✅ example append needs no approval — it's their own approved words.
+2. If it reveals a new or sharper rule, **apply the edit to the companion's `refs/principles.md` and say what you changed** (the line, new or changed), unless it's consequential (global rule 13); prefer refining an existing line over adding one. It's the personal layer, so it's yours to write; the public checkout's copy is a neutral default that only the Air Boss changes, and with no companion copy the rule goes to the Air Boss's inbox (`../fd-deliver/refs/self-educate.md`). The step-1 ✅ example append needs no approval — it's their own approved words.
 
 3. **Anonymize as you write it — before it lands on disk.** These files live in a portable dotfiles
    repo that travels between machines and employers, so an entry must never carry confidential

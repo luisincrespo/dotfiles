@@ -2,11 +2,11 @@
 name: fd-maintain
 description: >-
   The flight deck's upkeep, run by the Air Boss as a watch. Each round lands what's pending in
-  the dotfiles pair through maintain-dotfiles, folds in the voice inbox, and offers to refresh
-  chat-app copies that fell behind; on an idle round it trims whichever skill has grown most,
-  reading the week's usage first. Use to keep the flight deck current and lean, or when the Air
-  Boss takes up its duty. Watches by default (`--once` for a single round). To land a change now
-  without the upkeep, use maintain-dotfiles.
+  the dotfiles pair through maintain-dotfiles, folds in the lessons and voice corrections waiting
+  in its inboxes, and offers to refresh chat-app copies that fell behind; on an idle round it
+  trims whichever skill has grown most, reading the week's usage first. Use to keep the flight
+  deck current and lean, or when the Air Boss takes up its duty. Watches by default (`--once` for
+  a single round). To land a change now without the upkeep, use maintain-dotfiles.
 allowed-tools:
   - Read
   - Grep
@@ -26,6 +26,7 @@ allowed-tools:
   - Bash(./bin/flight-deck:*)
   - Bash(./skills/fd-usage-insights/report.py:*)
   - Bash(./skills/fd-usage-insights/log_run.py:*)
+  - Bash(rm -f ~/.agents/local/state/roles/flight-deck/air-boss/inbox/:*)
   - Skill(loop)
   - Skill(maintain-dotfiles)
   - Skill(fd-usage-insights)
@@ -85,13 +86,18 @@ least re-read the step you're about to act on. Working from a three-week-old cop
 log cue or its 5% floor, one round sent a skill grown one lesson per commit to a trim that came
 back at 3.7% (Dec 7).
 
-## Step 1 — Fold the voice inbox
+## Step 1 — Fold the inboxes
 
-When local config `voice_inbox` is set. Each entry it still marks new is a correction that a chat
-copy of `fd-my-voice` couldn't write itself. Run `fd-my-voice` Step 4 on it, checking the
-anonymization again before anything lands, then mark it folded in, or skipped with the reason (a
-duplicate, say). Its connector missing this session → say so in a line, and leave the entries for a
-round that has it.
+**Lessons.** Sessions don't edit the dotfiles repo: each leaves what it learned as a `*-lesson-*.md`
+note in this role's `inbox/`. Write each one in as `../fd-deliver/refs/self-educate.md` says (*For
+the Air Boss*), with nothing from the job in what lands publicly, then delete the note. One that's
+consequential waits for the user's OK, and stays until then.
+
+**Voice corrections.** When local config `voice_inbox` is set. Each entry it still marks new is a
+correction that a chat copy of `fd-my-voice` couldn't write itself. Run `fd-my-voice` Step 4 on it,
+checking the anonymization again before anything lands, then mark it folded in, or skipped with the
+reason (a duplicate, say). Its connector missing this session → say so in a line, and leave the
+entries for a round that has it.
 
 ## Step 2 — Land what's pending
 

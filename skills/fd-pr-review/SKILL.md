@@ -538,11 +538,11 @@ process lessons go to this skill, where every user of it benefits. A lesson that
 the user wants, that any reviewer would) belongs here.
 
 Then:
-- If something generalizes, **apply the edit as global rule 13 says**, naming the section and the
-  new wording. A lesson about a check itself goes in its file in `../fd-self-review/passes/`, worded
-  for both skills that read it: what the check looks for, not what a finding becomes here. Prefer
-  refining or replacing an existing line over adding a new one; if an edit grows a section, cut a
-  sentence.
+- If something generalizes, **route it as global rule 13 says**: a lesson for this skill or a pass
+  goes to the Air Boss's inbox, naming the section and the new wording. A lesson about a check
+  itself goes in its file in `../fd-self-review/passes/`, worded for both skills that read it: what
+  the check looks for, not what a finding becomes here. Prefer refining or replacing an existing
+  line over adding a new one; if an edit grows a section, cut a sentence.
 - Keep the bar high. Skip anything specific to this one PR — that's a fact, not a skill rule,
   and a memory feedback note may fit it better. A review procedure that recurs on one project is
   a project skill (global rule 13). If nothing generalizes, say so and change nothing.

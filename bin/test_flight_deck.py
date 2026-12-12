@@ -836,6 +836,42 @@ class TasksTest(unittest.TestCase):
                                  "who had each and how to pick it up"])
 
 
+class LessonsTest(unittest.TestCase):
+    """Lessons sessions leave the Air Boss show in status until a round writes them in."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.local = Path(self.tmp.name)
+        self.inbox = "state/roles/flight-deck/air-boss/inbox"
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_lesson_notes_are_counted_and_other_inbox_notes_are_not(self) -> None:
+        # Arrange
+        write(self.local, f"{self.inbox}/20261212T100000Z-lesson-fd-pr-merge.md", "a lesson")
+        write(self.local, f"{self.inbox}/20261212T110000Z-lesson-fd-deliver.md", "another")
+        write(self.local, f"{self.inbox}/20261212T120000Z-handover.md", "not a lesson")
+
+        # Act
+        waiting = fd.lessons_waiting(self.local)
+
+        # Assert
+        self.assertEqual(waiting, ["2 lesson(s) waiting in the Air Boss's inbox: `/fd-maintain --once` "
+                                   "writes them in"])
+
+    def test_no_inbox_or_an_empty_one_is_quiet(self) -> None:
+        # Arrange
+        missing = fd.lessons_waiting(self.local)
+        (self.local / self.inbox).mkdir(parents=True)
+
+        # Act
+        empty = fd.lessons_waiting(self.local)
+
+        # Assert
+        self.assertEqual((missing, empty), ([], []))
+
+
 class SyncTest(unittest.TestCase):
     """What sync brings up to date after a push or pull, and what it names for someone else."""
 

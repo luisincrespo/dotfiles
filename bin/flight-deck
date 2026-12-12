@@ -578,6 +578,21 @@ def resync(dry: bool, report: Report) -> None:
     refresh_devin(dry, report)
 
 
+def lessons_waiting(local: Path) -> list[str]:
+    """Say how many lessons sessions left the Air Boss that no round has written in yet.
+
+    A session never edits this repo to record what it learned: it leaves a lesson note in the Air
+    Boss's inbox, and `fd-maintain` writes it in. Until then the lesson changes nothing.
+
+    @returns one line when any are waiting, none otherwise.
+    """
+    inbox = local / "state" / "roles" / "flight-deck" / "air-boss" / "inbox"
+    count = len(list(inbox.glob("*-lesson-*.md"))) if inbox.is_dir() else 0
+    if not count:
+        return []
+    return [f"{count} lesson(s) waiting in the Air Boss's inbox: `/fd-maintain --once` writes them in"]
+
+
 def uploads_behind(local: Path, now: Optional[datetime] = None) -> list[str]:
     """Name each copy uploaded to a chat app that's past its refresh window and behind its skill.
 
@@ -1182,7 +1197,7 @@ def main(argv: list[str]) -> int:
         for mid in migrate(True, report, check=True):
             report.needs_you.append(f"not caught up with migration {mid}: `flight-deck changes` says "
                                     "what it does, `flight-deck start` runs it")
-        report.next_steps += uploads_behind(local_dir()) + undriven_tasks()
+        report.next_steps += uploads_behind(local_dir()) + undriven_tasks() + lessons_waiting(local_dir())
     if command in {"start", "status"}:
         resume(dry, report, start=command == "start")
         found = [name for name, has in harnesses().items() if has]
