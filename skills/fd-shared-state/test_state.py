@@ -76,6 +76,32 @@ class GitBackendTest(unittest.TestCase):
                          {"config.json", "state/roles/linear-p1/lead/notes.md",
                           f"{state.AGREED}{hashlib.sha256(self.spec.encode()).hexdigest()[:16]}.json"})
 
+    def test_status_lists_each_changed_file_the_way_git_marks_it(self) -> None:
+        # Arrange
+        self.write(self.a, "config.json", "{}")
+        self.on(self.a, "init", "--from-local")
+        self.write(self.a, "config.json", '{"v": 1}')
+
+        # Act
+        code, out = self.on(self.a, "status")
+
+        # Assert
+        self.assertEqual(code, 0, out)
+        self.assertIn("  changed here:  M config.json", out)
+
+    def test_status_counts_what_to_pull_before_this_machine_has_committed_anything(self) -> None:
+        # Arrange
+        self.on(self.b, "init", "--from-remote")
+        self.write(self.a, "config.json", "{}")
+        self.on(self.a, "init", "--from-local")
+
+        # Act
+        code, out = self.on(self.b, "status")
+
+        # Assert
+        self.assertEqual(code, 0, out)
+        self.assertIn("0 commit(s) to push, 1 to pull", out)
+
     def test_first_pull_takes_the_shared_copy_and_backs_up_what_was_there(self) -> None:
         # Arrange
         self.write(self.a, "config.json", '{"shared": true}')
@@ -332,6 +358,17 @@ class ChoosingTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
+    def exec_env(self, script: str) -> dict[str, str]:
+        """Write a shell program to stand in for the store.
+
+        @param script: the program's body, after its `#!/bin/sh` line.
+        @returns: the environment that makes it this machine's backend.
+        """
+        program = Path(self.tmp.name) / "store"
+        program.write_text(f"#!/bin/sh\n{script}")
+        program.chmod(0o755)
+        return {"AGENTS_LOCAL": str(self.local), "AGENTS_STATE": f"exec:{program}"}
+
     def test_no_backend_is_this_machine_only(self) -> None:
         # Arrange
         env = {"AGENTS_LOCAL": str(self.local), "AGENTS_STATE": ""}
@@ -366,10 +403,7 @@ class ChoosingTest(unittest.TestCase):
 
     def test_an_exec_backend_gets_the_verb_and_folder_and_its_exit_2_is_a_conflict(self) -> None:
         # Arrange
-        program = Path(self.tmp.name) / "store"
-        program.write_text("#!/bin/sh\necho \"$1 $2\" >&2\n[ \"$1\" = pull ] && exit 2\nexit 0\n")
-        program.chmod(0o755)
-        env = {"AGENTS_LOCAL": str(self.local), "AGENTS_STATE": f"exec:{program}"}
+        env = self.exec_env("echo \"$1 $2\" >&2\n[ \"$1\" = pull ] && exit 2\nexit 0\n")
 
         # Act, Assert
         with mock.patch.dict(os.environ, env):
@@ -380,10 +414,7 @@ class ChoosingTest(unittest.TestCase):
     def test_an_exec_backend_isnt_run_to_push_until_the_user_agrees(self) -> None:
         # Arrange
         ran = Path(self.tmp.name) / "ran"
-        program = Path(self.tmp.name) / "store"
-        program.write_text(f"#!/bin/sh\necho \"$1\" >> {ran}\n")
-        program.chmod(0o755)
-        env = {"AGENTS_LOCAL": str(self.local), "AGENTS_STATE": f"exec:{program}"}
+        env = self.exec_env(f"echo \"$1\" >> {ran}\n")
 
         # Act
         with mock.patch.dict(os.environ, env):
@@ -395,12 +426,20 @@ class ChoosingTest(unittest.TestCase):
         # Assert
         self.assertEqual(ran.read_text().split(), ["push"])
 
+    def test_an_exec_backends_status_keeps_its_first_lines_indent(self) -> None:
+        # Arrange
+        env = self.exec_env("printf ' M config.json\\n D notes.md\\n'\n")
+
+        # Act
+        with mock.patch.dict(os.environ, env):
+            said = state.backend().status()
+
+        # Assert
+        self.assertEqual(said.splitlines(), [" M config.json", " D notes.md"])
+
     def test_an_exec_backend_is_told_the_shared_set(self) -> None:
         # Arrange
-        program = Path(self.tmp.name) / "store"
-        program.write_text("#!/bin/sh\nprintf '%s' \"$AGENTS_STATE_SHARED\"\n")
-        program.chmod(0o755)
-        env = {"AGENTS_LOCAL": str(self.local), "AGENTS_STATE": f"exec:{program}"}
+        env = self.exec_env("printf '%s' \"$AGENTS_STATE_SHARED\"\n")
 
         # Act
         with mock.patch.dict(os.environ, env):

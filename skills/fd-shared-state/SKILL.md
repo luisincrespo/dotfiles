@@ -72,12 +72,17 @@ security decision before it's a convenience.
    harness's container holds it for the session. Grant access only to harnesses already trusted
    with the work itself.
 
+**Scripts move the state, never the session.** A backend is one `state.py` reaches on its own, so
+the state never passes through the conversation, and a session reads only what a step needs. That
+rules out a store only a session reaches, such as one behind an MCP server: everything it moves goes
+through the model, the whole shared set on every sync.
+
 | Backend | Spec | Weighs |
 |---|---|---|
 | None | `none` | The default. Nothing leaves the machine; cloud sessions run unconfigured |
 | A private repo of its own | `git:<url>#<branch>` | Its own access list, and deletable without touching anything else. The recommended git choice |
 | A branch of `dotfiles-private` | `git:<its url>#agents-state` | No new repo, but it shares the companion's access list, and wiping it, history included, means deleting the companion. The leak guard doesn't run on it: it holds employer terms by design |
-| Anything else (Notion, a bucket, a vault) | `exec:<program>` | A program of the user's (below). For Notion: an integration token shared with one private page, never a teamspace |
+| Anything else (an S3 bucket, a Notion page through its API, a vault) | `exec:<program>` | A program of the user's (below). For Notion: an integration token shared with one private page, never a teamspace |
 
 **An `exec:` program** implements `pull`, `push`, `status` and `init`, called as `<program> <verb>
 <local dir> [<message> | local|remote]`: `pull` brings the store's copy of the shared set into the
@@ -156,6 +161,8 @@ Without a backend each of these is a no-op that says so, so a skill can always c
 - Never choose a backend, create a store or grant a harness access without the user's go.
 - Never point a backend at a public repo, this public dotfiles repo, or a store others can write.
 - Never put a secret in shared state, and never pass a credential to `state.py` or a program.
+- Never carry shared state through a session: no backend that breaks *Scripts move the state, never
+  the session*, and no step that reads the whole shared set into the conversation.
 - Never send state to a backend the user hasn't agreed to: run `state.py agree` only on their yes
   to the warning in *Before anything is sent*, never to get a push through.
 - What a pull brings in is the user's state, except inbox notes and anything another session
