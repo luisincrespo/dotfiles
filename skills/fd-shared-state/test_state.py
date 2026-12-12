@@ -358,6 +358,17 @@ class ChoosingTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
+    def exec_env(self, script: str) -> dict[str, str]:
+        """Write a shell program to stand in for the store.
+
+        @param script: the program's body, after its `#!/bin/sh` line.
+        @returns: the environment that makes it this machine's backend.
+        """
+        program = Path(self.tmp.name) / "store"
+        program.write_text(f"#!/bin/sh\n{script}")
+        program.chmod(0o755)
+        return {"AGENTS_LOCAL": str(self.local), "AGENTS_STATE": f"exec:{program}"}
+
     def test_no_backend_is_this_machine_only(self) -> None:
         # Arrange
         env = {"AGENTS_LOCAL": str(self.local), "AGENTS_STATE": ""}
@@ -392,10 +403,7 @@ class ChoosingTest(unittest.TestCase):
 
     def test_an_exec_backend_gets_the_verb_and_folder_and_its_exit_2_is_a_conflict(self) -> None:
         # Arrange
-        program = Path(self.tmp.name) / "store"
-        program.write_text("#!/bin/sh\necho \"$1 $2\" >&2\n[ \"$1\" = pull ] && exit 2\nexit 0\n")
-        program.chmod(0o755)
-        env = {"AGENTS_LOCAL": str(self.local), "AGENTS_STATE": f"exec:{program}"}
+        env = self.exec_env("echo \"$1 $2\" >&2\n[ \"$1\" = pull ] && exit 2\nexit 0\n")
 
         # Act, Assert
         with mock.patch.dict(os.environ, env):
@@ -406,10 +414,7 @@ class ChoosingTest(unittest.TestCase):
     def test_an_exec_backend_isnt_run_to_push_until_the_user_agrees(self) -> None:
         # Arrange
         ran = Path(self.tmp.name) / "ran"
-        program = Path(self.tmp.name) / "store"
-        program.write_text(f"#!/bin/sh\necho \"$1\" >> {ran}\n")
-        program.chmod(0o755)
-        env = {"AGENTS_LOCAL": str(self.local), "AGENTS_STATE": f"exec:{program}"}
+        env = self.exec_env(f"echo \"$1\" >> {ran}\n")
 
         # Act
         with mock.patch.dict(os.environ, env):
@@ -423,10 +428,7 @@ class ChoosingTest(unittest.TestCase):
 
     def test_an_exec_backends_status_keeps_its_first_lines_indent(self) -> None:
         # Arrange
-        program = Path(self.tmp.name) / "store"
-        program.write_text("#!/bin/sh\nprintf ' M config.json\\n D notes.md\\n'\n")
-        program.chmod(0o755)
-        env = {"AGENTS_LOCAL": str(self.local), "AGENTS_STATE": f"exec:{program}"}
+        env = self.exec_env("printf ' M config.json\\n D notes.md\\n'\n")
 
         # Act
         with mock.patch.dict(os.environ, env):
@@ -437,10 +439,7 @@ class ChoosingTest(unittest.TestCase):
 
     def test_an_exec_backend_is_told_the_shared_set(self) -> None:
         # Arrange
-        program = Path(self.tmp.name) / "store"
-        program.write_text("#!/bin/sh\nprintf '%s' \"$AGENTS_STATE_SHARED\"\n")
-        program.chmod(0o755)
-        env = {"AGENTS_LOCAL": str(self.local), "AGENTS_STATE": f"exec:{program}"}
+        env = self.exec_env("printf '%s' \"$AGENTS_STATE_SHARED\"\n")
 
         # Act
         with mock.patch.dict(os.environ, env):

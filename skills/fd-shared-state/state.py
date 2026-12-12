@@ -354,7 +354,7 @@ class GitBackend:
         if not self.ready():
             return f"{self.url}#{self.branch}: not set up here yet"
         self.write_exclude()
-        changed = self.git("status", "--porcelain", "--", *SHARED).stdout.rstrip()
+        changed = self.git("status", "--porcelain", "--", *SHARED).stdout.splitlines()
         remote = self.fetch()
         behind = ahead = "0"
         if remote and self.has_commits():
@@ -362,7 +362,7 @@ class GitBackend:
         elif remote:
             behind = self.git("rev-list", "--count", "FETCH_HEAD").stdout.strip()
         lines = [f"{self.url}#{self.branch}: {ahead} commit(s) to push, {behind} to pull"]
-        lines += [f"  changed here: {line}" for line in changed.splitlines()]
+        lines += [f"  changed here: {line}" for line in changed]
         return "\n".join(lines)
 
     def init(self, side: str) -> str:
