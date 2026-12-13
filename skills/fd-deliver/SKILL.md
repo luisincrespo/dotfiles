@@ -189,10 +189,11 @@ adopted PR's description to seed `requirements`/`plan_summary` is fine, but don'
 
 ## Phase B — Per-unit loop
 
-Set up **one integration worktree per task** if not already working in one, per global rule 12 (the
-repo's own worktree tooling first; else `<repo_root>/.claude/worktrees/<task-slug>`), record its
-path as the ledger's `worktree`, and create a branch per unit inside it. Read the repo's `local_e2e`
-notes in local config before running that setup: they record this machine's known setup failures.
+Set up **one integration worktree per task** if not already working in one: the repo's own worktree
+convention first (a skill or script that creates them, or a documented location), saying which and
+why, else `<repo_root>/.claude/worktrees/<task-slug>`. Record its path as the ledger's `worktree`,
+and create a branch per unit inside it. Read the repo's `local_e2e` notes in local config before
+running that setup: they record this machine's known setup failures.
 
 **This session owns the worktree's checkout.** Several units' PRs are often in flight at once while
 only one branch is checked out, so `fd-pr-babysit`, `fd-pr-merge` and `fd-post-merge-cleanup` never switch
@@ -470,12 +471,12 @@ Two triggers:
   nothing surfaced, say so in one line and move on — never invent a lesson to seem diligent.
 
 Fold each real lesson into the **right** place: spine/gate/breakdown lessons here in `fd-deliver`;
-stage-specific lessons into `fd-understand-task` / `fd-write-code` / `fd-self-review` / the `pr-*` skills; a
-procedure that recurs on one project, or a preference that's the user's own taste, where global
-rule 13 routes it; durable facts into a memory. **Apply each skill edit as global rule 13 says**,
-naming the skill, the section and the new wording; prefer refining or replacing an existing line
-over adding one. A one-off fact is a memory, not a skill rule — write those directly and mention
-them. If an edit grows a section, cut a sentence elsewhere.
+stage-specific lessons into `fd-understand-task` / `fd-write-code` / `fd-self-review` / the `pr-*`
+skills; a procedure that recurs on one project, or a preference that's the user's own taste, where
+`refs/self-educate.md` routes it; durable facts into a memory. **Apply each skill edit as
+`refs/self-educate.md` says**, naming the skill, the section and the new wording; prefer refining or
+replacing an existing line over adding one. A one-off fact is a memory, not a skill rule — write
+those directly and mention them. If an edit grows a section, cut a sentence elsewhere.
 
 Then log the run as `../fd-usage-insights/refs/run-log.md` says: `fd-deliver`'s own rules that bit, and
 what slipped past the task as a whole. Each stage logs its own run.

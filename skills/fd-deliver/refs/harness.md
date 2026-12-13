@@ -24,7 +24,7 @@ implying it ran: a watch nothing re-runs isn't a watch.
 | **Parallel subagents** | `Agent` (`Explore`, `general-purpose`) | `fd-understand-task`, review passes | Do the same work inline, one area at a time |
 | **Enter or leave a worktree** | `EnterWorktree`, `ExitWorktree` | `fd-post-merge-cleanup`, `fd-respawn` | `git worktree` and `cd` |
 | **Bundled correctness review** | `/code-review` | `fd-self-review`, `fd-pr-review` | Skip that sweep and say so; the passes still run |
-| **IDE diagnostics** | `mcp__ide__getDiagnostics` | `fd-self-review` | The type checker, scoped to the changed files (global rule 14) |
+| **IDE diagnostics** | `mcp__ide__getDiagnostics` | `fd-write-code`, `fd-self-review` | The type checker, scoped to the changed files |
 | **Connectors** (Linear, Jira, Notion, Slack, Drive) | `mcp__claude_ai_*` | `fd-understand-task`, `fd-pr-review`, `fd-post-merge-cleanup`, ticket sync | The harness's own MCP server for that service, same operation under its own tool name; none → skip as `ticket-status.md` says |
 | **Browser** | `mcp__playwright__*` | screenshots, the exercise pass | The harness's browser tool, or a Playwright script |
 | **Transcripts, session id** | `~/.claude/projects/`, `CLAUDE_CODE_SESSION_ID` | `fd-usage-insights`, `maintain-dotfiles` | Skip the transcript reading, and log runs with an empty session |

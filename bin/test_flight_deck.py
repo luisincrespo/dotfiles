@@ -22,6 +22,13 @@ _loader.exec_module(fd)
 IDENTITY = {"GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
             "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com"}
 
+CONVENTIONS = "skills/fd-self-review/passes/personal-conventions.md"
+CONVENTIONS_FOLDER = "skills/fd-self-review/passes/personal-conventions"
+SHIPPED_TYPESCRIPT = """- **Strict equality**: `!== undefined`, not `!= null`.
+- **No non-null assertions**, and no `void`-operator fire-and-forget.
+- **Interfaces and props**: required members before optional ones, and `readonly` props."""
+"""The TypeScript section of the one-file conventions, as the platform shipped it before the split."""
+
 
 def sh(cwd: Path, *args: str, when: int = 0) -> str:
     """Run git in a repo, optionally dating the commit `when` seconds from now."""
@@ -266,6 +273,24 @@ class AdoptTest(unittest.TestCase):
         self.assertEqual((self.private / "skills/fd-pr-review/refs/style.md").read_text(), "mine")
         self.assertEqual((self.public / "skills/fd-pr-review/refs/style.md").read_text(), "upstream's")
 
+
+    def test_an_edited_file_in_a_taste_folder_moves_to_the_companion_on_its_own(self) -> None:
+        # Arrange
+        conventions = "skills/fd-self-review/passes/personal-conventions/"
+        write(self.public, conventions + "typescript.md", "upstream's")
+        write(self.public, conventions + "react.md", "upstream's")
+        commit(self.public, "conventions")
+        write(self.public, conventions + "typescript.md", "mine")
+
+        # Act
+        with self.adopting():
+            code = fd.adopt([conventions + "typescript.md"])
+
+        # Assert
+        self.assertEqual(code, 0)
+        self.assertEqual((self.private / conventions / "typescript.md").read_text(), "mine")
+        self.assertFalse((self.private / conventions / "react.md").exists())
+        self.assertEqual((self.public / conventions / "typescript.md").read_text(), "upstream's")
 
     def test_an_edited_skill_becomes_an_addition_in_its_yours_file(self) -> None:
         # Arrange
@@ -670,6 +695,93 @@ class MigrateTest(unittest.TestCase):
         self.assertEqual([u["status"] for u in ledger["units"]], ["open", "parked", "dropped"])
         self.assertIn("acme-web-abc-4 (unit 2 reads `parked`, unit 1 still reads open, PR 20)",
                       "\n".join(report.next_steps))
+
+    def past_the_skill_rename(self) -> None:
+        """Record 0001 as run, so the migrations after it run on their own."""
+        state = fd.machine_state(self.local)
+        state.setdefault("migrations", {})["0001-fd-prefix"] = "2026-01-01T00:00:00+00:00"
+        fd.save_machine_state(self.local, state)
+
+    def test_the_conventions_split_into_a_file_per_stack_keeping_only_what_was_changed(self) -> None:
+        # Arrange
+        write(self.private, CONVENTIONS, "# Personal conventions\n\n> The note.\n\n"
+              "## Any language\n\n- **Mine**: a convention of my own.\n\n"
+              f"## TypeScript\n\n{SHIPPED_TYPESCRIPT}\n\n"
+              "## Go\n\n- **Errors**: wrapped with context.\n")
+        commit(self.private, "conventions")
+
+        # Act
+        stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        folder = self.private / CONVENTIONS_FOLDER
+        self.assertEqual(stuck, [])
+        self.assertFalse((self.private / CONVENTIONS).exists())
+        mine = (folder / "any-language.md").read_text()
+        self.assertTrue(mine.startswith("# Any language\n\n> **Personal layer**"))
+        self.assertTrue(mine.endswith("\n\n- **Mine**: a convention of my own.\n"))
+        self.assertEqual((folder / "go.md").read_text(), "# Go\n\n- **Errors**: wrapped with context.\n")
+        self.assertFalse((folder / "typescript.md").exists())
+        self.assertEqual(sh(self.private, "status", "--short"), "")
+        self.assertIn("0004-conventions-per-stack", self.ran())
+
+    def test_a_section_from_an_older_version_stays_the_users(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        public = Path(self.tmp.name) / "public"
+        subprocess.run(["git", "init", "--quiet", str(public)], check=True)
+        write(public, CONVENTIONS, "## Go\n\n- **Errors**: wrapped.\n- **Names**: short.\n")
+        commit(public, "first")
+        write(public, CONVENTIONS, "## Go\n\n- **Errors**: wrapped.\n")
+        commit(public, "a convention taken out")
+        (public / CONVENTIONS).unlink()
+        write(public, f"{CONVENTIONS_FOLDER}/go.md", "# Go\n\n> The note.\n\n- **Errors**: wrapped.\n")
+        commit(public, "split")
+        write(self.private, CONVENTIONS, "## Go\n\n- **Errors**: wrapped.\n- **Names**: short.\n")
+        commit(self.private, "conventions")
+
+        # Act
+        with mock.patch.object(fd, "PUBLIC", public):
+            stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        self.assertEqual(stuck, [])
+        self.assertEqual((self.private / CONVENTIONS_FOLDER / "go.md").read_text(),
+                         "# Go\n\n> The note.\n\n- **Errors**: wrapped.\n- **Names**: short.\n")
+
+    def test_conventions_with_uncommitted_edits_are_left_for_the_user(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        write(self.private, CONVENTIONS, "## Go\n\n- **Errors**: wrapped.\n")
+        commit(self.private, "conventions")
+        write(self.private, CONVENTIONS, "## Go\n\n- **Errors**: wrapped with context.\n")
+
+        # Act
+        stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        self.assertEqual(stuck, ["0004-conventions-per-stack"])
+        self.assertTrue((self.private / CONVENTIONS).exists())
+        self.assertFalse((self.private / CONVENTIONS_FOLDER).exists())
+
+    def test_a_split_whose_commit_failed_is_finished_by_the_next_run(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        write(self.private, CONVENTIONS, "## Go\n\n- **Errors**: wrapped.\n")
+        commit(self.private, "conventions")
+        with mock.patch.object(fd.Context, "commit", side_effect=RuntimeError("a hook refused it")):
+            first = fd.migrate(False, fd.Report())
+
+        # Act
+        stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        committed = sh(self.private, "ls-tree", "-r", "--name-only", "HEAD").split()
+        self.assertEqual((first, stuck), (["0004-conventions-per-stack"], []))
+        self.assertIn(f"{CONVENTIONS_FOLDER}/go.md", committed)
+        self.assertNotIn(CONVENTIONS, committed)
+        self.assertEqual(sh(self.private, "status", "--short"), "")
+        self.assertIn("0004-conventions-per-stack", self.ran())
 
 
 class MainTest(unittest.TestCase):

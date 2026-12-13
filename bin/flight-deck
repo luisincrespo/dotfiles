@@ -63,15 +63,15 @@ MIGRATIONS = PUBLIC / "migrations"
 SKILL_ROOTS = ("skills", "tools/claude/skills")
 
 PERSONAL_LAYER = (
-    "AGENTS.md",
     "skills/fd-my-voice/refs/principles.md",
     "skills/fd-pr-review/refs/style.md",
     "skills/fd-write-code/refs/principles.md",
-    "skills/fd-self-review/passes/personal-conventions.md",
+    "skills/fd-self-review/passes/personal-conventions/",
     "tools/claude/settings.stable.json",
     "tools/claude/global.stable.json",
 )
-"""One person's taste, which the README's *Make it yours* table lists: keep the two in step."""
+"""One person's taste, which the README's *Make it yours* table lists: keep the two in step. An
+entry ending in `/` is a folder, each file in it a taste file of its own."""
 
 _CITED_RULE = re.compile(r"(?:global|`AGENTS\.md`)\s+rule\s+(\d+)")
 
@@ -357,8 +357,14 @@ class Context:
                           apply)]
 
     def write(self, repo: Path, rel: str, text: str) -> None:
-        """Write a file in a repo, for `commit` to commit."""
+        """Write a file in a repo, its folder made if need be, for `commit` to commit."""
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
         (repo / rel).write_text(text, encoding="utf-8")
+        self.touched.setdefault(repo, set()).add(rel)
+
+    def remove(self, repo: Path, rel: str) -> None:
+        """Delete a file in a repo, if it's still there, for `commit` to commit."""
+        (repo / rel).unlink(missing_ok=True)
         self.touched.setdefault(repo, set()).add(rel)
 
     def git_mv(self, repo: Path, old: str, new: str) -> None:
@@ -896,6 +902,13 @@ def set_mode(config: Path, value: str) -> bool:
     return True
 
 
+def is_taste(path: str) -> bool:
+    """@returns whether a repo path is a personal-layer file: one `PERSONAL_LAYER` names, or one in a
+    folder it names."""
+    return any(path == entry or (entry.endswith("/") and path.startswith(entry))
+               for entry in PERSONAL_LAYER)
+
+
 def skill_folder(path: str) -> Optional[str]:
     """@returns the skill folder a repo path is in (`skills/fd-own`), or None if it's in none."""
     match = re.match(r"((?:tools/claude/)?skills/[^/]+)/.", path)
@@ -931,8 +944,8 @@ def drift(dry: bool, report: Report, detail: bool) -> None:
 
 def drift_in_platform(edits: list[str], report: Report) -> None:
     """Report edits in a platform the user doesn't maintain, each with how it moves to their layer."""
-    taste = [p for p in edits if p in PERSONAL_LAYER]
-    skill = [p for p in edits if p not in PERSONAL_LAYER and skill_folder(p)]
+    taste = [p for p in edits if is_taste(p)]
+    skill = [p for p in edits if not is_taste(p) and skill_folder(p)]
     other = [p for p in edits if p not in taste and p not in skill]
     if taste:
         report.needs_you.append(
@@ -1067,17 +1080,17 @@ def adopt(paths: list[str]) -> int:
         if path not in edited or not (PUBLIC / path).exists():
             print(f"{path}: no local edit in {PUBLIC} to adopt", file=sys.stderr)
             return 1
-        if path not in PERSONAL_LAYER and not skill_folder(path):
+        if not is_taste(path) and not skill_folder(path):
             print(f"{path}: not a taste file or part of a skill, so it has no place in your companion. "
                   f"Restore it with `git -C {PUBLIC} checkout -- {path}`", file=sys.stderr)
             return 1
     for path in paths:
         tracked = bool(out(PUBLIC, "ls-files", "--", path))
-        if path in PERSONAL_LAYER or not tracked:
+        if is_taste(path) or not tracked:
             target = private / path
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(PUBLIC / path, target)
-            how = "your own copy" if path in PERSONAL_LAYER else "a file of yours in the skill"
+            how = "your own copy" if is_taste(path) else "a file of yours in the skill"
         else:
             folder = skill_folder(path)
             add_to_yours(private / folder / "refs" / "yours.md", folder.split("/")[-1],

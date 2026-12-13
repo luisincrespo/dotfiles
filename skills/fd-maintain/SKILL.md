@@ -85,7 +85,7 @@ least re-read the step you're about to act on.
 
 ## Step 1 — Fold the inboxes
 
-**Lessons.** Sessions don't edit the dotfiles repo: each leaves what it learned as a `*-lesson-*.md`
+**Lessons.** Sessions don't edit Flight Deck: each leaves what it learned as a `*-lesson-*.md`
 note in this role's `inbox/`. Write each one in as `../fd-deliver/refs/self-educate.md` says (*For
 the Air Boss*), with nothing from the job and no examples in what lands publicly, then delete the
 note. One that's consequential waits for the user's OK, and stays until then.
@@ -175,6 +175,7 @@ Trims and small skill fixes are yours to make. Apply them, commit, and name each
 summary, so they're reviewed after the fact rather than approved in advance. That covers a trim
 the second opinion clears, and whatever `maintain-dotfiles` already leaves to you.
 
-Bring a change to the user first only when it's big, or consequential as global rule 13 defines
-it. `maintain-dotfiles` already flags anything that should stay private, and its hard constraints
-hold here too: never `--no-verify`, and stop on a merge conflict.
+Bring a change to the user first only when it's big, or consequential as
+`../fd-deliver/refs/self-educate.md` defines it. `maintain-dotfiles` already flags anything that
+should stay private, and its hard constraints hold here too: never `--no-verify`, and stop on a
+merge conflict.

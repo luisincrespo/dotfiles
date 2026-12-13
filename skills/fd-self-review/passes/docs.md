@@ -30,14 +30,23 @@ files fit together all pass it. Narrating what the code says doesn't.
   prerequisites stay where an agent will see them; background goes behind a link, not inline.
 - **Doc comments.** Where the repo's or the user's rules require one on every symbol or parameter,
   the check is length, never existence: each says what the name and type don't, in as few words as
-  it takes.
+  it takes. One on a general-purpose type, function or component says what it is, not which feature
+  or caller uses it, even when there's only one; a usage example reads as one representative case,
+  not as its purpose.
+- **A doc that disagrees with the source.** The source usually wins, but check the disagreement
+  against the requirements or the intended contract first: the doc is wrong when it's stale, the
+  code when the doc says what was meant.
 - **Something a reader will need, missing.** Only for a concrete reader task or risk: a command
   nobody could guess, an invariant whose breakage fails quietly, a decision someone will otherwise
   reverse. Propose the wording from evidence in the diff or the PR; when the reason behind a choice
   isn't known, ask rather than invent one.
 
-Where the repo's or the user's rules say what goes in which file, a sentence in the wrong one is a
-finding too: move it, don't keep both.
+**What goes where.** The repo's own rule for which doc holds what wins. Where it has none, split by
+what goes stale: the README carries concepts (the decisions, semantics and mechanisms no single file
+shows), the agent instruction file (`CLAUDE.md` or `AGENTS.md`) carries contributor notes (a
+directory map, the invariants whose breakage fails quietly, recipes for common tasks), and doc
+comments carry everything code-shaped. A sentence in the wrong one is a finding too: move it, don't
+keep both.
 
 ## The bar for a finding
 

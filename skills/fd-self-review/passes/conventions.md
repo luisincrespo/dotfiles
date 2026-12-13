@@ -19,8 +19,9 @@ re-deriving them.
 ## The user's
 
 The global rules and feedback memories are already loaded; follow them rather than restating them.
-The user's own recurring conventions, written nowhere else, are in
-[`personal-conventions.md`](personal-conventions.md): read it and check the diff against it too.
+The user's own recurring conventions, written nowhere else, are in `personal-conventions/`, a file
+each: `any-language.md` always, `product-copy.md` when the diff has copy a user reads, and the file
+for each stack it touches. Read those and check the diff against them too.
 
 ## Left to the skill running it
 
