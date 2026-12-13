@@ -29,7 +29,7 @@ Code, say this skill drives Claude in Chrome from Claude Code, and stop.
 corrections), and writes the archive, a ZIP named `<upload_name>.skill`, under
 `~/.agents/local/build/claude.ai/`, outside both repos. A
 warning about uncommitted changes means the copy won't match the commit it records: land them
-first (`maintain-dotfiles`), then build again.
+first (`fd-land`), then build again.
 
 ## Step 2 — Ask before uploading
 

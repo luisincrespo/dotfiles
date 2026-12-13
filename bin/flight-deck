@@ -1104,7 +1104,7 @@ def adopt(paths: list[str]) -> int:
         print(f"adopted {path}: now {how} ({target}); the platform's file is upstream's again")
     run = subprocess.run([str(PUBLIC / "tools" / "claude" / "install.sh")], capture_output=True, text=True)
     print("re-linked the skills" if run.returncode == 0 else f"re-run tools/claude/install.sh: {run.stderr}")
-    print(f"Commit them in {private} (maintain-dotfiles does, and the Air Boss runs it).")
+    print(f"Commit them in {private} (fd-land does, and the Air Boss runs it).")
     return 0
 
 

@@ -1,14 +1,13 @@
 ---
-name: maintain-dotfiles
+name: fd-land
 description: >-
-  Land changes to the dotfiles repo pair — review what's pending, judge whether it belongs in
-  the public repo or the private one, group it by concern, commit, push, then bring this machine
-  and the sessions running on it up to date. Use when changes are sitting uncommitted in the
-  dotfiles repo or its private companion, or when a skill has just amended itself and it should
-  land now. Covers the whole repo, the flight deck's skills and rules and everything else in it.
-  One pass: the Air Boss's fd-maintain watch runs it every round. Knows the public/private split,
-  the leak guard's three entry points, and which surfaces go stale. Only for this repo pair; for
-  any other repo use fd-deliver.
+  Land changes to Flight Deck's repo and its private companion — review what's pending, judge
+  whether it belongs in the public repo or the private one, group it by concern, commit, push,
+  then bring this machine and the sessions running on it up to date. Use when changes are sitting
+  uncommitted in the repo or its companion, or when a skill has just amended itself and it should
+  land now. Covers the whole repo, whatever the files. One pass: the Air Boss's fd-maintain watch
+  runs it every round. Knows the public/private split, the leak guard's three entry points, and
+  which surfaces go stale. Only for this repo pair; for any other repo use fd-deliver.
 allowed-tools:
   - Read
   - Grep
@@ -34,17 +33,16 @@ allowed-tools:
   - SendMessage
 ---
 
-# maintain-dotfiles
+# fd-land
 
 **Yours first.** If this skill's folder holds `refs/yours.md`, read it once you've read this file:
 it's the user's own addition to the skill, kept in their private companion, and it wins where the
 two disagree.
 
-Lands what's pending in the dotfiles repo pair: the flight deck's skills and rules and the rest of
-the dotfiles (`zsh/`, `cmux/`) alike. It isn't part of the flight deck, so it has no `fd-` prefix,
-but the repo holds the flight deck, so landing here ends by bringing it up to date. One pass:
-keeping the pair current is the Air Boss's `fd-maintain` watch, which runs this every round. Run
-alone, it lands what's pending now and stops.
+Lands what's pending in Flight Deck's repo and its private companion, whatever the files, and ends
+by bringing this machine's Flight Deck up to date. One pass: keeping the pair current is the Air
+Boss's `fd-maintain` watch, which runs this every round. Run alone, it lands what's pending now and
+stops.
 
 ## The repo pair
 
@@ -52,7 +50,7 @@ Two repos, split by what can be published, not by what a thing is:
 
 | | | |
 |---|---|---|
-| this repo | **public** | `AGENTS.md`, `skills/`, `local/` schemas, `tools/<vendor>/` adapters, the shell and terminal setup |
+| this repo | **public** | `AGENTS.md`, `skills/`, `local/` schemas, `tools/<vendor>/` adapters |
 | its companion | **private** | mirrors the public layout; today the `fd-my-voice` example corpus |
 
 Find both the way `install.sh` does, since neither has a fixed location: this repo is the checkout

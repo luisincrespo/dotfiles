@@ -67,7 +67,7 @@ companion has is linked in beside the public ones, which is how a skill's `refs/
 it. Outside `skills/`: the companion's `AGENTS.yours.md` is joined after this repo's `AGENTS.md`
 into `~/.agents/AGENTS.md` and linked as `~/.claude/CLAUDE.md`. Unlike a link, that's a copy,
 rebuilt by each install: an edit to either reaches new sessions once `flight-deck sync` or `start`
-runs, which `maintain-dotfiles` does after every landing. An `AGENTS.md` of its own is linked there
+runs, which `fd-land` does after every landing. An `AGENTS.md` of its own is linked there
 instead, in place of this repo's. Its
 `tools/claude/settings.stable.json` and `global.stable.json` are merged on top of this repo's, key
 by key. A companion folder for a skill this repo doesn't ship is never installed, and the installer
@@ -145,8 +145,8 @@ behind both.
 | `fd-post-merge-cleanup` | Advances stacked dependents, deletes branch/worktree, closes the ticket |
 | `fd-pr-review` | Reviews someone else's PR, inline, in your voice, never posting without approval |
 | `fd-my-voice` | Drafts outward-facing writing (Slack, PR comments, descriptions) in your voice |
-| `maintain-dotfiles` | Lands changes to this repo pair, the whole of it — judges public vs private, groups by concern, commits, pushes, then brings this machine and its running sessions up to date (`flight-deck sync`) |
-| `fd-maintain` | The Air Boss's watch over the flight deck: lands what's pending each round through `maintain-dotfiles`, folds the voice inbox, flags stale chat copies, trims the skill that's grown most |
+| `fd-land` | Lands changes to this repo pair, the whole of it — judges public vs private, groups by concern, commits, pushes, then brings this machine and its running sessions up to date (`flight-deck sync`) |
+| `fd-maintain` | The Air Boss's watch over the flight deck: lands what's pending each round through `fd-land`, folds the voice inbox, flags stale chat copies, trims the skill that's grown most |
 | `fd-own` | Runs a standing role: a project area's owner, a project's lead, or the flight deck's Air Boss, from notes that outlive the session |
 | `fd-usage-insights` | Reads the skills' run log, the review pass log and the transcripts for what's worth improving |
 | `fd-merge-freeze` | Holds merges into a branch until it's lifted, and pushes, CI reruns and rollouts when asked, across every session, a hook included |

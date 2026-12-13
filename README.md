@@ -54,7 +54,7 @@ and lists what drifted. `flight-deck status` shows the same without changing any
 
 `flight-deck sync` goes the other way: after you push or pull a change, it re-runs the installers
 and refreshes Devin's copy, then names what can't catch up on its own: running sessions on an old
-copy of what changed, and copies in a chat app that are behind their skill. `maintain-dotfiles`,
+copy of what changed, and copies in a chat app that are behind their skill. `fd-land`,
 which lands changes to this repo pair, runs it every time.
 
 **Breaking changes catch themselves up.** When a change upstream would break what lives outside

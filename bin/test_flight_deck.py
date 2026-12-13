@@ -468,7 +468,7 @@ class MigrateTest(unittest.TestCase):
         pending = fd.migrate(False, fd.Report(), check=True)
 
         # Assert
-        self.assertEqual(pending, ["0001-fd-prefix"])
+        self.assertEqual(pending, ["0001-fd-prefix", "0005-fd-land"])  # each plans from the config as it is
         self.assertEqual((self.local / "config.json").read_text(), config)
         self.assertEqual(self.ran(), {})
 
@@ -529,8 +529,7 @@ class MigrateTest(unittest.TestCase):
             fd.migrate(False, report)
 
         # Assert
-        self.assertEqual(note.read_text(),
-                         "next: `/fd-pr-babysit 12`, then the maintain-dotfiles watch\n")
+        self.assertEqual(note.read_text(), "next: `/fd-pr-babysit 12`, then the fd-maintain watch\n")
         told = "\n".join(report.next_steps)
         self.assertIn("still call the old names: area-a", told)
         self.assertIn("paused for the day and come back knowing the old names: lead-b", told)
@@ -782,6 +781,54 @@ class MigrateTest(unittest.TestCase):
         self.assertNotIn(CONVENTIONS, committed)
         self.assertEqual(sh(self.private, "status", "--short"), "")
         self.assertIn("0004-conventions-per-stack", self.ran())
+
+    def test_maintain_dotfiles_becomes_fd_land_across_the_machine(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        write(self.private, "skills/maintain-dotfiles/refs/yours.md", "Before `maintain-dotfiles` pushes, ask.\n")
+        write(self.private, "notes.md", "land it with /maintain-dotfiles\n")
+        commit(self.private, "mine")
+        write(self.local, "skills/acme/deploy/SKILL.md", "then run maintain-dotfiles\n")
+        write(self.local, "state/roles/flight-deck/air-boss/notes.md", "maintain-dotfiles landed two files\n")
+        (self.local / "config.json").write_text('{"note": "the maintain-dotfiles watch, then maintain-dotfiles"}')
+
+        # Act
+        stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        self.assertEqual(stuck, [])
+        self.assertEqual((self.private / "skills/fd-land/refs/yours.md").read_text(),
+                         "Before `fd-land` pushes, ask.\n")
+        self.assertFalse((self.private / "skills/maintain-dotfiles").exists())
+        self.assertEqual((self.private / "notes.md").read_text(), "land it with /fd-land\n")
+        self.assertEqual(sh(self.private, "status", "--short"), "")
+        self.assertEqual((self.local / "skills/acme/deploy/SKILL.md").read_text(), "then run fd-land\n")
+        self.assertEqual((self.local / "state/roles/flight-deck/air-boss/notes.md").read_text(),
+                         "fd-land landed two files\n")
+        self.assertEqual(json.loads((self.local / "config.json").read_text()),
+                         {"note": "the fd-maintain watch, then fd-land"})
+        self.assertIn("0005-fd-land", self.ran())
+
+    def test_a_rename_whose_commit_failed_is_finished_by_the_next_run(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        write(self.private, "skills/maintain-dotfiles/refs/yours.md", "mine\n")
+        write(self.private, "notes.md", "land it with /maintain-dotfiles\n")
+        commit(self.private, "mine")
+        with mock.patch.object(fd.Context, "commit", side_effect=RuntimeError("a hook refused it")):
+            first = fd.migrate(False, fd.Report())
+
+        # Act
+        stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        committed = sh(self.private, "ls-tree", "-r", "--name-only", "HEAD").split()
+        self.assertEqual((first, stuck), (["0005-fd-land"], []))
+        self.assertIn("skills/fd-land/refs/yours.md", committed)
+        self.assertNotIn("skills/maintain-dotfiles/refs/yours.md", committed)
+        self.assertEqual(sh(self.private, "show", "HEAD:notes.md"), "land it with /fd-land\n")
+        self.assertEqual(sh(self.private, "status", "--short"), "")
+        self.assertIn("0005-fd-land", self.ran())
 
 
 class MainTest(unittest.TestCase):

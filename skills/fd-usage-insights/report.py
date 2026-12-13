@@ -41,7 +41,7 @@ LOGGING_MARKER = "refs/run-log.md"
 """What a skill's `SKILL.md` says when it logs its runs."""
 COVERAGE_RUNS = 3
 """Runs since logging began, with none logged, that mean a skill isn't logging."""
-UNIT_LOGGERS = {"fd-maintain", "maintain-dotfiles", "fd-own", "fd-pr-merge"}
+UNIT_LOGGERS = {"fd-maintain", "fd-land", "fd-own", "fd-pr-merge"}
 """Skills that skip logging the invocations where nothing happened, by design."""
 REPEATED_MISS = 2
 """Misses of one file that make a pattern, not an accident."""
@@ -141,17 +141,27 @@ def our_skills(repos: Iterable[Path]) -> dict[str, bool]:
     }
 
 
+RENAMES = {"maintain-dotfiles": "fd-land"}
+"""Skills renamed outright, old name to new (flight-deck migration 0005)."""
+
+
 def renamed(ours: dict[str, bool]) -> Callable[[str], str]:
-    """Map a skill's name from before the fd- prefix (flight-deck migration 0001) to its name now.
+    """Map a skill's name from before a rename to its name now: the fd- prefix (flight-deck
+    migration 0001), or one in `RENAMES`.
 
     Logs, transcripts and history from before the rename name the skills the old way, and a report
     over a window that spans it should count one skill once.
 
     @param ours: the skills the dotfiles repos hold now.
-    @returns a function giving a skill's current name: `fd-<name>` when that's one of ours and the
-        name isn't, else the name as given.
+    @returns a function giving a skill's current name: its new name when that's one of ours and the
+        old one isn't, else the name as given.
     """
-    return lambda name: f"fd-{name}" if name and name not in ours and f"fd-{name}" in ours else name
+    def current(name: str) -> str:
+        if not name or name in ours:
+            return name
+        new = RENAMES.get(name, f"fd-{name}")
+        return new if new in ours else name
+    return current
 
 
 def read_log(path: Path) -> Iterator[dict]:
