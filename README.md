@@ -1,8 +1,6 @@
 # dotfiles
 
-Two things live here: **Flight Deck**, a skills and rules system for coding agents, and one person's
-shell and terminal setup, in `zsh/` and `cmux/`. Flight Deck never points into those two folders,
-since whoever installs it may use neither: `bin/check` fails if a file does.
+Personal interactive shell and AI tooling config.
 
 ## New machine
 
