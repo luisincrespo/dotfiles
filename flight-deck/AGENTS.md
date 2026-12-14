@@ -9,8 +9,8 @@ Rules for every session, on every project. The user's own rules, when there are 
 ## Git and PRs
 
 2. In a git worktree, read and write only inside it, and have any agent or task you start do the same: no other checkouts, no global tools or their installs.
-3. To bring one branch up to date with another, merge; don't rebase: rebasing rewrites history, and a rewritten branch needs a force-push.
-4. To open, raise or land a PR, or when a branch is ready to ship, use `fd-deliver`; to watch an existing one, `fd-deliver` or `fd-pr-babysit`. Never run `gh pr create` or `glab mr create` directly. Skip these skills only when told to for that PR.
+3. To bring one branch up to date with another, merge rather than rebase, unless the repo's own rules require a rebase: rebasing rewrites history, and a rewritten branch needs a force-push.
+4. When the user asks you to open, raise or land a PR, or says a branch is ready to ship, use `fd-deliver`; to watch an existing one, `fd-deliver` or `fd-pr-babysit`. Never run `gh pr create` or `glab mr create` directly. Skip these skills only when told to for that PR.
 
 ## Background sessions
 

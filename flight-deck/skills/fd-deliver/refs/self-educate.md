@@ -35,8 +35,8 @@ holding:
 - **Consequential?**: whether it is, by the test in *For the Air Boss* below.
 
 Then say in a line that the lesson is waiting for the Air Boss. That ends your part: don't commit,
-and don't offer to run `fd-maintain`. With one writer, the check that nothing from the job reaches
-the public repo happens in one place.
+and don't offer to run `fd-maintain` or `fd-land`. With one writer, the check that nothing from the
+job reaches the public repo happens in one place.
 
 ## For the Air Boss: writing a lesson in
 

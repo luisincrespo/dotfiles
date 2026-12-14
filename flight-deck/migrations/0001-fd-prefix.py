@@ -88,20 +88,6 @@ def rename_paths(text: str) -> str:
     return re.sub(rf"(?<=/\.(?:claude|agents)/skills/)({names})(?=/)", r"fd-\1", text)
 
 
-def text_files(folder: Path) -> list[Path]:
-    """@returns the UTF-8 text files under the folder, skipping git's own."""
-    found = []
-    for path in sorted(folder.rglob("*")):
-        if ".git" in path.relative_to(folder).parts or not path.is_file() or path.is_symlink():
-            continue
-        try:
-            path.read_text(encoding="utf-8")
-        except (UnicodeDecodeError, OSError):
-            continue
-        found.append(path)
-    return found
-
-
 def plan(ctx) -> list:
     """@returns the steps that bring this machine's layer up to the fd- names."""
     steps = companion(ctx)
@@ -113,7 +99,7 @@ def plan(ctx) -> list:
         steps += ctx.rewrite(uploads_record, rename_text, "your record of chat uploads")
     project_skills = ctx.local / "skills"
     if project_skills.is_dir():
-        for path in text_files(project_skills):
+        for path in ctx.text_files(project_skills):
             steps += ctx.rewrite(path, rename_text, "a project skill")
     for name in (".codex/hooks.json", ".cursor/hooks.json", ".zshrc", ".bashrc", ".bash_profile",
                  ".zprofile", ".config/fish/config.fish"):
@@ -144,7 +130,7 @@ def companion(ctx) -> list:
             if old.is_dir():
                 moves.append((old.relative_to(private).as_posix(), new.relative_to(private).as_posix()))
     rewrites = []
-    for path in text_files(private):
+    for path in ctx.text_files(private):
         rel = path.relative_to(private).as_posix()
         if rel.startswith(".githooks/"):
             continue  # the installer copies the platform's hooks over these
@@ -158,7 +144,8 @@ def companion(ctx) -> list:
              if any(p == t or p.startswith(t + "/") for t in touched)]
     if dirty:
         return [ctx.ask(f"your companion has uncommitted edits in {', '.join(sorted(dirty))}, which "
-                        "this renames: commit or stash them, then run `flight-deck migrate`")]
+                        "this renames: commit them, so the rename carries them, then run "
+                        "`flight-deck migrate`")]
     steps = [ctx.auto(f"companion: renamed {old}/ to {new}/", lambda o=old, n=new: ctx.git_mv(private, o, n))
              for old, new in moves]
     for rel in rewrites:
@@ -191,7 +178,7 @@ def left_uncommitted(ctx, private: Path) -> list:
         found = moved.match(rel)
         before_path = f"{found['root']}/{found['name']}/{found['rest']}" if found else rel
         shown = subprocess.run(["git", "-C", str(private), "show", f"HEAD:{before_path}"],
-                               capture_output=True, text=True)
+                               capture_output=True, encoding="utf-8", errors="replace")
         try:
             now = (private / rel).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
@@ -207,13 +194,13 @@ def left_uncommitted(ctx, private: Path) -> list:
             mine.append(rel)
     if mine:
         return [ctx.ask(f"your companion has an earlier run's renames uncommitted, and your own edits "
-                        f"in {', '.join(sorted(mine))}: commit or stash those, then run "
-                        "`flight-deck migrate`")]
+                        f"in {', '.join(sorted(mine))}: commit those, so the rename carries them, "
+                        "then run `flight-deck migrate`")]
     if not folders and not files:
         return []
 
     def commit() -> None:
-        ctx.touched.setdefault(private, set()).update(folders | files)
+        ctx.touch(private, *folders, *files)
         ctx.commit(private, COMMIT_MESSAGE)
     return [ctx.auto("companion: committed the renames an earlier run left uncommitted (not pushed)",
                      commit)]

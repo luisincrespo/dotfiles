@@ -288,8 +288,9 @@ is the verification. Run it only when **both** hold:
 Either fails → skip it, and mention that in one line only if the user might expect a run.
 
 When you do run it:
-- **Check it out in its own worktree**, never by switching the user's checkout — they may have
-  work in flight there. Commit and push nothing to the author's branch.
+- **Check it out in its own worktree**, set up where `fd-deliver`'s Phase B sets one up, never by
+  switching the user's checkout — they may have work in flight there. Commit and push nothing to
+  the author's branch.
 - **Run it as `exercise.md` says.** A finding you reproduced is one the author can't wave off; a
   suspicion that doesn't reproduce gets cut before it costs the review credibility.
 - **A fork, or an author outside the org → ask before running anything.** Running the branch

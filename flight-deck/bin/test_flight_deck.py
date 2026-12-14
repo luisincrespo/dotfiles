@@ -298,7 +298,7 @@ class AdoptTest(unittest.TestCase):
 
     def test_an_edited_file_in_a_taste_folder_moves_to_the_companion_on_its_own(self) -> None:
         # Arrange
-        conventions = "skills/fd-self-review/passes/personal-conventions/"
+        conventions = f"{CONVENTIONS_FOLDER}/"
         write(self.public, conventions + "typescript.md", "upstream's")
         write(self.public, conventions + "react.md", "upstream's")
         commit(self.public, "conventions")
@@ -342,6 +342,41 @@ class AdoptTest(unittest.TestCase):
         # Assert
         self.assertEqual(code, 1)
         self.assertEqual((self.public / "README.md").read_text(), "mine")
+
+    def test_rules_added_to_the_platforms_are_sent_to_agents_yours(self) -> None:
+        # Arrange
+        write(self.public, "AGENTS.md", "1. a rule\n")
+        commit(self.public, "rules")
+        write(self.public, "AGENTS.md", "1. a rule\n101. mine\n")
+
+        # Act
+        with self.adopting(), mock.patch("builtins.print") as said:
+            code = fd.adopt(["AGENTS.md"])
+
+        # Assert
+        told = " ".join(str(call.args[0]) for call in said.call_args_list)
+        self.assertEqual(code, 1)
+        self.assertIn("put the rules you added in AGENTS.yours.md in your companion", told)
+        self.assertNotIn("no place in your companion", told)
+        self.assertEqual((self.public / "AGENTS.md").read_text(), "1. a rule\n101. mine\n")
+
+
+    def test_rules_added_when_the_companion_replaces_them_are_told_what_hides_them(self) -> None:
+        # Arrange
+        write(self.private, "AGENTS.md", "1. my rule\n")
+        write(self.public, "AGENTS.md", "1. a rule\n")
+        commit(self.public, "rules")
+        write(self.public, "AGENTS.md", "1. a rule\n101. mine\n")
+
+        # Act
+        with self.adopting(), mock.patch("builtins.print") as said:
+            code = fd.adopt(["AGENTS.md"])
+
+        # Assert
+        told = " ".join(str(call.args[0]) for call in said.call_args_list)
+        self.assertEqual(code, 1)
+        self.assertIn("put the rules you added in AGENTS.yours.md", told)
+        self.assertIn("Your companion's AGENTS.md hides both", told)
 
 
 class ModeTest(unittest.TestCase):
@@ -399,6 +434,38 @@ class ModeTest(unittest.TestCase):
         self.assertIn("refs/yours.md", report.needs_you[0])
         self.assertIn("README.md", report.needs_you[1])
         self.assertNotIn("PR", " ".join(report.needs_you))
+
+
+class LocalEditsTest(unittest.TestCase):
+    """What counts as a checkout's uncommitted edits."""
+
+    def test_a_staged_rename_counts_its_old_path_too_when_asked(self) -> None:
+        # Arrange
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
+            write(repo, "old.md", "the same text, long enough for git to pair it as a rename\n" * 3)
+            commit(repo, "first")
+            sh(repo, "mv", "old.md", "new.md")
+
+            # Act
+            plain, with_sources = fd.local_edits(repo), fd.local_edits(repo, sources=True)
+
+        # Assert
+        self.assertEqual((plain, sorted(with_sources)), (["new.md"], ["new.md", "old.md"]))
+
+    def test_a_checkout_git_cant_read_raises_only_when_asked_to(self) -> None:
+        # Arrange
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+
+            # Act
+            lenient = fd.local_edits(folder)
+
+            # Assert
+            self.assertEqual(lenient, [])
+            with self.assertRaises(RuntimeError):
+                fd.local_edits(folder, strict=True)
 
 
 class MigrateTest(unittest.TestCase):
@@ -831,6 +898,106 @@ class MigrateTest(unittest.TestCase):
         self.assertEqual(sh(self.private, "status", "--short"), "")
         self.assertIn("0004-conventions-per-stack", self.ran())
 
+    def test_a_split_that_kept_nothing_and_failed_to_commit_is_finished_by_the_next_run(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        write(self.private, CONVENTIONS, f"## TypeScript\n\n{SHIPPED_TYPESCRIPT}\n")
+        commit(self.private, "conventions")
+        with mock.patch.object(fd.Context, "commit", side_effect=RuntimeError("a hook refused it")):
+            first = fd.migrate(False, fd.Report())
+
+        # Act
+        stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        committed = sh(self.private, "ls-tree", "-r", "--name-only", "HEAD").split()
+        self.assertEqual((first, stuck), (["0004-conventions-per-stack"], []))
+        self.assertNotIn(CONVENTIONS, committed)
+        self.assertEqual(sh(self.private, "status", "--short"), "")
+
+    def test_conventions_above_the_first_heading_are_left_for_the_user(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        write(self.private, CONVENTIONS, "# Personal conventions\n\n- **Mine**: tabs.\n\n"
+              "## Go\n\n- **Errors**: wrapped.\n")
+        commit(self.private, "conventions")
+
+        # Act
+        stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        self.assertEqual(stuck, ["0004-conventions-per-stack"])
+        self.assertTrue((self.private / CONVENTIONS).exists())
+        self.assertFalse((self.private / CONVENTIONS_FOLDER).exists())
+
+    def test_two_headings_that_would_share_a_file_are_left_for_the_user(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        write(self.private, CONVENTIONS, "## C++\n\n- **Headers**: guarded.\n\n## C#\n\n- **Names**: Pascal.\n")
+        commit(self.private, "conventions")
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(stuck, ["0004-conventions-per-stack"])
+        self.assertIn("`## C++` and `## C#` would each become c.md", " ".join(report.needs_you))
+        self.assertTrue((self.private / CONVENTIONS).exists())
+
+    def test_the_stacks_a_copy_had_no_section_for_are_named_as_now_the_platforms(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        write(self.private, CONVENTIONS, "## TypeScript\n\n- **Mine**: a convention of my own.\n")
+        commit(self.private, "conventions")
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        told = " ".join(line for line in report.next_steps if "had no" in line)
+        self.assertEqual(stuck, [])
+        for name in ("any-language.md", "product-copy.md", "react.md"):
+            self.assertIn(name, told)
+        self.assertNotIn("typescript.md", told)
+
+    def test_a_kept_stack_is_told_what_the_platforms_file_gained(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        write(self.private, CONVENTIONS, f"## TypeScript\n\n{SHIPPED_TYPESCRIPT}\n- **Mine**: tabs.\n")
+        commit(self.private, "conventions")
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        told = " ".join(line for line in report.next_steps if "you keep your own" in line)
+        self.assertEqual(stuck, [])
+        self.assertIn('you keep your own typescript.md', told)
+        self.assertIn('"JSDoc tags"', told)
+        self.assertNotIn('"Strict equality"', told)
+
+    def test_a_clone_without_the_one_files_history_still_knows_what_shipped(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        public = Path(self.tmp.name) / "public"
+        subprocess.run(["git", "init", "--quiet", str(public)], check=True)
+        write(public, f"{CONVENTIONS_FOLDER}/typescript.md",
+              f"# TypeScript\n\n> The note.\n\n{SHIPPED_TYPESCRIPT}\n- **Doc comments**: on exports.\n")
+        commit(public, "the folder alone, as a shallow clone has it")
+        write(self.private, CONVENTIONS, f"## TypeScript\n\n{SHIPPED_TYPESCRIPT}\n")
+        commit(self.private, "conventions")
+
+        # Act
+        with mock.patch.object(fd, "PUBLIC", public):
+            stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        self.assertEqual(stuck, [])
+        self.assertFalse((self.private / CONVENTIONS_FOLDER / "typescript.md").exists())
+
     def test_maintain_dotfiles_becomes_fd_land_across_the_machine(self) -> None:
         # Arrange
         self.past_the_skill_rename()
@@ -858,6 +1025,23 @@ class MigrateTest(unittest.TestCase):
                          {"note": "the fd-maintain watch, then fd-land"})
         self.assertIn("0005-fd-land", self.ran())
 
+    def test_files_git_ignores_in_the_companion_are_left_alone(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        write(self.private, ".gitignore", "scratch.md\n")
+        write(self.private, "notes.md", "land it with /maintain-dotfiles\n")
+        commit(self.private, "mine")
+        write(self.private, "scratch.md", "maintain-dotfiles, in a file git ignores\n")
+
+        # Act
+        stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        self.assertEqual(stuck, [])
+        self.assertEqual((self.private / "scratch.md").read_text(), "maintain-dotfiles, in a file git ignores\n")
+        self.assertEqual(sh(self.private, "show", "HEAD:notes.md"), "land it with /fd-land\n")
+        self.assertEqual(sh(self.private, "status", "--short"), "")
+
     def test_a_rename_whose_commit_failed_is_finished_by_the_next_run(self) -> None:
         # Arrange
         self.past_the_skill_rename()
@@ -878,6 +1062,360 @@ class MigrateTest(unittest.TestCase):
         self.assertEqual(sh(self.private, "show", "HEAD:notes.md"), "land it with /fd-land\n")
         self.assertEqual(sh(self.private, "status", "--short"), "")
         self.assertIn("0005-fd-land", self.ran())
+
+
+    def ran_before(self, mid: str) -> None:
+        """Record every migration before `mid` as run, so it runs on its own."""
+        state = fd.machine_state(self.local)
+        for path in sorted(fd.MIGRATIONS.glob("[0-9][0-9][0-9][0-9]-*.py")):
+            if path.stem < mid:
+                state.setdefault("migrations", {})[path.stem] = "2026-01-01T00:00:00+00:00"
+        fd.save_machine_state(self.local, state)
+
+    def test_a_split_a_hook_refused_is_finished_by_the_next_run(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        go = "".join(f"- **Rule {n}**: a convention of my own, long enough to stay mine.\n"
+                     for n in range(12))
+        write(self.private, CONVENTIONS, f"# Personal conventions\n\n> The note.\n\n## Go\n\n{go}")
+        commit(self.private, "conventions")
+        sh(self.private, "config", "core.hooksPath", ".git/hooks")
+        hook = self.private / ".git/hooks/pre-commit"
+        hook.parent.mkdir(parents=True, exist_ok=True)
+        hook.write_text("#!/bin/sh\n[ -e .git/refused ] && exit 0\ntouch .git/refused\nexit 1\n")
+        hook.chmod(0o755)
+        first = fd.migrate(False, fd.Report())
+
+        # Act
+        stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        committed = sh(self.private, "ls-tree", "-r", "--name-only", "HEAD").split()
+        self.assertEqual((first, stuck), (["0004-conventions-per-stack"], []))
+        self.assertIn(f"{CONVENTIONS_FOLDER}/go.md", committed)
+        self.assertNotIn(CONVENTIONS, committed)
+        self.assertEqual(sh(self.private, "status", "--short"), "")
+
+    def test_a_refused_split_is_finished_after_the_platforms_file_changes(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        public = Path(self.tmp.name) / "public"
+        subprocess.run(["git", "init", "--quiet", str(public)], check=True)
+        write(public, f"{CONVENTIONS_FOLDER}/go.md", "# Go\n\n> The note.\n\n- **Errors**: wrapped.\n")
+        commit(public, "split")
+        write(self.private, CONVENTIONS,
+              "## Go\n\n- **Errors**: wrapped with context.\n\n## Rust\n\n- **Errors**: typed.\n")
+        commit(self.private, "conventions")
+        sh(self.private, "config", "core.hooksPath", ".git/hooks")
+        hook = self.private / ".git/hooks/pre-commit"
+        hook.parent.mkdir(parents=True, exist_ok=True)
+        hook.write_text("#!/bin/sh\n[ -e .git/refused ] && exit 0\ntouch .git/refused\nexit 1\n")
+        hook.chmod(0o755)
+        with mock.patch.object(fd, "PUBLIC", public):
+            first = fd.migrate(False, fd.Report())
+        write(public, f"{CONVENTIONS_FOLDER}/go.md",
+              "# Go\n\n> A new note.\n\n- **Errors**: wrapped with context.\n")
+        commit(public, "the platform's Go conventions change")
+
+        # Act
+        with mock.patch.object(fd, "PUBLIC", public):
+            stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        committed = sh(self.private, "ls-tree", "-r", "--name-only", "HEAD").split()
+        self.assertEqual((first, stuck), (["0004-conventions-per-stack"], []))
+        self.assertIn(f"{CONVENTIONS_FOLDER}/go.md", committed)
+        self.assertIn(f"{CONVENTIONS_FOLDER}/rust.md", committed)
+        self.assertNotIn(CONVENTIONS, committed)
+        self.assertEqual(sh(self.private, "status", "--short"), "")
+
+    def test_a_split_that_stopped_partway_is_finished_by_the_next_run(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        write(self.private, CONVENTIONS, "## Go\n\n- **Errors**: wrapped.\n\n## Rust\n\n- **Errors**: typed.\n")
+        commit(self.private, "conventions")
+        with mock.patch.object(fd.Context, "remove", side_effect=OSError("the disk is full")):
+            first = fd.migrate(False, fd.Report())
+
+        # Act
+        stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        committed = sh(self.private, "ls-tree", "-r", "--name-only", "HEAD").split()
+        self.assertEqual((first, stuck), (["0004-conventions-per-stack"], []))
+        self.assertIn(f"{CONVENTIONS_FOLDER}/rust.md", committed)
+        self.assertNotIn(CONVENTIONS, committed)
+
+    def test_your_own_edits_in_a_rename_left_uncommitted_are_left_for_you(self) -> None:
+        # Arrange
+        self.ran_before("0005-fd-land")
+        write(self.private, "skills/maintain-dotfiles/refs/yours.md", "mine\n")
+        write(self.private, "skills/maintain-dotfiles/refs/more.md", "more of mine\n")
+        commit(self.private, "mine")
+        with mock.patch.object(fd.Context, "commit", side_effect=RuntimeError("a hook refused it")):
+            fd.migrate(False, fd.Report())
+        write(self.private, "skills/fd-land/refs/yours.md", "mine, edited since\n")
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(stuck, ["0005-fd-land"])
+        self.assertIn("your own edits in skills/fd-land/refs/yours.md", " ".join(report.needs_you))
+        self.assertEqual(sh(self.private, "show", "HEAD:skills/maintain-dotfiles/refs/yours.md"),
+                         "mine\n")
+
+    def test_a_binary_file_edited_in_the_companion_doesnt_stop_the_rename(self) -> None:
+        # Arrange
+        self.ran_before("0005-fd-land")
+        (self.private / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n\xff\xfe")
+        commit(self.private, "a logo")
+        (self.private / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n\xfe\xff")
+
+        # Act
+        stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        self.assertEqual(stuck, [])
+        self.assertIn("0005-fd-land", self.ran())
+
+    def test_a_companion_git_cant_read_keeps_the_rename_pending(self) -> None:
+        # Arrange
+        self.ran_before("0005-fd-land")
+        write(self.private, "notes.md", "land it with /maintain-dotfiles\n")
+        commit(self.private, "mine")
+        (self.private / ".git" / "index").write_bytes(b"not an index")
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(stuck, ["0005-fd-land"])
+        self.assertIn("couldn't work out what to change", " ".join(report.needs_you))
+        self.assertNotIn("0005-fd-land", self.ran())
+
+    def test_your_own_edit_beside_a_split_left_uncommitted_is_left_for_you(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        write(self.private, CONVENTIONS, "## Go\n\n- **Errors**: wrapped.\n")
+        write(self.private, f"{CONVENTIONS_FOLDER}/rust.md", "# Rust\n\n- **Errors**: typed.\n")
+        commit(self.private, "conventions")
+        with mock.patch.object(fd.Context, "commit", side_effect=RuntimeError("a hook refused it")):
+            fd.migrate(False, fd.Report())
+        write(self.private, f"{CONVENTIONS_FOLDER}/rust.md", "# Rust\n\n- **Errors**: typed, and\n")
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(stuck, ["0004-conventions-per-stack"])
+        self.assertIn(f"your own edits in {CONVENTIONS_FOLDER}/rust.md", " ".join(report.needs_you))
+        self.assertEqual(sh(self.private, "show", f"HEAD:{CONVENTIONS_FOLDER}/rust.md"),
+                         "# Rust\n\n- **Errors**: typed.\n")
+
+    def test_conventions_deleted_by_hand_without_their_split_are_left_for_you(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        write(self.private, CONVENTIONS, "## Go\n\n- **Errors**: wrapped.\n")
+        commit(self.private, "conventions")
+        (self.private / CONVENTIONS).unlink()
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(stuck, ["0004-conventions-per-stack"])
+        self.assertIn("is deleted, and not committed, without the files", " ".join(report.needs_you))
+        self.assertIn(CONVENTIONS, sh(self.private, "ls-tree", "-r", "--name-only", "HEAD"))
+
+    def test_a_commit_takes_a_folder_move_and_a_new_file_in_it_together(self) -> None:
+        # Arrange
+        write(self.private, "notes/a.md", "a\n")
+        commit(self.private, "notes")
+        ctx = fd.Context()
+        ctx.git_mv(self.private, "notes", "kept")
+        ctx.write(self.private, "kept/b.md", "b\n")
+
+        # Act
+        ctx.commit(self.private, "Move the notes")
+
+        # Assert
+        committed = sh(self.private, "ls-tree", "-r", "--name-only", "HEAD").split()
+        self.assertIn("kept/b.md", committed)
+        self.assertNotIn("notes/a.md", committed)
+        self.assertEqual(sh(self.private, "status", "--short"), "")
+
+    def test_a_stack_file_the_companion_already_has_isnt_named_as_now_the_platforms(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        write(self.private, CONVENTIONS, "## TypeScript\n\n- **Mine**: tabs.\n")
+        write(self.private, f"{CONVENTIONS_FOLDER}/react.md", "# React\n\n- **Mine**: hooks.\n")
+        commit(self.private, "conventions")
+        report = fd.Report()
+
+        # Act
+        fd.migrate(False, report)
+
+        # Assert
+        told = " ".join(line for line in report.next_steps if "had no" in line)
+        self.assertIn("any-language.md", told)
+        self.assertNotIn("react.md", told)
+
+    def test_a_rename_that_stopped_partway_is_committed_whole_by_the_next_run(self) -> None:
+        # Arrange
+        self.ran_before("0005-fd-land")
+        write(self.private, "skills/maintain-dotfiles/refs/a.md", "before maintain-dotfiles pushes\n")
+        write(self.private, "skills/maintain-dotfiles/refs/b.md", "as it was\n")
+        write(self.private, "zz-notes.md", "land it with /maintain-dotfiles\n")
+        commit(self.private, "mine")
+        real_write = fd.Context.write
+
+        def write_but_the_notes(ctx, repo, rel, text):
+            if rel == "zz-notes.md":
+                raise OSError("the disk is full")
+            real_write(ctx, repo, rel, text)
+
+        with mock.patch.object(fd.Context, "write", write_but_the_notes):
+            first = fd.migrate(False, fd.Report())
+
+        # Act
+        stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        committed = sh(self.private, "ls-tree", "-r", "--name-only", "HEAD").split()
+        self.assertEqual((first, stuck), (["0005-fd-land"], []))
+        self.assertEqual(sh(self.private, "status", "--short"), "")
+        self.assertIn("skills/fd-land/refs/b.md", committed)
+        self.assertNotIn("skills/maintain-dotfiles/refs/b.md", committed)
+        self.assertEqual(sh(self.private, "show", "HEAD:skills/fd-land/refs/a.md"),
+                         "before fd-land pushes\n")
+        self.assertEqual(sh(self.private, "show", "HEAD:zz-notes.md"), "land it with /fd-land\n")
+
+    def test_an_old_skill_folder_git_ignores_doesnt_stop_the_rename(self) -> None:
+        # Arrange
+        self.ran_before("0005-fd-land")
+        write(self.private, ".gitignore", "skills/maintain-dotfiles/\n")
+        commit(self.private, "ignore it")
+        write(self.private, "skills/maintain-dotfiles/scratch.md", "scratch\n")
+
+        # Act
+        stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        self.assertEqual(stuck, [])
+        self.assertTrue((self.private / "skills/maintain-dotfiles/scratch.md").exists())
+
+    def test_your_new_file_in_a_companion_that_never_had_the_old_name_is_yours(self) -> None:
+        # Arrange
+        self.ran_before("0005-fd-land")
+        write(self.private, "skills/fd-land/refs/yours.md", "mine, not committed yet\n")
+
+        # Act
+        stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        self.assertEqual(stuck, [])
+        self.assertEqual(sh(self.private, "status", "--short"), "?? skills/fd-land/\n")
+
+    def test_a_companion_with_rules_of_its_own_is_told_they_changed(self) -> None:
+        # Arrange
+        self.ran_before("0006-rules-split")
+        write(self.private, "AGENTS.md", "1. my rule\n")
+        write(self.private, "AGENTS.yours.md", "101. mine\n")
+        write(self.private, "skills/fd-write-code/refs/principles.md", "Tests follow global rule 1.\n")
+        commit(self.private, "mine", when=-10**8)
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        told = " ".join(line for line in report.next_steps if line.startswith("0006"))
+        self.assertEqual(stuck, [])
+        self.assertIn("your companion's AGENTS.md replaces the platform's rules whole", told)
+        self.assertIn("your AGENTS.yours.md isn't read either", told)
+        self.assertIn("skills/fd-write-code/refs/principles.md cites the platform's rules", told)
+        self.assertIn("0006-rules-split", self.ran())
+
+    def test_rules_written_after_the_split_hear_nothing_of_it(self) -> None:
+        # Arrange
+        self.ran_before("0006-rules-split")
+        write(self.private, "AGENTS.md", "# Flight Deck rules\n\n1. my rule\n")
+        write(self.private, "AGENTS.yours.md", "101. mine, after AGENTS.md rule 3\n")
+        commit(self.private, "mine")
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(stuck, [])
+        self.assertEqual([line for line in report.next_steps if line.startswith("0006")], [])
+
+    def test_an_old_copy_of_the_rules_edited_since_the_split_is_still_told(self) -> None:
+        # Arrange
+        self.ran_before("0006-rules-split")
+        write(self.private, "AGENTS.md", "1. my rule\n")
+        commit(self.private, "the rules, copied before the split", when=-10**8)
+        write(self.private, "AGENTS.md", "1. my rule, edited since\n")
+        commit(self.private, "an edit since")
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        told = " ".join(line for line in report.next_steps if line.startswith("0006"))
+        self.assertEqual(stuck, [])
+        self.assertIn("your companion's AGENTS.md replaces the platform's rules whole", told)
+
+    def test_rules_the_companion_never_committed_are_told_too(self) -> None:
+        # Arrange
+        self.ran_before("0006-rules-split")
+        write(self.private, "AGENTS.md", "1. my rule\n")
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        told = " ".join(line for line in report.next_steps if line.startswith("0006"))
+        self.assertEqual(stuck, [])
+        self.assertIn("your companion's AGENTS.md replaces the platform's rules whole", told)
+
+    def test_old_rules_a_migration_renamed_in_since_are_still_told_they_changed(self) -> None:
+        # Arrange
+        self.ran_before("0005-fd-land")
+        write(self.private, "AGENTS.md", "13. Leave the lesson; don't run maintain-dotfiles.\n")
+        commit(self.private, "mine", when=-10**8)
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        told = " ".join(line for line in report.next_steps if line.startswith("0006"))
+        self.assertEqual(stuck, [])
+        self.assertEqual((self.private / "AGENTS.md").read_text(),
+                         "13. Leave the lesson; don't run fd-land.\n")
+        self.assertIn("your companion's AGENTS.md replaces the platform's rules whole", told)
+
+    def test_a_companion_without_rules_of_its_own_hears_nothing_of_them(self) -> None:
+        # Arrange
+        self.ran_before("0006-rules-split")
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(stuck, [])
+        self.assertEqual([line for line in report.next_steps if line.startswith("0006")], [])
+        self.assertIn("0006-rules-split", self.ran())
 
 
 class FolderMoveTest(unittest.TestCase):

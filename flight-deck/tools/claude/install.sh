@@ -266,14 +266,16 @@ done
 
 echo
 echo "Config:"
-# The rules are the broadest personal-layer file, and a companion makes them its own one of two
-# ways. AGENTS.yours.md adds to this repo's: the two are joined into ~/.agents/AGENTS.md, so this
-# repo's later rules still arrive. AGENTS.md replaces them whole, linked in place of this repo's;
-# it should keep the rules the skills cite by number (`flight-deck reconcile` names any it drops),
-# or those point at nothing.
+# A companion makes the rules its own one of two ways. AGENTS.yours.md adds to this repo's: the two
+# are joined into ~/.agents/AGENTS.md, so this repo's later rules still arrive. AGENTS.md replaces
+# them whole, linked in place of this repo's; it should keep the rules the skills cite by number
+# (`flight-deck reconcile` names any it drops), or those point at nothing. With both, AGENTS.md wins.
 rules="${REPO_ROOT}/AGENTS.md"
 if [[ -f "${PRIVATE_ROOT}/AGENTS.md" ]]; then
   rules="${PRIVATE_ROOT}/AGENTS.md"
+  if [[ -f "${PRIVATE_ROOT}/AGENTS.yours.md" ]]; then
+    log "SKIPPED   ${PRIVATE_ROOT/#$HOME/$TILDE}/AGENTS.yours.md: the companion's AGENTS.md replaces the rules whole, so this isn't added"
+  fi
 elif [[ -f "${PRIVATE_ROOT}/AGENTS.yours.md" ]]; then
   rules="${JOINED_RULES}"
   if (( DRY_RUN )); then
