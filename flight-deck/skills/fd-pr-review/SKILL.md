@@ -443,7 +443,9 @@ that doesn't compile costs the author a CI round and the comment its credibility
   verdict as a check rather than a comment (a bot review that blocks merge): its pass or fail
   is a reviewer's answer, so it goes in the signature. When an API call fails, skip that poll
   instead of emitting a placeholder, which would fire twice (piped into `sort` or `awk`, a failed
-  call's error body passes as data unless the script sets `pipefail`). A Monitor expires after 30
+  call's error body passes as data unless the script sets `pipefail`). Give each call a timeout of
+  its own, so one that hangs skips the poll too: a hung call freezes the watch with no error and no
+  wake (`fd-pr-babysit`'s *Monitor signature* says how for `gh`). A Monitor expires after 30
   minutes at most, so re-arm it on each expiry — waiting on an answer included, rather than
   swapping it for a slow timer — and end any interactive turn about this PR by re-arming too: a
   conversation replaces the turn that would have done it. A Monitor also dies with the session.
