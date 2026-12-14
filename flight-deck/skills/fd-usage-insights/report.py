@@ -35,7 +35,8 @@ from transcripts import (
 )
 
 PASS_LOG = RUN_LOG.parent / "review-passes.jsonl"
-PUBLIC_REPO = Path(__file__).resolve().parents[2]
+PLATFORM = Path(__file__).resolve().parents[2]
+"""Flight Deck's folder: a repo of its own, or a folder in a larger one."""
 SKILL_FOLDERS = ("skills", "tools/claude/skills")
 LOGGING_MARKER = "refs/run-log.md"
 """What a skill's `SKILL.md` says when it logs its runs."""
@@ -120,13 +121,23 @@ def main(argv: list[str]) -> int:
     return 0
 
 
-def dotfiles_repos() -> list[Path]:
-    """Locate this repo and its private companion, the way `install.sh` does.
+def git_out(repo: Path, *args: str) -> str:
+    """@returns what a git command in `repo` prints, or "" when it fails."""
+    run = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+    return run.stdout.strip() if run.returncode == 0 else ""
 
-    @returns the repos that exist on this machine.
+
+def dotfiles_repos() -> list[Path]:
+    """Locate Flight Deck's folder and its private companion, the way `install.sh` does: the
+    companion sits beside the main checkout of the repo the folder is in.
+
+    @returns the ones checked out on this machine.
     """
-    private = Path(os.environ.get("DOTFILES_PRIVATE", PUBLIC_REPO.parent / "dotfiles-private"))
-    return [repo for repo in (PUBLIC_REPO, private) if (repo / ".git").exists()]
+    common = git_out(PLATFORM, "rev-parse", "--git-common-dir")
+    main = (PLATFORM / common).resolve().parent if common else PLATFORM
+    private = Path(os.environ.get("DOTFILES_PRIVATE", main.parent / "dotfiles-private"))
+    platform = [PLATFORM] if git_out(PLATFORM, "rev-parse", "--is-inside-work-tree") == "true" else []
+    return platform + ([private] if (private / ".git").exists() else [])
 
 
 def our_skills(repos: Iterable[Path]) -> dict[str, bool]:
@@ -229,6 +240,9 @@ def skill_edits(repos: Iterable[Path], since: datetime) -> dict[str, Counter]:
     """
     edits: dict[str, Counter] = defaultdict(Counter)
     for repo in repos:
+        # Git names files from the top of the repo; Flight Deck's are named from its folder, as
+        # they were before it had one.
+        prefix = git_out(repo, "rev-parse", "--show-prefix")
         log = subprocess.run(
             ["git", "-C", str(repo), "log", f"--since={since.isoformat()}", "--name-only",
              "--format=%x1e%s"],
@@ -236,6 +250,7 @@ def skill_edits(repos: Iterable[Path], since: datetime) -> dict[str, Counter]:
         ).stdout
         for commit in log.split("\x1e")[1:]:
             subject, *files = commit.strip().splitlines()
+            files = [path.removeprefix(prefix) for path in files]
             kind = "trims" if subject.startswith("Trim") else "lessons"
             for skill in {skill_of(path) for path in files} - {""}:
                 edits[skill][kind] += 1
