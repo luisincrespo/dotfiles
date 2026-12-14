@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Leak guard for a portable dotfiles repo — the lines a commit ADDS.
+# Leak guard for Flight Deck's repo and its companion — the lines a commit ADDS.
 # Its sibling `commit-msg` runs the same checks over the message.
 #
 # Shared patterns live in leak-checks.sh. What's here is the part that only

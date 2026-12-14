@@ -5,14 +5,11 @@ in every session, renumbered, with merge rather than rebase as rule 3; the other
 skills that use them, or out. Your own rules go in your private companion's AGENTS.yours.md, which
 the installer adds after the platform's, so the platform's later rules still reach you.
 
-On this machine it changes nothing. It tells you:
-- when your companion keeps an AGENTS.md of its own, not one made from the platform's new rules:
-  it replaces the platform's rules whole, so this change doesn't reach you;
-- which of its files, last committed before the change, cite the rules by number, since the
-  numbers changed.
+On this machine it changes nothing. It tells you which of your companion's files, last committed
+before the change, cite the rules by number, since the numbers changed.
 
-What it can't do: sort your rules from the platform's for you. It dates a file by your last commit
-to it, so one you changed after the platform's change but before you pulled it isn't named.
+What it can't do: name a file you changed after the platform's change but before you pulled it,
+since it dates each by your last commit to it.
 """
 
 import re
@@ -62,24 +59,10 @@ def cites(path: Path) -> bool:
 
 
 def plan(ctx) -> list:
-    """@returns what to tell the user about the rules their companion replaces or cites."""
+    """@returns what to tell the user about the rules their companion cites."""
     private = ctx.private
     if private is None:
         return []
-    steps = []
-    # By what it says, not when it was committed, and committed or not: the installer takes it
-    # either way.
-    rules = private / "AGENTS.md"
-    if rules.is_file() and HEADING not in rules.read_text(encoding="utf-8", errors="replace"):
-        unread = " While it's there, your AGENTS.yours.md isn't read either." \
-            if (private / "AGENTS.yours.md").is_file() else ""
-        steps.append(ctx.tell(
-            "your companion's AGENTS.md replaces the platform's rules whole, so this update's "
-            "change to them doesn't reach you: they're renumbered, with merge rather than rebase "
-            "as rule 3, and the others moved into the skills, so those reach you there now. Keep "
-            "only your own rules, in AGENTS.yours.md numbered from 101, and delete AGENTS.md to "
-            f"take the platform's; `git -C {ctx.public} log -p -- AGENTS.md ':(top)AGENTS.md'` "
-            f"shows the change.{unread}"))
     listed = subprocess.run(["git", "-C", str(private), "ls-files", "-z"], capture_output=True,
                             encoding="utf-8", errors="replace")
     if listed.returncode != 0:
@@ -89,9 +72,9 @@ def plan(ctx) -> list:
     if citing:
         since = split_at(ctx)
         citing = [rel for rel in citing if written_before(private, rel, since)]
-    if citing:
-        steps.append(ctx.tell(
-            f"your companion's {', '.join(citing)} {'cites' if len(citing) == 1 else 'cite'} the "
-            "platform's rules by number, and the numbers changed: check each still points at the "
-            "rule it means"))
-    return steps
+    if not citing:
+        return []
+    return [ctx.tell(
+        f"your companion's {', '.join(citing)} {'cites' if len(citing) == 1 else 'cite'} the "
+        "platform's rules by number, and the numbers changed: check each still points at the rule "
+        "it means")]

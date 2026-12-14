@@ -1,4 +1,4 @@
-# Terms the dotfiles leak-guard hooks keep out of the public repo.
+# Terms Flight Deck's leak-guard hooks keep out of the public repo.
 #
 # Optional: the guard's own checks run without it. Worth keeping on a work machine,
 # for the terms you most want kept out. Copy to ~/.agents/local/commit-denylist.txt
