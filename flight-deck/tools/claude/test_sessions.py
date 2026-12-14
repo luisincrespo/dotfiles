@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Tests for Claude Code's session operations and the pin they carry. Run: `python3 <this file>`.
 
-The `claude` command is a fake; `name.py` and `pin.py` run for real, on a home of the test's own.
+The `claude` and `lsof` commands are fakes; `name.py` and `pin.py` run for real, on a home of the
+test's own.
 """
 
 import json
@@ -11,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Optional
 from unittest import mock
 
 TOOLS = Path(__file__).resolve().parent.parent
@@ -25,9 +27,11 @@ class FakeClaude:
     """Stands in for the `claude` command: answers `agents` with the rows it holds, and `--bg`
     with the line Claude Code prints, and records every call."""
 
-    def __init__(self, rows: list[dict], started: str = "c0ffee01") -> None:
+    def __init__(self, rows: list[dict], started: str = "c0ffee01",
+                 version: str = "2.1.347") -> None:
         self.rows = rows
         self.started = started
+        self.version = version
         self.calls: list[tuple[list[str], object]] = []
         self.fail = False
 
@@ -38,7 +42,22 @@ class FakeClaude:
         out = json.dumps(self.rows) if args[0] == "agents" else ""
         if args[0] == "--bg":
             out = f"backgrounded · {self.started} · {args[2] if args[1] == '-n' else 'x'}\n"
+        if args[0] == "--version":
+            out = f"{self.version} (Claude Code)\n"
         return subprocess.CompletedProcess(args, 0, out, "")
+
+
+class FakeLsof:
+    """Stands in for `lsof`: answers with the listing it holds, and records the process ids it was
+    asked about."""
+
+    def __init__(self, listing: str = "") -> None:
+        self.listing = listing
+        self.asked: list[list[str]] = []
+
+    def __call__(self, pids: list[str]) -> str:
+        self.asked.append(pids)
+        return self.listing
 
 
 def row(job: str, name: str, **extra) -> dict:
@@ -64,11 +83,12 @@ class HarnessTest(unittest.TestCase):
         self.env.stop()
         self.tmp.cleanup()
 
-    def job(self, job: str, name: str, cwd: Path, paused: bool = False) -> None:
+    def job(self, job: str, name: str, cwd: Path, paused: bool = False, **state) -> None:
         folder = self.jobs / job
         (folder / "tmp").mkdir(parents=True)
         (folder / "state.json").write_text(json.dumps(
-            {"name": name, "nameSource": "user", "sessionId": f"{job}-0000", "cwd": str(cwd)}))
+            {"name": name, "nameSource": "user", "sessionId": f"{job}-0000", "cwd": str(cwd),
+             **state}))
         if paused:
             (folder / "tmp" / "eod-resume.md").write_text("next: the watch\n")
 
@@ -80,8 +100,9 @@ class HarnessTest(unittest.TestCase):
         (self.home / ".claude.json").write_text(json.dumps(
             {"projects": {str(folder): {"hasTrustDialogAccepted": True}}}))
 
-    def harness(self, claude: FakeClaude):
-        return claude_sessions.Harness(home=self.home, claude=claude)
+    def harness(self, claude: FakeClaude, lsof: Optional[FakeLsof] = None):
+        return claude_sessions.Harness(home=self.home, claude=claude,
+                                       program_files=lsof or FakeLsof())
 
     def session(self, **fields):
         base = dict(name="area-lead", job="aaaa1111", session_id="aaaa1111-0000", cwd=self.folder,
@@ -106,6 +127,47 @@ class HarnessTest(unittest.TestCase):
                          [("area-lead", self.folder, False, True, True),
                           ("task-b", self.folder, True, False, False)])
         self.assertEqual(found[0].note, self.jobs / "aaaa1111" / "tmp" / "eod-resume.md")
+
+    def test_each_session_runs_the_version_its_binary_names_not_the_one_it_started_on(
+            self) -> None:
+        # Arrange
+        self.job("aaaa1111", "area-lead", self.folder, cliVersion="2.1.300")
+        self.job("bbbb2222", "task-b", self.folder)
+        self.job("cccc3333", "task-c", self.folder, paused=True, cliVersion="2.1.300")
+        self.pins()
+        claude = FakeClaude([row("aaaa1111", "area-lead", pid=101),
+                             row("bbbb2222", "task-b", pid=202),
+                             row("cccc3333", "task-c", pid=None)])
+        lsof = FakeLsof("p101\nftxt\nn/opt/claude/versions/2.1.347\nftxt\n"
+                        "n/usr/lib/dyld\np202\nftxt\nn/usr/local/bin/node\n")
+
+        # Act
+        found = self.harness(claude, lsof).list()
+
+        # Assert
+        self.assertEqual([(s.name, s.version) for s in found],
+                         [("area-lead", "2.1.347"), ("task-b", None), ("task-c", None)])
+        self.assertEqual(lsof.asked, [["101", "202"]])
+
+    def test_the_installed_version_is_the_first_word_claude_version_prints(self) -> None:
+        # Arrange
+        claude = FakeClaude([], version="2.1.347")
+
+        # Act
+        installed = self.harness(claude).installed_version()
+
+        # Assert
+        self.assertEqual(installed, "2.1.347")
+        self.assertEqual(claude.calls, [(["--version"], None)])
+
+    def test_a_version_check_that_fails_says_why_rather_than_naming_none(self) -> None:
+        # Arrange
+        claude = FakeClaude([])
+        claude.fail = True
+
+        # Act, Assert
+        with self.assertRaisesRegex(RuntimeError, "not trusted"):
+            self.harness(claude).installed_version()
 
     def test_a_listing_that_fails_says_why_rather_than_finding_nothing(self) -> None:
         # Arrange
