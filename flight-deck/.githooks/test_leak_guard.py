@@ -129,6 +129,23 @@ class BothReposTest(GuardTest):
         self.assertTrue(passed)
 
 
+    def test_a_voice_example_names_only_invented_people(self) -> None:
+        lines = {"an invented name": ("Sam approved it.", True),
+                 "a noun opening a sentence": ("Fix approved: https://example.com/pull/1", True),
+                 "a name not on the roster": ("Quentin approved it.", False)}
+        for what, (line, expected) in lines.items():
+            with self.subTest(what=what):
+                # Arrange
+                repo = self.repo("private")
+                repo.stage("skills/fd-my-voice/refs/examples-slack.md", line)
+
+                # Act
+                passed = repo.pre_commit()
+
+                # Assert
+                self.assertEqual(passed, expected)
+
+
 class PublicOnlyTest(GuardTest):
     """What only the public repo refuses: the companion's personal examples may hold it."""
 
