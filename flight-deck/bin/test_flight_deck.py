@@ -1462,6 +1462,9 @@ class FolderMoveTest(unittest.TestCase):
         sh(self.top, "mv", "skills", "bin", "AGENTS.md", ".githooks", "flight-deck/")
         write(self.top, "flight-deck/README.md", "x\n")
         commit(self.top, "Move the platform into a folder")
+        # Set up before the move: the command's link still points where the platform was.
+        (self.home / ".local" / "bin").mkdir(parents=True)
+        (self.home / ".local" / "bin" / "flight-deck").symlink_to(self.top / "bin" / "flight-deck")
         fd.save_machine_state(self.local, {"migrations": {mid: "2026-12-01T00:00:00+00:00"
                                                           for mid, _ in fd.migrations() if mid < self.MIGRATION}})
         self.patches = [mock.patch.object(fd, "PUBLIC", self.top / "flight-deck"),
@@ -1538,6 +1541,23 @@ class FolderMoveTest(unittest.TestCase):
         self.assertTrue((self.top / "skills/notes.md").is_file())
         self.assertTrue((self.top / "skills/fd-own/__pycache__/own.pyc").is_file())
         self.assertTrue((self.top / "flight-deck/bin/flight-deck").is_file())
+
+    def test_a_machine_set_up_since_the_move_hears_nothing_of_it(self) -> None:
+        # Arrange
+        (self.home / ".local" / "bin" / "flight-deck").unlink()
+        old = self.home / "code" / "old-branch"
+        sh(self.top, "worktree", "add", "--quiet", str(old), "before")
+        write(self.top, "bin/__pycache__/flight-deck.pyc", "x")
+        report = fd.Report()
+
+        # Act
+        with mock.patch.object(fd, "running_names", return_value={"area-a"}), \
+                mock.patch("shutil.which", return_value="/usr/local/bin/found"):
+            stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual((stuck, report.next_steps, report.done), ([], [], []))
+        self.assertTrue((self.top / "bin" / "__pycache__").is_dir())
 
     def test_a_platform_that_is_its_whole_repo_has_nothing_to_catch_up(self) -> None:
         # Arrange
