@@ -98,8 +98,8 @@ runs. Put each entry's title and its *Breaking* items in the round's summary, so
 changed without asking. Then `git pull` in each repo behind (merge, never rebase: global rule 3)
 before anything else, then `./bin/flight-deck migrate` from Flight Deck's folder: a pull can bring a
 breaking change, and that catches this machine's own files up with it, saying what it did. It stops
-on what needs the user; pass that on, and don't run Step 6 until it's done. Then do each entry's
-*After pulling* items, or pass on the ones that need the user.
+on what needs the user; pass that on, and don't run Step 6 until it's done. Note each entry's
+*After pulling* items for Step 6.
 
 A rewritten upstream can bring back what the rewrite took out. The fetch reports a force-push as
 `(forced update)`, and `git reflog @{u}` keeps one an earlier fetch saw, as `forced-update`. After
@@ -195,9 +195,12 @@ Complete it, or say why you left it.
   just touched, and the message will not mention it.
 - **Message style:** imperative subject, then a body saying what was wrong and why the fix
   takes the shape it does.
-- **An entry for what changes.** When the round's commits change what Flight Deck does, add one
-  changelog entry for the round, as Flight Deck's `changes/README.md` says, and commit it with them:
-  a session that pulls them reads it first. A lesson is a line; a wording fix or a trim, none.
+- **An entry for what changes.** When the round's commits to this repo change what Flight Deck
+  does, add one changelog entry for the round, as Flight Deck's `changes/README.md` says, and commit
+  it with them: a session that pulls them reads it first. A lesson is a line; a wording fix or a
+  trim, none. The companion's commits get none, and so does every round in `user` mode: `changes/`
+  is in the public checkout, which publishes what it holds, and its readers don't get the
+  companion's changes.
 
 ## Step 6 — Push, then bring this machine up to date
 
@@ -215,6 +218,11 @@ private overlay and joined rules are assembled at install), refreshes the local 
 lists what it can't bring up to date itself: running sessions on an old copy of those files
 (Step 7), and the copies uploaded to a chat app that are now behind. Pass the second on in one line
 of the summary; offering an upload is `fd-maintain`'s, once a day.
+
+Then do the *After pulling* items Step 1 noted, now that the installers have linked what the pull
+brought (a role restarted before then starts without a new skill), or pass on the ones that need the
+user. Run by the Air Boss, keep each one not yet done in its notes until it is: once pulled, the
+next round finds nothing incoming to read it from.
 
 A change to the leak guard comes back as a diff in the companion's `.githooks/`, since the install
 copies it there: commit it in the companion the same round, as `Sync the leak guard: <what

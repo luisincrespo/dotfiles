@@ -16,7 +16,8 @@ two in the same minute would share a name, so give the second the next minute.
 
 Every set that changes what Flight Deck does gets one, in the same push: a PR, or a round of
 `fd-land`. A lesson folded into a skill is worth a line too, since it changes what the skill does. A
-set that only touches tests, or fixes wording, needs none.
+set that only touches tests, fixes wording or trims needs none, and so does a change to the private
+companion: this changelog is public, and its readers don't get those.
 
 ```markdown
 # <What changed, in a line>
