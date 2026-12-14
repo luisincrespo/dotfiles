@@ -37,7 +37,10 @@ Usage:
                                                 changes, which the Air Boss has a note of: the
                                                 ones paused for the day; with --running, the
                                                 running ones too
-    flight-deck changes                         every breaking change, and whether it's run here
+    flight-deck changes [--incoming]            what changed in Flight Deck, entry by entry, then
+                                                every migration and whether it's run here. With
+                                                --incoming: only what upstream has that this
+                                                checkout doesn't, fetched first; pulls nothing
     flight-deck tasks [--all] [--json]          the open fd-deliver tasks, here and in the shared
                                                 state, each with who holds it and how to resume it
     flight-deck reconcile                       the drift, each item with its fix
@@ -47,6 +50,7 @@ Usage:
                                                 collide with them
 """
 
+import ast
 import json
 import os
 import re
@@ -282,8 +286,10 @@ def pull(repo: Path, label: str, dry: bool, report: Report) -> None:
         return
     added = skills_changed(repo, "A")
     removed = skills_changed(repo, "D")
+    brought = entries_added("HEAD", "@{u}") if repo == PUBLIC else []
     if dry:
         report.done.append(f"{label}: would pull {behind} commit(s)")
+        report.done += [f"{label} would bring: {entry.title}" for entry in brought]
         return
     merged = git(repo, "merge", "--no-edit", "--quiet", "@{u}")
     if merged.returncode != 0:
@@ -294,6 +300,10 @@ def pull(repo: Path, label: str, dry: bool, report: Report) -> None:
     notes = [f"new skill(s): {', '.join(added)}"] if added else []
     notes += [f"removed: {', '.join(removed)}"] if removed else []
     report.done.append(f"{label}: pulled {behind} commit(s)" + (f" ({'; '.join(notes)})" if notes else ""))
+    report.done += [f"{label} brought: {entry.title}" for entry in brought]
+    for entry in brought:
+        report.next_steps += [f"after pulling \"{entry.title}\": {item}"
+                              for item in entry.section("After pulling")]
 
 
 def replaced_upstream(repo: Path) -> list[str]:
@@ -572,6 +582,89 @@ def load_module(path: Path, name: str):
     return module
 
 
+ENTRY = re.compile(r"(\d{4})-(\d{2})-(\d{2})-(\d{2})(\d{2})\.md")
+"""A changelog entry's name: when its changes landed, in UTC, down to the minute."""
+
+FENCED = re.compile(r"^```.*?^```[^\n]*$", re.M | re.S)
+"""A fenced block in markdown, whose lines are quoted rather than the document's own."""
+
+
+@dataclass
+class Entry:
+    """One entry of Flight Deck's changelog (`changes/`): what one set of changes did."""
+
+    name: str
+    """Its file's name, when it landed: `2026-12-14-2145.md`."""
+    text: str
+
+    @property
+    def title(self) -> str:
+        """@returns its first line, without the `# `."""
+        return (self.text.strip().splitlines() or [""])[0].removeprefix("# ").strip()
+
+    def section(self, heading: str) -> list[str]:
+        """@returns the items of the list under one of its `##` headings, each on one line with
+        whatever is indented under it; none without the heading. Prose beside the list isn't an
+        item."""
+        text = FENCED.sub("", self.text)
+        found = re.search(rf"^## {re.escape(heading)}\s*$(.*?)(?=^## |\Z)", text, re.M | re.S)
+        if not found:
+            return []
+        items = re.split(r"^[-*] ", found[1], flags=re.M)[1:]
+        return [" ".join(re.split(r"\n(?! )", item.strip())[0].split()) for item in items
+                if item.strip()]
+
+
+def changes_dir() -> Path:
+    """@returns the changelog's folder, in Flight Deck's."""
+    return PUBLIC / "changes"
+
+
+def entries() -> list[Entry]:
+    """@returns every changelog entry in this checkout, oldest first."""
+    return [Entry(path.name, path.read_text(encoding="utf-8"))
+            for path in sorted(changes_dir().glob("*.md")) if ENTRY.fullmatch(path.name)]
+
+
+def entries_added(base: str, tip: str) -> list[Entry]:
+    """@returns the changelog entries `tip` has that `base` doesn't, oldest first, as `tip` has
+    them.
+
+    @param base: a revision, such as HEAD.
+    @param tip: a revision, such as @{u}.
+    """
+    # From the top of the repo, as `<rev>:<path>` reads a path, whatever diff.relative says.
+    listed = out(PUBLIC, "diff", "--name-only", "--diff-filter=A", "--no-renames",
+                 f"{base}...{tip}", "--", changes_dir())
+    found = [Entry(Path(path).name, git(PUBLIC, "show", f"{tip}:{path}").stdout)
+             for path in listed.splitlines() if ENTRY.fullmatch(Path(path).name)]
+    return sorted(found, key=lambda entry: entry.name)
+
+
+def migrations_added(base: str, tip: str) -> list[tuple[str, str]]:
+    """@returns the migrations `tip` has that `base` doesn't, oldest first: each one's id and
+    title, as `tip` has it."""
+    listed = out(PUBLIC, "diff", "--name-only", "--diff-filter=A", "--no-renames",
+                 f"{base}...{tip}", "--", MIGRATIONS)
+    found = []
+    for path in sorted(listed.splitlines(), key=lambda path: Path(path).name):
+        if not re.fullmatch(r"\d{4}-[\w-]+\.py", Path(path).name):
+            continue
+        try:
+            doc = ast.get_docstring(ast.parse(git(PUBLIC, "show", f"{tip}:{path}").stdout)) or ""
+        except SyntaxError:
+            doc = ""
+        found.append((Path(path).stem, " ".join(doc.split("\n\n")[0].split())))
+    return found
+
+
+def print_entry(entry: Entry) -> None:
+    """Print a changelog entry under its name, indented."""
+    print(entry.name.removesuffix(".md"))
+    print("\n".join(("    " + line).rstrip() for line in entry.text.strip().splitlines()))
+    print()
+
+
 def load_migration(path: Path):
     """@returns a migration file, loaded as a module."""
     return load_module(path, f"migration_{path.stem.replace('-', '_')}")
@@ -700,8 +793,17 @@ def hand_over(stale: dict[str, tuple[str, Step]], dry: bool, report: Report) -> 
             "them up now, run `flight-deck catch-up`" if paused else ""))
 
 
-def changes() -> int:
-    """Print every migration, whether it has run on this machine, and what it changes."""
+def changes(incoming: bool) -> int:
+    """Print the changelog's entries, oldest first, then every migration, whether it has run on
+    this machine, and what it changes.
+
+    @param incoming: print only what upstream has that this checkout doesn't, after fetching it:
+        what a pull would bring. Nothing is pulled.
+    """
+    if incoming:
+        return changes_incoming()
+    for entry in entries():
+        print_entry(entry)
     ran = machine_state(local_dir()).get("migrations", {})
     for mid, path in migrations():
         module = load_migration(path)
@@ -709,6 +811,35 @@ def changes() -> int:
         print(f"{mid}  {'ran ' + when[:10] if when else 'not run here yet'}")
         print("\n".join(("    " + line).rstrip() for line in (module.__doc__ or "").strip().splitlines()))
         print()
+    return 0
+
+
+def changes_incoming() -> int:
+    """Print the entries and migrations upstream has that this checkout doesn't, fetching first."""
+    if git(PUBLIC, "rev-parse", "--abbrev-ref", "@{u}").returncode != 0:
+        print("flight-deck: this checkout has no upstream branch to compare with", file=sys.stderr)
+        return 1
+    try:
+        fetched = git(PUBLIC, "fetch", "--quiet", timeout=FETCH_TIMEOUT).returncode == 0
+    except subprocess.TimeoutExpired:
+        fetched = False
+    if not fetched:
+        print("Couldn't reach the remote: this is what the last fetch saw.\n")
+    behind = int(out(PUBLIC, "rev-list", "--count", "HEAD..@{u}") or 0)
+    if not behind:
+        print("Up to date: upstream has nothing this checkout doesn't.")
+        return 0
+    found = entries_added("HEAD", "@{u}")
+    print(f"Upstream has {behind} commit(s) this checkout doesn't. "
+          + (f"What they change, in {len(found)} entr{'y' if len(found) == 1 else 'ies'}:\n"
+             if found else "None of them adds an entry to the changelog.\n"))
+    for entry in found:
+        print_entry(entry)
+    added = migrations_added("HEAD", "@{u}")
+    if added:
+        print("Migrations it brings, which `start` or `migrate` runs once it's pulled:")
+        for mid, headline in added:
+            print(f"    {mid}: {headline}")
     return 0
 
 
@@ -1742,7 +1873,7 @@ COMMANDS = {
     "sync": ({"--dry-run"}, True),
     "migrate": ({"--dry-run", "--check"}, False),
     "catch-up": ({"--dry-run", "--running"}, False),
-    "changes": (set(), False),
+    "changes": ({"--incoming"}, False),
     "reconcile": (set(), False),
     "adopt": (set(), True),
     "tasks": ({"--all", "--json"}, False),
@@ -1779,7 +1910,7 @@ def main(argv: list[str]) -> int:
     if command == "adopt":
         return adopt(args[1:]) if args[1:] else (print("adopt <path>...", file=sys.stderr) or 2)
     if command == "changes":
-        return changes()
+        return changes("--incoming" in flags)
     if command == "tasks":
         return ledgers().main(["list", *sorted(flags & {"--all", "--json"})])
     report = Report()

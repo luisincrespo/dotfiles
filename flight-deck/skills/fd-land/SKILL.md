@@ -91,11 +91,15 @@ ignored: this is always one pass, and the watch is `fd-maintain`'s.
 
 Note each repo's `HEAD` first: Steps 6 and 7 act on what the round brought in or sent, from there.
 
-`git status --porcelain` in both repos, and `git fetch` to see if either is behind. Behind →
-`git pull` (merge, never rebase — global rule 3) before anything else, then
-`./bin/flight-deck migrate` from Flight Deck's folder: a pull can bring a breaking change, and that
-catches this machine's own files up with it, saying what it did. It stops on what needs the user;
-pass that on, and don't run Step 6 until it's done.
+`git status --porcelain` in both repos, and `git fetch` to see if either is behind. The public repo
+behind → first `./bin/flight-deck changes --incoming` from Flight Deck's folder: the changelog
+entries the pull brings, each saying what changes for whoever runs the deck, and the migrations it
+runs. Put each entry's title and its *Breaking* items in the round's summary, so the user hears what
+changed without asking. Then `git pull` in each repo behind (merge, never rebase: global rule 3)
+before anything else, then `./bin/flight-deck migrate` from Flight Deck's folder: a pull can bring a
+breaking change, and that catches this machine's own files up with it, saying what it did. It stops
+on what needs the user; pass that on, and don't run Step 6 until it's done. Then do each entry's
+*After pulling* items, or pass on the ones that need the user.
 
 A rewritten upstream can bring back what the rewrite took out. The fetch reports a force-push as
 `(forced update)`, and `git reflog @{u}` keeps one an earlier fetch saw, as `forced-update`. After
@@ -191,6 +195,9 @@ Complete it, or say why you left it.
   just touched, and the message will not mention it.
 - **Message style:** imperative subject, then a body saying what was wrong and why the fix
   takes the shape it does.
+- **An entry for what changes.** When the round's commits change what Flight Deck does, add one
+  changelog entry for the round, as Flight Deck's `changes/README.md` says, and commit it with them:
+  a session that pulls them reads it first. A lesson is a line; a wording fix or a trim, none.
 
 ## Step 6 — Push, then bring this machine up to date
 

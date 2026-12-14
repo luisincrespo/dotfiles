@@ -110,10 +110,10 @@ them up as `fd-own`'s *The Air Boss* says.
 
 ## Step 2 — Land what's pending
 
-Run `fd-land`, passing the files Step 1 wrote: they're this round's own and complete, so
-its hold doesn't apply to them. It pulls (and catches this machine up with what the pull brought),
-lands what's settled, pushes, runs `flight-deck sync`, and tells the sessions working from an old
-copy.
+Run `fd-land`, passing the files Step 1 wrote: they're this round's own and complete, so its hold
+doesn't apply to them. It says what a pull brings, from the changelog, before it pulls (and catches
+this machine up with what the pull brought), lands what's settled, pushes, runs `flight-deck sync`,
+and tells the sessions working from an old copy.
 
 It found nothing to land and held nothing → the round is idle: Step 5.
 

@@ -58,6 +58,12 @@ paused for the day by itself, the running ones once you say. `flight-deck change
 lists them all and which have run here; `flight-deck migrate --dry-run` shows what one would change.
 The installer won't run while one is pending.
 
+**What a pull brings, before it pulls.** Each set of changes comes with an entry in
+[`changes/`](./changes/README.md) saying what changes for whoever runs the deck, what breaks, and
+what to do once it's pulled. `flight-deck changes --incoming` prints the ones upstream has that this
+checkout doesn't, without pulling; the Air Boss reads it before each pull and tells you, and `start`
+names what it pulled.
+
 **One needs a hand: Flight Deck's move into this folder.** On a machine set up before it, the next
 `flight-deck start` pulls the move, then stops with `No such file or directory:
 '…/dotfiles/bin/flight-deck'`, the file it was running. Run it once from its new place,
@@ -123,6 +129,7 @@ links every directory there as a skill.
 | `bin/flight-deck` | the command | set up, update and resume the deck, on any harness; catches up with breaking changes; reports drift |
 | `bin/check` | the checks | every test, the structure skills rely on (names, references, the scripts they run), and that nothing here points outside this folder; run before each push and by CI |
 | `migrations/` | catch-up | one per breaking change: what it does to each machine's own files, once |
+| `changes/` | the changelog | one entry per set of changes: what changes for whoever runs the deck, and what to do after pulling |
 | `tools/session_ops.py` | the command | what `flight-deck catch-up` does to a harness's sessions (list, stop, start, resume, rename, carry a pin); each harness implements what it has in `tools/<harness>/sessions.py` |
 | `tools/claude/` | adapter | installer, settings, machine-local schemas, the skills only Claude Code can run, and its session operations |
 | `tools/agents/` | adapter | links the assembled skills into `~/.agents/skills/`, read by Codex, Gemini CLI and Cursor, and the rules where those look |

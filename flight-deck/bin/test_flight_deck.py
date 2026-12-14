@@ -119,6 +119,90 @@ class PullTest(unittest.TestCase):
         sh(self.theirs, "push", "--quiet", "--force", "origin", "HEAD:main")
         return replaced
 
+    ENTRY = ("# Skills say what they changed\n\nEach skill now ends with a line.\n\n"
+             "## After pulling\n\n- Re-read `fd-land`\n  before its next round.\n- Run `flight-deck sync`.\n")
+
+    def as_flight_deck(self):
+        """@returns a patch under which this checkout is Flight Deck's."""
+        return mock.patch.multiple(fd, PUBLIC=self.mine, MIGRATIONS=self.mine / "migrations")
+
+    def test_incoming_says_what_upstream_brings_and_pulls_nothing(self) -> None:
+        # Arrange
+        self.advance("changes/2026-12-14-2234.md", self.ENTRY)
+        self.advance("changes/2026-12-14-2101.md", "# An earlier one\n")
+        self.advance("migrations/0010-skill-lines.py", '"""Skills end with a line now.\n\nMore."""\n')
+        self.advance("skills/a/SKILL.md", "a, changed")
+        before = sh(self.mine, "rev-parse", "HEAD")
+        said = io.StringIO()
+
+        # Act
+        with self.as_flight_deck(), contextlib.redirect_stdout(said):
+            code = fd.changes(incoming=True)
+
+        # Assert
+        text = said.getvalue()
+        self.assertEqual(code, 0)
+        self.assertIn("Upstream has 4 commit(s) this checkout doesn't", text)
+        self.assertLess(text.index("An earlier one"), text.index("Skills say what they changed"))
+        self.assertIn("0010-skill-lines: Skills end with a line now.", text)
+        self.assertEqual(sh(self.mine, "rev-parse", "HEAD"), before)
+
+    def test_an_entry_reads_its_title_and_only_its_listed_steps(self) -> None:
+        # Arrange
+        entry = fd.Entry("2026-12-14-2234.md", (
+            "# #42: fd-land reads the changelog\n\n"
+            "## After pulling\n\nOnly if you use cmux:\n\n"
+            "- Restart it\n  - then its banner\n\nThat's all.\n\n"
+            "```markdown\n## After pulling\n- quoted, not a step\n```\n"))
+
+        # Act
+        steps = entry.section("After pulling")
+
+        # Assert
+        self.assertEqual(entry.title, "#42: fd-land reads the changelog")
+        self.assertEqual(steps, ["Restart it - then its banner"])
+
+    def test_incoming_with_nothing_new_says_so(self) -> None:
+        # Arrange
+        said = io.StringIO()
+
+        # Act
+        with self.as_flight_deck(), contextlib.redirect_stdout(said):
+            code = fd.changes(incoming=True)
+
+        # Assert
+        self.assertEqual(code, 0)
+        self.assertIn("Up to date", said.getvalue())
+
+    def test_a_pull_names_what_it_brought_and_what_to_do_after(self) -> None:
+        self.advance("changes/2026-12-14-2234.md", self.ENTRY)
+        for dry in (True, False):  # the dry run first, since it leaves the pull to do
+            with self.subTest(dry=dry):
+                # Arrange
+                report = fd.Report()
+
+                # Act
+                with self.as_flight_deck():
+                    fd.pull(self.mine, "Flight Deck", dry, report)
+
+                # Assert
+                verb = "would bring" if dry else "brought"
+                self.assertIn(f"Flight Deck {verb}: Skills say what they changed", report.done)
+                self.assertEqual(report.next_steps, [] if dry else [
+                    'after pulling "Skills say what they changed": Re-read `fd-land` before its next round.',
+                    'after pulling "Skills say what they changed": Run `flight-deck sync`.'])
+
+    def test_the_companion_s_pull_reads_no_changelog(self) -> None:
+        # Arrange
+        self.advance("changes/2026-12-14-2234.md", self.ENTRY)
+        report = fd.Report()
+
+        # Act: the companion has a folder of that name, but it isn't Flight Deck's.
+        fd.pull(self.mine, "private companion", False, report)
+
+        # Assert
+        self.assertEqual([line for line in report.done if "brought" in line], [])
+
     def test_a_local_edit_upstream_also_changed_stops_the_pull(self) -> None:
         # Arrange
         self.advance("AGENTS.md", "rules, upstream")
