@@ -71,7 +71,9 @@ the opposite: `fd-land` wants the tree to have been **quiet** for ten minutes.
 cloud session or another machine) is finished work, and every session here runs the old copy until
 a round pulls it, up to an hour later on an idle watch. Keep a background poll of each repo's
 remote branch, every few minutes and each call under a timeout: `git ls-remote <remote> <branch>`,
-compared with the local remote-tracking ref, so this session's own pushes don't set it off. When
+set off when the checkout's `HEAD` doesn't hold that commit (`git merge-base --is-ancestor`, which
+fails on one not fetched yet too). Not the remote-tracking ref: any session's `git fetch` moves it
+without pulling, which hides the change, and this session's own pushes are in `HEAD` already. When
 one moves, run a round then rather than at the wakeup: `fd-land` pulls what came in, catches this
 machine up, and tells the sessions. Say in the round's summary what came in. A harness with no
 background commands (`../fd-deliver/refs/harness.md`) only fetches at each round's start.
