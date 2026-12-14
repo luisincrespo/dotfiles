@@ -1560,6 +1560,53 @@ class FolderMoveTest(unittest.TestCase):
         self.assertEqual([("area-a" in step, "devin plugins install" in step) for step in report.next_steps],
                          [(True, False), (False, True)])
 
+    def test_work_a_merge_kept_at_the_top_is_named_with_how_to_move_it_into_the_folder(self) -> None:
+        # Arrange: a new skill, a file new to a skill, and a copy of the rules, from commits that
+        # weren't pushed; a file never committed; and what isn't work.
+        for path in ("skills/fd-new/SKILL.md", "skills/fd-new/refs/a.md", "skills/fd-own/extra.md",
+                     "AGENTS.md"):
+            write(self.top, path, "mine\n")
+        (self.top / ".githooks").symlink_to("flight-deck/.githooks")
+        commit(self.top, "Work from before the move")
+        write(self.top, "tools/notes.md", "mine\n")
+        write(self.top, "bin/__pycache__/flight-deck.pyc", "x")
+        write(self.top, "skills/.DS_Store", "x")
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(stuck, [])
+        told = [step for step in report.next_steps if "nothing installs these" in step]
+        self.assertEqual(len(told), 1)
+        moves = told[0].split("then commit: ")[1].split("; ")
+        self.assertEqual(moves, ["fold `AGENTS.md` into the folder's own",
+                                 "`git -C ~/code/dotfiles mv skills/fd-new flight-deck/skills/fd-new`",
+                                 "`git -C ~/code/dotfiles mv skills/fd-own/extra.md "
+                                 "flight-deck/skills/fd-own/extra.md`",
+                                 "`mv ~/code/dotfiles/tools ~/code/dotfiles/flight-deck/tools`"])
+
+    def test_files_upstream_has_at_the_top_are_the_repos_own(self) -> None:
+        # Arrange: the repo later holds a folder of the same name as one that moved, for something else.
+        write(self.top, "tools/README.md", "the repo's own\n")
+        commit(self.top, "A folder of the repo's own")
+        fresh = self.home / "code" / "fresh"
+        sh(self.home, "clone", "--quiet", str(self.top), str(fresh))
+        write(fresh, "skills/fd-new/SKILL.md", "mine\n")
+        commit(fresh, "A skill from before the move")
+        report = fd.Report()
+
+        # Act
+        with mock.patch.object(fd, "PUBLIC", fresh / "flight-deck"):
+            fd.migrate(False, report)
+
+        # Assert
+        told = [step for step in report.next_steps if "nothing installs these" in step]
+        self.assertEqual(len(told), 1)
+        self.assertIn("mv skills/fd-new flight-deck/skills/fd-new`", told[0])
+        self.assertNotIn("tools", told[0])
+
     def test_a_platform_that_is_its_whole_repo_has_nothing_to_catch_up(self) -> None:
         # Arrange
         (self.local / "config.json").write_text(json.dumps({"note": f"{self.top}/skills/fd-own"}))

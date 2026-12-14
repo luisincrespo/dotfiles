@@ -61,7 +61,11 @@ The installer won't run while one is pending.
 '…/dotfiles/bin/flight-deck'`, the file it was running. Run it once from its new place,
 `~/code/dotfiles/flight-deck/bin/flight-deck start`, which relinks `flight-deck` and carries on. If
 it says instead that nothing was pulled or merged, an edit here is in the way: land it (`fd-land`),
-or move it to your companion with `flight-deck adopt <path>`, then run `start` again.
+or move it to your companion with `flight-deck adopt <path>`, then run `start` again. Commits from
+before the move that weren't pushed merge too: an edit follows its file into the folder, but a
+folder they add, such as a skill, stays at the top of the repo, where nothing installs it from.
+`start` names it, with how to move it.
+
 
 Drift is what the split can't prevent on its own. The split keeps your layer out of the way of
 the platform's (*Make it yours*, below), so a `git pull` here has nothing to merge. It holds as
