@@ -1951,6 +1951,22 @@ class SyncTest(unittest.TestCase):
         # Assert
         self.assertEqual((moved, len(changed)), ([], 1))
 
+    def test_a_file_renamed_within_the_skill_leaves_a_copy_behind(self) -> None:
+        # Arrange
+        self.uploaded_days_ago(10)
+        write(self.public, "skills/fd-my-voice/refs/a.md", "a reference, renamed and otherwise the same\n")
+        commit(self.public, "a reference")
+        self.uploaded = sh(self.public, "rev-parse", "HEAD").strip()
+        self.uploaded_days_ago(10)
+        sh(self.public, "mv", "skills/fd-my-voice/refs/a.md", "skills/fd-my-voice/refs/b.md")
+        commit(self.public, "rename it")
+
+        # Act
+        behind = fd.uploads_behind(self.local, self.now)
+
+        # Assert
+        self.assertEqual(len(behind), 1)
+
     def test_a_move_that_also_edits_the_skill_leaves_a_copy_behind(self) -> None:
         # Arrange
         voice = "skills/fd-my-voice/SKILL.md"

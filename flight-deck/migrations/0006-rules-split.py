@@ -29,7 +29,8 @@ _MIGRATION = "(flight-deck migration "
 
 def times(repo: Path, *args: str) -> list[int]:
     """@returns the commit times `git log` lists for the arguments, oldest last."""
-    run = subprocess.run(["git", "-c", "log.showSignature=false", "-C", str(repo), "log",
+    run = subprocess.run(["git", "-c", "log.showSignature=false", "-c", "diff.relative=false",
+                          "-C", str(repo), "log",
                           "--format=%ct", *args], capture_output=True, encoding="utf-8")
     return [int(when) for when in run.stdout.split()] if run.returncode == 0 else []
 
@@ -77,8 +78,8 @@ def plan(ctx) -> list:
             "change to them doesn't reach you: they're renumbered, with merge rather than rebase "
             "as rule 3, and the others moved into the skills, so those reach you there now. Keep "
             "only your own rules, in AGENTS.yours.md numbered from 101, and delete AGENTS.md to "
-            f"take the platform's; `git -C {ctx.public} log --follow -p -- AGENTS.md` shows the "
-            f"change.{unread}"))
+            f"take the platform's; `git -C {ctx.public} log -p -- AGENTS.md ':(top)AGENTS.md'` "
+            f"shows the change.{unread}"))
     listed = subprocess.run(["git", "-C", str(private), "ls-files", "-z"], capture_output=True,
                             encoding="utf-8", errors="replace")
     if listed.returncode != 0:
