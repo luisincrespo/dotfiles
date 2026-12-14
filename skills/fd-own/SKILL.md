@@ -145,7 +145,7 @@ worktree. A `/fd-deliver` brief another session sends for a follow-up the user w
 since the sender already told the user.
 
 The flight deck's own repos are the exception: they change in place, landed by
-`maintain-dotfiles`, not through a PR. The Air Boss makes a small fix itself. A larger build goes
+`fd-land`, not through a PR. The Air Boss makes a small fix itself. A larger build goes
 to a background session started in that checkout with the ask, told to leave committing to the Air
 Boss, and sits under *In flight* until the Air Boss has landed it.
 

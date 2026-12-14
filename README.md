@@ -30,7 +30,7 @@ Roughly in order — each step has something later that depends on it.
    ```shell
    git config --global user.name  "<name>"
    git config --global user.email "<email>"
-   git config --global pull.rebase false   # CLAUDE.md rule 10 — default to merge, not rebase
+   git config --global pull.rebase false   # AGENTS.md rule 3: merge, don't rebase
    ```
 
 7. **Forge CLIs** — `gh auth login`, plus `glab auth login` if the job uses GitLab. Both
@@ -54,7 +54,7 @@ and lists what drifted. `flight-deck status` shows the same without changing any
 
 `flight-deck sync` goes the other way: after you push or pull a change, it re-runs the installers
 and refreshes Devin's copy, then names what can't catch up on its own: running sessions on an old
-copy of what changed, and copies in a chat app that are behind their skill. `maintain-dotfiles`,
+copy of what changed, and copies in a chat app that are behind their skill. `fd-land`,
 which lands changes to this repo pair, runs it every time.
 
 **Breaking changes catch themselves up.** When a change upstream would break what lives outside
@@ -95,8 +95,9 @@ A skill that only makes sense on one project, because it names that employer's b
 tickets, belongs in neither repo: this one publishes, and the private one travels with you from job
 to job. It lives in `~/.agents/local/skills/<project>/<skill>/`, machine-local like the rest of
 `~/.agents/local/`, and `install.sh` links it in beside the others. Nobody plans these up front. One
-appears when a procedure on a project recurs and a session turns it into a skill rather than walking
-through it again (the self-educate rule in `AGENTS.md`).
+appears when a procedure on a project recurs and the reflection that ends a Flight Deck skill's run
+turns it into one rather than walking through it again, as
+[`self-educate.md`](./skills/fd-deliver/refs/self-educate.md) routes it.
 
 Skills share text the way code shares a module. A checklist two skills apply lives once, in the
 folder of the skill that owns it, and the other reads it from there. `skills/fd-self-review/passes/`
@@ -172,12 +173,11 @@ are Luis's, kept here as working defaults.
 
 | Personal-layer file | What it holds |
 |---|---|
-| `AGENTS.md` | The rules every session loads: workflow, git and PR conventions, code style, how much the agent does without asking. The skills cite some rules by number, so a copy keeps those numbers: `flight-deck reconcile` names any it drops |
 | `skills/fd-my-voice/refs/principles.md` | How you write. `fd-my-voice` drafts PR descriptions, review comments and messages in it |
 | `skills/fd-my-voice/refs/examples-*.md` | Real messages of yours, the voice's ground truth. Private by nature, so they only ever live in the private companion |
 | `skills/fd-pr-review/refs/style.md` | How you review: what's worth a comment, where comments go, how they read, how drafts are shown to you |
 | `skills/fd-write-code/refs/principles.md` | How you want code written, a line per principle, each pointing at the review pass that checks it |
-| `skills/fd-self-review/passes/personal-conventions.md` | Your code conventions beyond what the rules and each repo's `CLAUDE.md` say, grouped by stack |
+| `skills/fd-self-review/passes/personal-conventions/` | Your code conventions beyond what the rules and each repo's `CLAUDE.md` say, a file per stack: a copy of one replaces that file alone, so the others keep this repo's changes |
 | `tools/claude/settings.stable.json`, `tools/claude/global.stable.json` | Your Claude Code preferences |
 
 `zsh/` and `cmux/` document one person's shell and terminal; nothing reads them, so take or leave

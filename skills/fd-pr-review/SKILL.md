@@ -204,7 +204,7 @@ review's main lens.
 - **Whatever the focus, every pass that applies**: each file in `../fd-self-review/passes/` and its
   `stack/` folder with a *When it applies* section, by that section's own test, read when it's in
   play, plus `conventions.md`'s repo half on every PR. Skip its user's half,
-  `personal-conventions.md`: the user's own conventions bind the user's code, not others' PRs. The
+  `personal-conventions/`: the user's own conventions bind the user's code, not others' PRs. The
   passes' findings join the rounds like any other, and the first round lists each pass that applied
   with what it found, a line each, nothing included: a pass only thought through is a pass skipped.
   A cost comment says what grows and what it costs; an observability comment, the question nobody
@@ -288,8 +288,9 @@ is the verification. Run it only when **both** hold:
 Either fails → skip it, and mention that in one line only if the user might expect a run.
 
 When you do run it:
-- **Check it out in its own worktree**, never by switching the user's checkout — they may have
-  work in flight there. Commit and push nothing to the author's branch.
+- **Check it out in its own worktree**, set up where `fd-deliver`'s Phase B sets one up, never by
+  switching the user's checkout — they may have work in flight there. Commit and push nothing to
+  the author's branch.
 - **Run it as `exercise.md` says.** A finding you reproduced is one the author can't wave off; a
   suspicion that doesn't reproduce gets cut before it costs the review credibility.
 - **A fork, or an author outside the org → ask before running anything.** Running the branch
@@ -531,14 +532,14 @@ process lessons go to this skill, where every user of it benefits. A lesson that
 the user wants, that any reviewer would) belongs here.
 
 Then:
-- If something generalizes, **route it as global rule 13 says**: a lesson for this skill or a pass
-  goes to the Air Boss's inbox, naming the section and the new wording. A lesson about a check
-  itself goes in its file in `../fd-self-review/passes/`, worded for both skills that read it: what
-  the check looks for, not what a finding becomes here. Prefer refining or replacing an existing
-  line over adding a new one; if an edit grows a section, cut a sentence.
+- If something generalizes, **route it as `../fd-deliver/refs/self-educate.md` says**: a lesson for
+  this skill or a pass goes to the Air Boss's inbox, naming the section and the new wording. A
+  lesson about a check itself goes in its file in `../fd-self-review/passes/`, worded for both
+  skills that read it: what the check looks for, not what a finding becomes here. Prefer refining or
+  replacing an existing line over adding a new one; if an edit grows a section, cut a sentence.
 - Keep the bar high. Skip anything specific to this one PR — that's a fact, not a skill rule,
   and a memory feedback note may fit it better. A review procedure that recurs on one project is
-  a project skill (global rule 13). If nothing generalizes, say so and change nothing.
+  a project skill. If nothing generalizes, say so and change nothing.
 - **Keep the edit confidential-free.** This skill lives in a portable dotfiles repo that travels
   between machines and employers, so an edit must never name a real person, private repo, internal
   host, ticket id, or proprietary identifier. Capture the transferable *rule* and let the specifics
@@ -548,4 +549,4 @@ Then:
 
 ## Reference
 
-- `gh` for GitHub, `glab` for GitLab (global rule 5).
+- `gh` for GitHub, `glab` for GitLab.

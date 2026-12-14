@@ -4,8 +4,7 @@
 > ref) that checks them in depth, which is where the detail lives; one with none is checked only by
 > the general correctness review. To use your own, put your version at this same path in your
 > private companion repo (`install.sh` links it in place of this one). `fd-write-code` adds to it
-  when
-> you correct code it wrote.
+> when you correct code it wrote.
 
 1. **One job per unit.** A function, module or component does one thing, and UI, data and side
    effects live apart. A unit doing several is worth splitting when that makes a change or a test
@@ -14,7 +13,7 @@
    project or the stack says change is on the way, and nowhere else.
    → [`design.md`](../../fd-self-review/passes/design.md)
 3. **Testable by construction.** Logic stays pure and apart from I/O, and dependencies are passed
-   in. Tests check behaviour, not implementation, arranged per global rule 1.
+   in. Tests check behaviour, not implementation, each laid out as Arrange, Act, Assert.
 4. **Start from the closest existing example, with judgment.** Reuse before writing new, and match
    how the surrounding code does things: a way that's better on its own but unlike everything
    around it usually costs more than it saves. Don't copy what's clearly wrong, though, such as a
@@ -41,13 +40,14 @@
    reporting them, and report what actually happened, not what was attempted.
    → [`observability.md`](../../fd-self-review/passes/observability.md)
 9. **Names use the domain's own vocabulary;** a name that needs a comment is the wrong name.
-   → [`personal-conventions.md`](../../fd-self-review/passes/personal-conventions.md)
+   → [`any-language.md`](../../fd-self-review/passes/personal-conventions/any-language.md)
 10. **Types say exactly what's allowed:** no `any`, non-null assertions or casts to make it compile.
-    → [`personal-conventions.md`](../../fd-self-review/passes/personal-conventions.md)
+    → [`typescript.md`](../../fd-self-review/passes/personal-conventions/typescript.md)
 11. **Know where user data goes:** what's stored, logged or sent, and how it's deleted.
     → [`customer-data.md`](../../fd-self-review/passes/customer-data.md)
-12. **Comments carry only what the code can't say.** → global rule 4,
-    [`personal-conventions.md`](../../fd-self-review/passes/personal-conventions.md)
+12. **Comments carry only what the code can't say.**
+    → [`docs.md`](../../fd-self-review/passes/docs.md),
+    [`any-language.md`](../../fd-self-review/passes/personal-conventions/any-language.md)
 13. **When determinism matters, hand the step to a command or script.** A model following
     instructions decides well but writes exact formats, escapes and state changes unreliably, so
     give the exact part to code it runs and keep the judgment in the prompt.

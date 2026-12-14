@@ -2,11 +2,11 @@
 name: fd-maintain
 description: >-
   The flight deck's upkeep, run by the Air Boss as a watch. Each round lands what's pending in
-  the dotfiles pair through maintain-dotfiles, folds in the lessons and voice corrections waiting
+  the dotfiles pair through fd-land, folds in the lessons and voice corrections waiting
   in its inboxes, and offers to refresh chat-app copies that fell behind; on an idle round it
   trims whichever skill has grown most, reading the week's usage first. Use to keep the flight
   deck current and lean, or when the Air Boss takes up its duty. Watches by default (`--once` for
-  a single round). To land a change now without the upkeep, use maintain-dotfiles.
+  a single round). To land a change now without the upkeep, use fd-land.
 allowed-tools:
   - Read
   - Grep
@@ -28,7 +28,7 @@ allowed-tools:
   - Bash(./skills/fd-usage-insights/log_run.py:*)
   - Bash(rm -f ~/.agents/local/state/roles/flight-deck/air-boss/inbox/:*)
   - Skill(loop)
-  - Skill(maintain-dotfiles)
+  - Skill(fd-land)
   - Skill(fd-usage-insights)
 ---
 
@@ -41,12 +41,12 @@ two disagree.
 Keeps the flight deck current and lean: what other sessions change lands, what reads the skills
 hears about it, and what grows gets trimmed. It's the Air Boss's standing duty (`/fd-own
 flight-deck`, local config `flight_deck.air_boss`), and it works in the dotfiles repo pair that
-`maintain-dotfiles` describes. Landing itself is `maintain-dotfiles`' job, which covers the whole
+`fd-land` describes. Landing itself is `fd-land`'s job, which covers the whole
 repo, flight deck or not, and which anyone can run alone; this skill runs it every round and does
 the rest.
 
 **Whose platform it is.** In `user` mode (local config `flight_deck.mode`) the platform isn't the
-user's to change: `maintain-dotfiles` lands their companion alone, and Step 5 trims only what's
+user's to change: `fd-land` lands their companion alone, and Step 5 trims only what's
 theirs there, a skill's `refs/yours.md` or `AGENTS.yours.md`.
 
 ## Args
@@ -65,7 +65,7 @@ that the user or a scheduler runs the next.
 ### Pacing, when watching
 
 Don't arm a Monitor on the repo. A file watcher fires on every save, and the condition here is
-the opposite: `maintain-dotfiles` wants the tree to have been **quiet** for ten minutes.
+the opposite: `fd-land` wants the tree to have been **quiet** for ten minutes.
 
 **Re-arm on every turn, not just loop turns.** The wakeup is scheduled by the turn that ends a
 round, and an interactive exchange replaces that turn — so a conversation silently ends the
@@ -85,7 +85,7 @@ least re-read the step you're about to act on.
 
 ## Step 1 — Fold the inboxes
 
-**Lessons.** Sessions don't edit the dotfiles repo: each leaves what it learned as a `*-lesson-*.md`
+**Lessons.** Sessions don't edit Flight Deck: each leaves what it learned as a `*-lesson-*.md`
 note in this role's `inbox/`. Write each one in as `../fd-deliver/refs/self-educate.md` says (*For
 the Air Boss*), with nothing from the job and no examples in what lands publicly, then delete the
 note. One that's consequential waits for the user's OK, and stays until then.
@@ -98,7 +98,7 @@ that has it.
 
 ## Step 2 — Land what's pending
 
-Run `maintain-dotfiles`, passing the files Step 1 wrote: they're this round's own and complete, so
+Run `fd-land`, passing the files Step 1 wrote: they're this round's own and complete, so
 its hold doesn't apply to them. It pulls (and catches this machine up with what the pull brought),
 lands what's settled, pushes, runs `flight-deck sync`, and tells the sessions working from an old
 copy.
@@ -173,8 +173,9 @@ skill's growth as behaviour until it has grown again.
 
 Trims and small skill fixes are yours to make. Apply them, commit, and name each in the round's
 summary, so they're reviewed after the fact rather than approved in advance. That covers a trim
-the second opinion clears, and whatever `maintain-dotfiles` already leaves to you.
+the second opinion clears, and whatever `fd-land` already leaves to you.
 
-Bring a change to the user first only when it's big, or consequential as global rule 13 defines
-it. `maintain-dotfiles` already flags anything that should stay private, and its hard constraints
-hold here too: never `--no-verify`, and stop on a merge conflict.
+Bring a change to the user first only when it's big, or consequential as
+`../fd-deliver/refs/self-educate.md` defines it. `fd-land` already flags anything that
+should stay private, and its hard constraints hold here too: never `--no-verify`, and stop on a
+merge conflict.

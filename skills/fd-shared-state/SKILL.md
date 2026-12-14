@@ -39,7 +39,8 @@ the default.
 | `commit-denylist.txt`, `placeholder-roster.txt` | |
 | `state/sharing/` (the user's yes to each backend) | |
 
-Widening the set is consequential (global rule 13): it changes what leaves the machine.
+Widening the set is consequential (`../fd-deliver/refs/self-educate.md`): it changes what leaves the
+machine.
 
 ## Choosing a backend
 

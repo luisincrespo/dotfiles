@@ -53,7 +53,8 @@ UX judgments are the most subjective of any pass, so anchor each one in somethin
   components, and matches the design where one exists.
 - **Copy.** Clear, short, in the product's own vocabulary, and saying what happens rather than how
   it works. Every added or changed string, labels, tooltips and accessibility text included, gets
-  checked against the project's copy rules when it has some.
+  checked against the project's copy rules when it has some. In a change of your own, copy the user
+  hasn't agreed is a finding too: `fd-write-code` has it agreed before it's written.
 - **Friction.** Steps, clicks, or waits the flow didn't need; a choice the user has to make that
   the product could make for them.
 

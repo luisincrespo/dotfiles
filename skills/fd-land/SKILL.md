@@ -1,14 +1,13 @@
 ---
-name: maintain-dotfiles
+name: fd-land
 description: >-
-  Land changes to the dotfiles repo pair — review what's pending, judge whether it belongs in
-  the public repo or the private one, group it by concern, commit, push, then bring this machine
-  and the sessions running on it up to date. Use when changes are sitting uncommitted in the
-  dotfiles repo or its private companion, or when a skill has just amended itself and it should
-  land now. Covers the whole repo, the flight deck's skills and rules and everything else in it.
-  One pass: the Air Boss's fd-maintain watch runs it every round. Knows the public/private split,
-  the leak guard's three entry points, and which surfaces go stale. Only for this repo pair; for
-  any other repo use fd-deliver.
+  Land changes to Flight Deck's repo and its private companion — review what's pending, judge
+  whether it belongs in the public repo or the private one, group it by concern, commit, push,
+  then bring this machine and the sessions running on it up to date. Use when changes are sitting
+  uncommitted in the repo or its companion, or when a skill has just amended itself and it should
+  land now. Covers the whole repo, whatever the files. One pass: the Air Boss's fd-maintain watch
+  runs it every round. Knows the public/private split, the leak guard's three entry points, and
+  which surfaces go stale. Only for this repo pair; for any other repo use fd-deliver.
 allowed-tools:
   - Read
   - Grep
@@ -34,17 +33,16 @@ allowed-tools:
   - SendMessage
 ---
 
-# maintain-dotfiles
+# fd-land
 
 **Yours first.** If this skill's folder holds `refs/yours.md`, read it once you've read this file:
 it's the user's own addition to the skill, kept in their private companion, and it wins where the
 two disagree.
 
-Lands what's pending in the dotfiles repo pair: the flight deck's skills and rules and the rest of
-the dotfiles (`zsh/`, `cmux/`) alike. It isn't part of the flight deck, so it has no `fd-` prefix,
-but the repo holds the flight deck, so landing here ends by bringing it up to date. One pass:
-keeping the pair current is the Air Boss's `fd-maintain` watch, which runs this every round. Run
-alone, it lands what's pending now and stops.
+Lands what's pending in Flight Deck's repo and its private companion, whatever the files, and ends
+by bringing this machine's Flight Deck up to date. One pass: keeping the pair current is the Air
+Boss's `fd-maintain` watch, which runs this every round. Run alone, it lands what's pending now and
+stops.
 
 ## The repo pair
 
@@ -52,7 +50,7 @@ Two repos, split by what can be published, not by what a thing is:
 
 | | | |
 |---|---|---|
-| this repo | **public** | `AGENTS.md`, `skills/`, `local/` schemas, `tools/<vendor>/` adapters, the shell and terminal setup |
+| this repo | **public** | `AGENTS.md`, `skills/`, `local/` schemas, `tools/<vendor>/` adapters |
 | its companion | **private** | mirrors the public layout; today the `fd-my-voice` example corpus |
 
 Find both the way `install.sh` does, since neither has a fixed location: this repo is the checkout
@@ -88,7 +86,7 @@ ignored: this is always one pass, and the watch is `fd-maintain`'s.
 Note each repo's `HEAD` first: Steps 6 and 7 act on what the round brought in or sent, from there.
 
 `git status --porcelain` in both repos, and `git fetch` to see if either is behind. Behind →
-`git pull` (merge, never rebase — global rule 10) before anything else, then `bin/flight-deck
+`git pull` (merge, never rebase — global rule 3) before anything else, then `bin/flight-deck
 migrate` in the public repo: a pull can bring a breaking change, and that catches this machine's own
 files up with it, saying what it did. It stops on what needs the user; pass that on, and don't run
 Step 6 until it's done.
@@ -141,9 +139,10 @@ let the user choose. If they say publish, publish.
 Machine-specific values are a separate question with a settled answer: they go in
 `~/.agents/local/`, never in either repo. See the local-overrides section of the Claude README.
 
-So is the user's own taste, which global rule 13 routes to a personal-layer file rather than the
-shared skill, so that someone who replaces those files gets their way and none of the user's. A
-self-educate edit that puts one in a shared skill is a small fix: move it there before committing.
+So is the user's own taste, which `../fd-deliver/refs/self-educate.md` routes to a personal-layer
+file rather than the shared skill, so that someone who replaces those files gets their way and none
+of the user's. A self-educate edit that puts one in a shared skill is a small fix: move it there
+before committing.
 
 A `skills/fd-my-voice/refs/examples-*` file in the public checkout is a voice example saved to the
 wrong repo. The pre-commit hook refuses it, so there's no rush: once the companion's copy of that
@@ -162,7 +161,8 @@ Before committing:
 - a change that breaks what lives outside the repo (a skill renamed or moved, a file the personal
   layer overrides moved, a config key renamed, a path a user's own files name) → does a migration
   in `migrations/` come with it, so `flight-deck` catches every machine up? Its README says when one
-  is needed and how to write it. Writing one is consequential (global rule 13): ask first.
+  is needed and how to write it. Writing one is consequential
+  (`../fd-deliver/refs/self-educate.md`): ask first.
 - a changed review pass, or a changed `fd-write-code` principle → does the other one still say the
   same thing? Each principle cites its pass, so the two drift apart quietly.
 - a new list item → does it start where the item before it ends? An edit that cut an existing
@@ -223,10 +223,10 @@ says it can't list them.
 
 Ask once whether the round warranted a durable edit. "Nothing to capture" is the usual answer. Route
 by portability: repo- or employer-specific facts → `~/.agents/local/`; a procedure that recurs on
-one project → a project skill (global rule 13); a lesson that holds anywhere → the relevant skill; a
-durable one-off → a memory. Make the edit yourself unless it needs the user (see `## Deciding
-without asking`). Then log the round as `../fd-usage-insights/refs/run-log.md` says when it landed
-something.
+one project → a project skill (`../fd-deliver/refs/self-educate.md`); a lesson that holds anywhere →
+the relevant skill; a durable one-off → a memory. Make the edit yourself unless it needs the user
+(see `## Deciding without asking`). Then log the round as `../fd-usage-insights/refs/run-log.md`
+says when it landed something.
 
 ## Deciding without asking
 
@@ -235,8 +235,9 @@ reviewed after the fact rather than approved in advance: a wording or formatting
 reference or wrong rule number, finishing a half-done edit (Step 4), and a lesson whose fix is
 local and plainly what the user would want.
 
-Bring a change to the user first only when it's big, or consequential as global rule 13 defines
-it. Step 3 already flags anything that should stay private.
+Bring a change to the user first only when it's big, or consequential as
+`../fd-deliver/refs/self-educate.md` defines it. Step 3 already flags anything that should stay
+private.
 
 ## Hard constraints
 

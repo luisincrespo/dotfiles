@@ -18,16 +18,16 @@ implying it ran: a watch nothing re-runs isn't a watch.
 | **Background command that wakes the session when it exits** | Bash `run_in_background` | `fd-deliver` B5, storybook screenshots | Check the condition on each wakeup instead; never block a turn on it |
 | **Start a session** with a prompt | `claude --bg -n <name> "<prompt>"` | `fd-own`, `fd-respawn`, `fd-eod` | Write the prompt to a file in the role folder, and end with `needs input:` naming the file, the folder to start in, and the session name. The adapter says the command for its harness, if it has one |
 | **Name a session** | `fd-session-name` | `fd-own`, `fd-deliver`, `fd-pr-review` | Skip it. The role's notes carry its name; the user names the session where their harness lets them |
-| **List and message live sessions** | `ListAgents`, `SendMessage` | `fd-own`'s routing, sibling sessions, `fd-merge-freeze`, `maintain-dotfiles` Step 7, `fd-post-merge-cleanup`, `fd-pr-review`, `fd-understand-task` | Leave a note in the recipient's `inbox/` where it has one (every role does), read its ledger or notes for what's written down, and tell the user what to relay for the rest. A session only sees the ones its own harness lists: one on another harness, or another machine, is reached the same way |
+| **List and message live sessions** | `ListAgents`, `SendMessage` | `fd-own`'s routing, sibling sessions, `fd-merge-freeze`, `fd-land` Step 7, `fd-post-merge-cleanup`, `fd-pr-review`, `fd-understand-task` | Leave a note in the recipient's `inbox/` where it has one (every role does), read its ledger or notes for what's written down, and tell the user what to relay for the rest. A session only sees the ones its own harness lists: one on another harness, or another machine, is reached the same way |
 | **Block a tool call** before it runs | `PreToolUse` hook (`fd-merge-freeze/guard.py`) | `fd-merge-freeze` | Only the skills' own checks hold a freeze (`fd-pr-merge` condition 12, `fd-pr-babysit` 0.7). Say so when setting one: a merge made outside them goes through |
 | **Ask with options** | `AskUserQuestion` | `fd-understand-task`, `fd-pr-review` | Ask in chat, the options numbered |
 | **Parallel subagents** | `Agent` (`Explore`, `general-purpose`) | `fd-understand-task`, review passes | Do the same work inline, one area at a time |
 | **Enter or leave a worktree** | `EnterWorktree`, `ExitWorktree` | `fd-post-merge-cleanup`, `fd-respawn` | `git worktree` and `cd` |
 | **Bundled correctness review** | `/code-review` | `fd-self-review`, `fd-pr-review` | Skip that sweep and say so; the passes still run |
-| **IDE diagnostics** | `mcp__ide__getDiagnostics` | `fd-self-review` | The type checker, scoped to the changed files (global rule 14) |
+| **IDE diagnostics** | `mcp__ide__getDiagnostics` | `fd-write-code`, `fd-self-review` | The type checker, scoped to the changed files |
 | **Connectors** (Linear, Jira, Notion, Slack, Drive) | `mcp__claude_ai_*` | `fd-understand-task`, `fd-pr-review`, `fd-post-merge-cleanup`, ticket sync | The harness's own MCP server for that service, same operation under its own tool name; none → skip as `ticket-status.md` says |
 | **Browser** | `mcp__playwright__*` | screenshots, the exercise pass | The harness's browser tool, or a Playwright script |
-| **Transcripts, session id** | `~/.claude/projects/`, `CLAUDE_CODE_SESSION_ID` | `fd-usage-insights`, `maintain-dotfiles` | Skip the transcript reading, and log runs with an empty session |
+| **Transcripts, session id** | `~/.claude/projects/`, `CLAUDE_CODE_SESSION_ID` | `fd-usage-insights`, `fd-land` | Skip the transcript reading, and log runs with an empty session |
 
 ## Where state lives
 
