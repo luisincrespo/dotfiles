@@ -49,7 +49,7 @@ while read -r _ sha _ _; do
   # stdin is the ref list this loop reads, so the checks get none of it.
   if ! said="$("${where}${folder}/bin/check" 2>&1 </dev/null)"; then
     printf '%s\n' "$said" >&2
-    echo "pre-push: bin/check failed on ${sha:0:12}, so nothing was pushed. Fix what it names, then push again." >&2
+    echo "pre-push: ${folder#/}${folder:+/}bin/check failed on ${sha:0:12}, so nothing was pushed. Fix what it names, then push again." >&2
     exit 1
   fi
 done

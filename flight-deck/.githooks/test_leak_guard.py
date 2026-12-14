@@ -209,7 +209,7 @@ class FolderTest(GuardTest):
 
     def test_the_hooks_own_files_are_passed_over_and_a_copy_elsewhere_is_not(self) -> None:
         for folder in self.FOLDERS:
-            for where, expected in ((folder, True), ("copy", False)):
+            for where, expected in ((folder, True), ("copy", False), ("elsewhere/.githooks", False)):
                 with self.subTest(folder=folder, where=where):
                     # Arrange
                     repo = self.repo("public", folder)
@@ -243,6 +243,47 @@ class FolderTest(GuardTest):
 
                     # Assert
                     self.assertEqual(passed, allowed)
+
+    def test_the_audit_passes_over_the_hooks_own_files_and_not_a_copy_elsewhere(self) -> None:
+        for folder in self.FOLDERS:
+            for copy in ("", "elsewhere/.githooks"):
+                for mode in ("--tree", "--history"):
+                    with self.subTest(folder=folder, copy=copy, mode=mode):
+                        # Arrange
+                        repo = self.repo("public", folder)
+                        if copy:
+                            shutil.copytree(repo.root / repo.hooks, repo.root / copy)
+                            # Blobs of their own, which history doesn't share with the hooks' files.
+                            for file in (repo.root / copy).iterdir():
+                                with file.open("a") as text:
+                                    text.write("# a copy\n")
+                        repo.git("add", "-A")
+                        repo.git("commit", "-q", "-m", "Add the hooks")
+
+                        # Act
+                        passed = repo.hook("leak-audit", mode, cwd=repo.home)
+
+                        # Assert
+                        self.assertEqual(passed, not copy)
+
+    def test_the_audit_passes_over_the_hooks_where_history_kept_them_before_they_moved(self) -> None:
+        # Arrange
+        repo = self.repo("public")
+        repo.git("add", "-A")
+        repo.git("commit", "-q", "-m", "Add the hooks")
+        (repo.root / "flight-deck").mkdir()
+        repo.git("mv", ".githooks", "flight-deck/.githooks")
+        repo.hooks = Path("flight-deck", ".githooks")
+        with (repo.root / repo.hooks / "leak-checks.sh").open("a") as checks:
+            checks.write("# moved\n")
+        repo.git("add", "-A")
+        repo.git("commit", "-q", "-m", "Move the hooks")
+
+        # Act
+        passed = repo.hook("leak-audit", cwd=repo.home)
+
+        # Assert
+        self.assertTrue(passed)
 
     def test_a_push_runs_the_checks_in_the_platforms_folder_of_the_commit_pushed(self) -> None:
         for folder in self.FOLDERS:

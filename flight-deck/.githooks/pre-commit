@@ -20,10 +20,11 @@ set -uo pipefail
 # inside one.
 HOOKS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 source "${HOOKS_DIR}/leak-checks.sh"
+# The top of the repo, where git runs its hooks: what they name is named from there.
+TOP="$(cd "$(git rev-parse --show-toplevel)" && pwd -P)"
 
 ROSTER="${HOOKS_DIR}/placeholder-roster.txt"
-# Named from the top of the repo, where git runs its hooks.
-SHOWN_ROSTER="${ROSTER#"$(cd "$(git rev-parse --show-toplevel)" && pwd -P)"/}"
+SHOWN_ROSTER="${ROSTER#"$TOP"/}"
 # The owner's own name is personal, so it lives in a machine-local roster, not the shared one.
 LOCAL_ROSTER="${HOME}/.agents/local/placeholder-roster.txt"
 # Both names: the voice skill was my-voice before the fd- prefix, and a checkout not yet migrated
@@ -32,10 +33,11 @@ VOICE_REFS="skills/(fd-)?my-voice/refs/"
 FOUND=0
 
 # The hook files carry these patterns as their own source, so scanning them
-# self-matches on every credential shape they know about. Excluded wholesale, at any depth, since
-# the platform may sit in a folder of the repo; the roster beside them is a list of invented names
-# and needs no scanning.
-HOOKS=':(exclude,glob)**/.githooks/**'
+# self-matches on every credential shape they know about. Their folder is excluded wholesale,
+# wherever in the repo it sits; the roster beside them is a list of invented names and needs no
+# scanning. Hooks run from outside the repo have nothing in it to exclude.
+HOOKS="."
+[[ "$HOOKS_DIR" == "$TOP"/* ]] && HOOKS=":(exclude,literal)${HOOKS_DIR#"$TOP"/}/"
 
 # Added lines only, each prefixed with its file.
 added() {
@@ -69,7 +71,7 @@ if [[ "$ROLE" != "private" ]]; then
     printf '\n  %s\n  %s\n  %s\n\n' \
       "Voice examples are real messages, so they live only in the private companion repo." \
       "Move the entry into the companion's copy of the file, then unstage and delete this one." \
-      "If this repo IS the companion, re-run tools/claude/install.sh: it sets dotfiles.role=private."
+      "If this repo IS the companion, re-run Flight Deck's tools/claude/install.sh: it sets dotfiles.role=private."
     exit 1
   fi
 fi
