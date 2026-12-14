@@ -80,11 +80,13 @@ link() {
 # another tool installed as a symlink, or as a folder of symlinks, is shaped like ours and
 # isn't ours to delete.
 #
-# The main checkout counts whole: a link made before the platform moved into a folder of its repo
-# points at where it sat then, and pruning one renamed since needs to know it.
+# The places in the main checkout it linked from before the platform moved into a folder of its
+# repo count too: a link made then points there, and pruning one renamed since needs to know it.
+# The rest of that repo isn't the platform's.
 owned() {
   case "$1" in
-    "${REPO_ROOT}"/*|"${MAIN_ROOT}"/*|"${PRIVATE_ROOT}"/*|"${LOCAL_DIR}/skills"/*|"${JOINED_RULES}") return 0 ;;
+    "${REPO_ROOT}"/*|"${PRIVATE_ROOT}"/*|"${LOCAL_DIR}/skills"/*|"${JOINED_RULES}") return 0 ;;
+    "${MAIN_ROOT}"/skills/*|"${MAIN_ROOT}"/tools/claude/skills/*|"${MAIN_ROOT}"/AGENTS.md) return 0 ;;
   esac
   return 1
 }

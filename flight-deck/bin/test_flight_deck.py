@@ -1725,6 +1725,19 @@ class FolderTest(unittest.TestCase):
         self.assertEqual((Path(os.readlink(self.link)), report.needs_you),
                          (self.public / "bin" / "flight-deck", []))
 
+    def test_a_dangling_link_to_somewhere_else_is_left_alone(self) -> None:
+        # Arrange
+        gone = self.root / "gone" / "bin" / "flight-deck"
+        self.link.parent.mkdir(parents=True)
+        self.link.symlink_to(gone)
+        report = fd.Report()
+
+        # Act
+        fd.link_self(False, report)
+
+        # Assert
+        self.assertEqual((Path(os.readlink(self.link)), len(report.needs_you)), (gone, 1))
+
     def test_another_flight_deck_on_the_path_is_left_alone(self) -> None:
         # Arrange
         other = self.root / "other" / "bin" / "flight-deck"

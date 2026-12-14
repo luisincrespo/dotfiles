@@ -598,13 +598,19 @@ def install(dry: bool, report: Report) -> None:
 def link_self(dry: bool, report: Report) -> None:
     """Put `flight-deck` on the PATH, as a link to this checkout's copy."""
     target = PUBLIC / "bin" / "flight-deck"
-    if BIN_LINK.is_symlink() and Path(os.readlink(BIN_LINK)) == target:
+    linked = Path(os.readlink(BIN_LINK)) if BIN_LINK.is_symlink() else None
+    # Where it sat before it had a folder of its own in its repo; a link there is the one the move
+    # left dangling. Any other link, or a file, isn't ours to replace.
+    before = {(top / "bin" / "flight-deck").resolve()
+              for top in (Path(out(PUBLIC, "rev-parse", "--show-toplevel")), main_checkout(PUBLIC))}
+    ours = linked is None or (BIN_LINK.parent / linked).resolve() in before
+    if linked == target:
         pass
-    elif BIN_LINK.exists():  # a file, or a link to one that's there: not ours to replace
+    elif BIN_LINK.exists() or not ours:
         report.needs_you.append(f"{BIN_LINK} is something else; flight-deck didn't replace it")
         return
     elif not dry:
-        if BIN_LINK.is_symlink():  # a link to where flight-deck was before it moved
+        if linked is not None:
             BIN_LINK.unlink()
         BIN_LINK.parent.mkdir(parents=True, exist_ok=True)
         BIN_LINK.symlink_to(target)
