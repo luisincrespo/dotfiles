@@ -131,7 +131,12 @@ CI passed on the source alone; a semantic conflict with the current target can s
      leaves the worktree mid-merge with hundreds of staged files; the next session must
      `git merge --abort` before anything else. Check `MERGE_HEAD` when resuming. If you ran a generator
      or formatter against the probe, `git checkout -- <its outputs>` first; `merge --abort` refuses
-     on a file that differs from the index.
+     on a file that differs from the index. A foreign uncommitted change set aside for the probe (a
+     stash or a copy) goes back only once the abort has succeeded and `MERGE_HEAD` is gone: chain the
+     restore with `&&`, never `;`. Restored onto a probe still in progress it conflicts, and a
+     chained drop then loses it. To restore one file from a stash by its sha, brace the variable
+     (`git show "${sha}:<path>"`): zsh reads `$sha:a…` as a path modifier, and the redirect empties
+     the file.
    - **Re-run the intersection immediately before merging, not once at the start.** On a busy repo
      the target can move materially between verification and merge.
    - Run the repo's lint, build and test gates against the merged state, scoped to what the merge
