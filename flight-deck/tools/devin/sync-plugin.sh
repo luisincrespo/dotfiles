@@ -17,6 +17,8 @@
 #   ./tools/devin/sync-plugin.sh --no-push      refresh the cache only
 
 set -euo pipefail
+# A CDPATH would turn the `cd` that finds this script's folder into a search that prints it.
+unset CDPATH
 
 # The platform's folder, where the plugin's manifest sits: the repo itself, or a folder inside one.
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

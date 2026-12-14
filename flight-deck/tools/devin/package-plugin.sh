@@ -17,6 +17,8 @@
 # Default output: dist/dotfiles-plugin.zip
 
 set -euo pipefail
+# A CDPATH would turn the `cd` that finds this script's folder into a search that prints it.
+unset CDPATH
 
 # The platform's folder: the repo itself, or a folder inside one.
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

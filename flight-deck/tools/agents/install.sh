@@ -17,6 +17,8 @@
 #   ./tools/agents/install.sh --uninstall [--dry-run]   remove those links, restore the last backup
 
 set -euo pipefail
+# A CDPATH would turn the `cd` that finds this script's folder into a search that prints it.
+unset CDPATH
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # The companion sits beside the main checkout, so a worktree finds the same one.

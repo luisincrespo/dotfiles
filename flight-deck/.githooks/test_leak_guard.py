@@ -207,6 +207,24 @@ class FolderTest(GuardTest):
                 # Assert
                 self.assertFalse(passed)
 
+    def test_the_hooks_find_their_files_with_a_cdpath_set(self) -> None:
+        for folder in self.FOLDERS:
+            with self.subTest(folder=folder):
+                # Arrange
+                repo = self.repo("public", folder)
+                repo.stage("notes.md", "A plain line with nothing to catch.")
+                (repo.root / "MSG").write_text(f"Add the token {NPM_TOKEN}\n")
+                env = {**repo.env(), "CDPATH": ".:/tmp"}
+
+                # Act: as git runs them, by their path from the top of the repo.
+                runs = [subprocess.run([str(repo.hooks / name), *args], cwd=repo.root, env=env,
+                                       capture_output=True).returncode
+                        for name, args in (("pre-commit", []), ("commit-msg", ["MSG"]),
+                                           ("leak-audit", ["--tree"]))]
+
+                # Assert
+                self.assertEqual(runs, [0, 1, 0])
+
     def test_the_hooks_own_files_are_passed_over_and_a_copy_elsewhere_is_not(self) -> None:
         for folder in self.FOLDERS:
             for where, expected in ((folder, True), ("copy", False), ("elsewhere/.githooks", False)):
@@ -310,6 +328,34 @@ class FolderTest(GuardTest):
 
                         # Assert
                         self.assertEqual(push.returncode == 0, status == 0)
+
+    def test_a_push_of_a_commit_from_before_the_move_runs_the_checks_at_its_top(self) -> None:
+        # Arrange
+        repo = self.repo("public", "flight-deck")
+        for place, status in (("", 1), ("flight-deck/", 0)):
+            check = repo.root / place / "bin" / "check"
+            check.parent.mkdir(parents=True, exist_ok=True)
+            check.write_text(f"#!/bin/sh\nexit {status}\n")
+            check.chmod(0o755)
+            if not place:
+                repo.git("add", "bin")
+                repo.git("commit", "-q", "-m", "Before the move")
+                repo.git("branch", "before")
+                repo.git("rm", "-q", "-r", "--cached", "bin")
+                shutil.rmtree(repo.root / "bin")
+        repo.git("add", "-A")
+        repo.git("commit", "-q", "-m", "After the move")
+        repo.git("init", "-q", "--bare", str(repo.home / "remote.git"))
+        repo.git("remote", "add", "origin", str(repo.home / "remote.git"))
+        repo.git("config", "core.hooksPath", str(repo.hooks))
+
+        # Act
+        pushes = [subprocess.run(["git", "push", "-q", "origin", f"{ref}:refs/heads/{branch}"],
+                                 cwd=repo.root, env=repo.env(), capture_output=True).returncode
+                  for ref, branch in (("HEAD", "main"), ("before", "before"))]
+
+        # Assert
+        self.assertEqual([code == 0 for code in pushes], [True, False])
 
 
 if __name__ == "__main__":

@@ -12,6 +12,8 @@
 #   ./tools/claude/install.sh --uninstall [--dry-run]   drop the symlinks and restore the last backup
 
 set -euo pipefail
+# A CDPATH would turn the `cd` that finds this script's folder into a search that prints it.
+unset CDPATH
 
 # Two roles that used to be one directory. TOOL_DIR is this adapter — the pieces
 # that only mean anything to Claude Code. REPO_ROOT holds the portable content:

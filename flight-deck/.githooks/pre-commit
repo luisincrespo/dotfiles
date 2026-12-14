@@ -15,6 +15,9 @@
 # Override a false positive with:  git commit --no-verify
 
 set -uo pipefail
+# git runs a hook by its path from the top of the repo; a CDPATH would turn the `cd` that finds
+# the files beside it into a search that prints where it went.
+unset CDPATH
 
 # Everything the hooks read sits beside them, in the platform's folder: the repo itself, or a folder
 # inside one.

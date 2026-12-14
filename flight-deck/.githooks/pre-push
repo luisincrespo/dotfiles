@@ -9,12 +9,16 @@
 # A failure is something to fix, not to skip: CI runs the same checks on every push.
 
 set -uo pipefail
+# git runs a hook by its path from the top of the repo; a CDPATH would turn the `cd` that finds
+# the files beside it into a search that prints where it went.
+unset CDPATH
 # Git exports these to its hooks; left set, they'd point the checks' own git calls at this repo.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
 root="$(cd "$(git rev-parse --show-toplevel)" && pwd -P)"
 # The platform is the folder these hooks sit in: the repo itself, or a folder inside it. Each commit
 # pushed is checked with the checks at that same place in it.
-platform="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+hooks="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+platform="$(dirname "$hooks")"
 [[ "$platform" == "$root" || "$platform" == "$root"/* ]] || exit 0
 folder="${platform#"$root"}"
 [[ -x "${platform}/bin/check" ]] || exit 0
@@ -45,11 +49,14 @@ while read -r _ sha _ _; do
       exit 1
     fi
   fi
-  [[ -x "${where}${folder}/bin/check" ]] || continue
+  # A commit from before the platform had a folder of its own keeps its checks at the top.
+  check="${folder#/}${folder:+/}bin/check"
+  [[ -x "${where}/${check}" ]] || check="bin/check"
+  [[ -x "${where}/${check}" ]] || continue
   # stdin is the ref list this loop reads, so the checks get none of it.
-  if ! said="$("${where}${folder}/bin/check" 2>&1 </dev/null)"; then
+  if ! said="$("${where}/${check}" 2>&1 </dev/null)"; then
     printf '%s\n' "$said" >&2
-    echo "pre-push: ${folder#/}${folder:+/}bin/check failed on ${sha:0:12}, so nothing was pushed. Fix what it names, then push again." >&2
+    echo "pre-push: ${check} failed on ${sha:0:12}, so nothing was pushed. Fix what it names, then push again." >&2
     exit 1
   fi
 done

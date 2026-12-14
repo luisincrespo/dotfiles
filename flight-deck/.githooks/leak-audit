@@ -19,6 +19,9 @@
 # beside it. Exits 1 if anything is found, so it can gate a release or run in CI.
 
 set -uo pipefail
+# git runs a hook by its path from the top of the repo; a CDPATH would turn the `cd` that finds
+# the files beside it into a search that prints where it went.
+unset CDPATH
 
 HOOKS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 source "${HOOKS_DIR}/leak-checks.sh"
