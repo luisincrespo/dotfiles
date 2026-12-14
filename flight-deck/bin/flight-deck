@@ -990,7 +990,8 @@ def settle_mode(dry: bool, report: Report) -> Optional[str]:
     if push is None:
         report.next_steps.append(
             "set `flight_deck.mode` in ~/.agents/local/config.json: `maintainer` if this public repo "
-            "is yours to change, `user` if it's someone else's (flight-deck couldn't ask GitHub)")
+            "is yours to change, `user` if it's someone else's (flight-deck couldn't ask GitHub). "
+            "Until then it counts as `user`: the Air Boss lands your companion alone")
         return None
     value = "maintainer" if push else "user"
     why = ("you can push to it, so the Air Boss lands changes there" if push else
@@ -1057,10 +1058,17 @@ def drift(dry: bool, report: Report, detail: bool) -> None:
         who = mode(local)
         if who is None and detail:
             who = {True: "maintainer", False: "user"}.get(can_push(PUBLIC))
-        if who != "user":  # unset, and not told by GitHub either, counts as maintainer
+        # Unset, and not told by GitHub either, counts as someone else's: nothing goes upstream
+        # until the mode says it's yours.
+        if who == "maintainer":
             report.done.append(f"{len(edits)} local edit(s) in the dotfiles repo, which the Air Boss "
                                "(its fd-maintain watch) lands")
         else:
+            if who is None:
+                report.needs_you.append(
+                    "`flight_deck.mode` isn't set, so these edits count as made to someone else's "
+                    "platform, which only ever pulls. If this public repo is yours, set it to "
+                    "`maintainer` in ~/.agents/local/config.json, and the Air Boss lands them")
             prefix = out(PUBLIC, "rev-parse", "--show-prefix")
             drift_in_platform([path[len(prefix):] for path in edits if path.startswith(prefix)],
                               report)

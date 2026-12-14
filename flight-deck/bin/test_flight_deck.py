@@ -1918,6 +1918,32 @@ class FolderTest(unittest.TestCase):
         self.assertIn("zsh/zshrc", outside)
         self.assertIn(f"git -C {self.repo} checkout", outside)
 
+    def test_edits_go_upstream_only_on_a_machine_whose_mode_says_its_the_maintainers(self) -> None:
+        for config, github, upstream in (({"flight_deck": {"mode": "maintainer"}}, None, True),
+                                         ({}, True, True),
+                                         ({}, False, False),
+                                         ({"flight_deck": {"mode": "user"}}, True, False),
+                                         ({}, None, False),
+                                         ({"flight_deck": {"mode": ""}}, None, False)):
+            with self.subTest(config=config, github=github):
+                # Arrange
+                local = self.root / "local"
+                write(local, "config.json", json.dumps(config))
+                write(self.public, "skills/fd-own/SKILL.md", "v2")
+                report = fd.Report()
+
+                # Act
+                with mock.patch.dict(os.environ, {"AGENTS_LOCAL": str(local),
+                                                  "DOTFILES_PRIVATE": str(self.root / "private")}), \
+                        mock.patch.object(fd, "can_push", return_value=github):
+                    fd.drift(True, report, detail=True)
+
+                # Assert
+                self.assertEqual("the Air Boss" in " ".join(report.done), upstream)
+                self.assertEqual("refs/yours.md" in " ".join(report.needs_you), not upstream)
+                self.assertEqual("`flight_deck.mode` isn't set" in " ".join(report.needs_you),
+                                 github is None and not config.get("flight_deck", {}).get("mode"))
+
     def test_adopt_takes_a_path_as_git_status_names_it_from_the_top_of_the_repo(self) -> None:
         # Arrange
         private = self.root / "private"
