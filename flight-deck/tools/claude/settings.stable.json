@@ -1,0 +1,68 @@
+{
+  "//": [
+    "Durable preferences, MERGED into ~/.claude/settings.json every time install.sh runs.",
+    "",
+    "Only put a key here if it should be true on every machine you work on. The merge is",
+    "key-by-key and additive: anything already in ~/.claude/settings.json that isn't named",
+    "here is left completely alone, so this file cannot clobber machine-specific settings.",
+    "",
+    "DELIBERATELY NOT HERE — set these per machine, via /model and /config:",
+    "  model            Claude Code rewrites it at runtime (a /model switch strips it), so",
+    "                   tracking it produced spurious deletions in the repo. It also encodes a",
+    "                   model id ('opus[1m]') that ages out as new models ship.",
+    "  modelSettings    Keyed by model id (e.g. 'claude-opus-5'), so it goes stale the same way.",
+    "                   The intent worth carrying is 'newest Opus, xhigh effort', not the string.",
+    "",
+    "WHAT EACH KEY BELOW DOES:",
+    "  permissions.defaultMode  'auto' = act without prompting for routine tool calls.",
+    "  effortLevel              Reasoning effort. 'xhigh' trades latency for depth.",
+    "  tui                      'fullscreen' takes over the terminal instead of scrolling inline.",
+    "  skipAutoPermissionPrompt Suppresses the automatic permission prompt on startup.",
+    "  enabledPlugins           Plugins to turn on. Only public-marketplace ones belong here;",
+    "                           install them first (see README), an unknown one is a no-op.",
+    "  preferredNotifChannel    How Claude signals it needs you. 'ghostty' sends the desktop",
+    "                           notification cmux turns into a macOS banner; 'terminal_bell'",
+    "                           only rings the bell, which cmux doesn't surface. Assumes cmux",
+    "                           is the terminal: one that doesn't understand the ghostty",
+    "                           sequence may show nothing when a session needs you.",
+    "  hooks.PreToolUse         The fd-merge-freeze guard: refuses a shell command that would",
+    "                           merge into a branch a merge freeze holds, or push or rerun",
+    "                           CI where one holds that too, and a LaunchDarkly tool call",
+    "                           that changes something while one holds rollouts. It runs",
+    "                           only while a freeze record exists. Joins the machine's own",
+    "                           PreToolUse hooks rather than replacing them (merge-settings.py)."
+  ],
+
+  "permissions": {
+    "defaultMode": "auto"
+  },
+  "effortLevel": "xhigh",
+  "tui": "fullscreen",
+  "skipAutoPermissionPrompt": true,
+  "preferredNotifChannel": "ghostty",
+  "enabledPlugins": {
+    "frontend-design@claude-plugins-official": true
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -e \"$HOME/.agents/local/state/merge-freeze.json\" ] || \"$HOME/.claude/skills/fd-merge-freeze/guard.py\""
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__.*[Ll]aunch[Dd]arkly.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -e \"$HOME/.agents/local/state/merge-freeze.json\" ] || \"$HOME/.claude/skills/fd-merge-freeze/guard.py\""
+          }
+        ]
+      }
+    ]
+  }
+}

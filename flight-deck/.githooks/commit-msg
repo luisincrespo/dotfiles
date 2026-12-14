@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+#
+# Leak guard for the commit MESSAGE.
+#
+# `pre-commit` scans what a commit changes; this scans what it says about it.
+# A message is every bit as public as a diff once pushed, and until this existed
+# nothing checked it — so the reasoning that explains a change was the one place
+# an employer name could walk out unchallenged.
+#
+# Override a false positive with:  git commit --no-verify  (skips both hooks)
+
+set -uo pipefail
+# git runs a hook by its path from the top of the repo; a CDPATH would turn the `cd` that finds
+# the files beside it into a search that prints where it went.
+unset CDPATH
+
+# The shared checks sit beside this hook, wherever the platform's folder is in the repo.
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/leak-checks.sh"
+
+FOUND=0
+
+# Drop the commented template git appends — those lines never reach the commit.
+MSG="$(grep -v '^#' "$1" | normalize_ssh_remotes || true)"
+
+scan_common "$MSG"
+
+if (( FOUND )); then
+  leak_blocked "commit message"
+  exit 1
+fi
+exit 0

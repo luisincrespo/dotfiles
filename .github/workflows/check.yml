@@ -1,4 +1,4 @@
-# The same checks the pre-push hook runs (bin/check), on every push, so a push made without the hook
+# The same checks the pre-push hook runs (flight-deck/bin/check), on every push, so a push made without the hook
 # still gets them. The leak audit here runs every check but the private denylist of names, which this
 # public repo never holds.
 name: check
@@ -20,6 +20,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Tests and the skills' structure
-        run: bin/check
+        run: flight-deck/bin/check
       - name: Leak audit, every commit
-        run: .githooks/leak-audit
+        run: flight-deck/.githooks/leak-audit
