@@ -29,5 +29,8 @@ A file `NNNN-<what>.py`, numbered after the last. Its docstring is what users re
 then what changed and why, what the migration does on their machine, and what it can't do for
 them. Its `plan(ctx)` returns the steps, and changes nothing itself: `flight-deck`'s `Context`
 documents what a plan can read and the steps it can return. Make the plan idempotent: whatever a
-step changes, the next plan doesn't find again. Test it beside the others in
+step changes, the next plan doesn't find again. A run can also stop partway, such as at a commit a
+hook refused, so the next plan finishes what it finds of its own. Tell that from the user's edits by
+what the files say: a commit's date isn't when this machine had the change, and the platform's files
+may have changed since the earlier run. Test it beside the others in
 `test_migrations.py`, and run it against a copy of a real companion before it lands.
