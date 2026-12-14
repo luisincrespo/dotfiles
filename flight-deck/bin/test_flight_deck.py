@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import shlex
 import subprocess
 import tempfile
 import time
@@ -159,6 +160,28 @@ class PullTest(unittest.TestCase):
         # Assert
         self.assertIn("force-pushed", report.needs_you[0])
         self.assertEqual(sh(self.mine, "rev-parse", "HEAD").strip(), held)
+
+    def test_after_two_force_pushes_the_commits_to_keep_are_only_this_checkouts_own(self) -> None:
+        # Arrange: a merge by hand brought the first rewrite in over the history it replaced, a
+        # commit of this checkout's own followed, and then upstream was rewritten again.
+        self.advance("skills/b/SKILL.md", "b, with a secret")
+        fd.pull(self.mine, "dotfiles", False, fd.Report())
+        self.rewrite("skills/c/SKILL.md", "c")
+        fd.pull(self.mine, "dotfiles", False, fd.Report())
+        sh(self.mine, "merge", "--quiet", "--no-edit", "@{u}")
+        write(self.mine, "skills/d/SKILL.md", "d")
+        commit(self.mine, "mine")
+        self.rewrite("skills/e/SKILL.md", "e")
+        report = fd.Report()
+
+        # Act
+        fd.pull(self.mine, "dotfiles", False, report)
+
+        # Assert
+        self.assertIn("force-pushed", report.needs_you[0])
+        command = report.needs_you[0].split("(`")[1].split("`)")[0]
+        listed = subprocess.run(shlex.split(command), capture_output=True, text=True, check=True).stdout
+        self.assertEqual([line.split(" ", 1)[1] for line in listed.splitlines()], ["mine"])
 
     def test_a_force_push_over_commits_this_checkout_never_merged_is_pulled(self) -> None:
         # Arrange: fetched, never merged, then replaced.
@@ -1637,41 +1660,50 @@ class FolderMoveTest(unittest.TestCase):
         self.assertEqual([("area-a" in step, "devin plugins install" in step) for step in report.next_steps],
                          [(True, False), (False, True)])
 
+    def clone(self) -> Path:
+        """@returns a clone of the repo, whose upstream is the repo's branch."""
+        fresh = self.home / "code" / "fresh"
+        sh(self.home, "clone", "--quiet", str(self.top), str(fresh))
+        return fresh
+
     def test_work_a_merge_kept_at_the_top_is_named_with_how_to_move_it_into_the_folder(self) -> None:
         # Arrange: a new skill, a file new to a skill, and a copy of the rules, from commits that
         # weren't pushed; a file never committed; and what isn't work.
+        fresh = self.clone()
         for path in ("skills/fd-new/SKILL.md", "skills/fd-new/refs/a.md", "skills/fd-own/extra.md",
                      "AGENTS.md"):
-            write(self.top, path, "mine\n")
-        (self.top / ".githooks").symlink_to("flight-deck/.githooks")
-        commit(self.top, "Work from before the move")
-        write(self.top, "tools/notes.md", "mine\n")
-        write(self.top, "bin/__pycache__/flight-deck.pyc", "x")
-        write(self.top, "skills/.DS_Store", "x")
+            write(fresh, path, "mine\n")
+        (fresh / ".githooks").symlink_to("flight-deck/.githooks")
+        commit(fresh, "Work from before the move")
+        write(fresh, "tools/notes.md", "mine\n")
+        write(fresh, "bin/__pycache__/flight-deck.pyc", "x")
+        write(fresh, "skills/.DS_Store", "x")
         report = fd.Report()
 
         # Act
-        stuck = fd.migrate(False, report)
+        with mock.patch.object(fd, "PUBLIC", fresh / "flight-deck"):
+            stuck = fd.migrate(False, report)
 
         # Assert
         self.assertEqual(stuck, [])
         told = [step for step in report.next_steps if "nothing installs these" in step]
         self.assertEqual(len(told), 1)
-        moves = told[0].split("then commit: ")[1].split("; ")
-        self.assertEqual(moves, ["fold `AGENTS.md` into the folder's own",
-                                 "`git -C ~/code/dotfiles mv skills/fd-new flight-deck/skills/fd-new`",
-                                 "`git -C ~/code/dotfiles mv skills/fd-own/extra.md "
-                                 "flight-deck/skills/fd-own/extra.md`",
-                                 "`mv ~/code/dotfiles/tools ~/code/dotfiles/flight-deck/tools`"])
+        self.assertEqual(told[0].split("then commit: ")[1].split("; "),
+                         ["fold `AGENTS.md` into the folder's own",
+                          "`git -C ~/code/fresh mv skills/fd-new flight-deck/skills/fd-new`",
+                          "`git -C ~/code/fresh mv skills/fd-own/extra.md flight-deck/skills/fd-own/extra.md`",
+                          "`mv ~/code/fresh/tools ~/code/fresh/flight-deck/tools`"])
 
-    def test_files_upstream_has_at_the_top_are_the_repos_own(self) -> None:
-        # Arrange: the repo later holds a folder of the same name as one that moved, for something else.
+    def test_the_repos_own_files_at_the_top_stay_where_they_are(self) -> None:
+        # Arrange: the repo later holds a folder named as one that moved, for something else, and a
+        # detached checkout has no upstream to say so: the remote's default branch does.
         write(self.top, "tools/README.md", "the repo's own\n")
         commit(self.top, "A folder of the repo's own")
-        fresh = self.home / "code" / "fresh"
-        sh(self.home, "clone", "--quiet", str(self.top), str(fresh))
+        fresh = self.clone()
         write(fresh, "skills/fd-new/SKILL.md", "mine\n")
         commit(fresh, "A skill from before the move")
+        sh(fresh, "checkout", "--quiet", "--detach")
+        write(fresh, "tools/notes.md", "mine\n")
         report = fd.Report()
 
         # Act
@@ -1681,8 +1713,25 @@ class FolderMoveTest(unittest.TestCase):
         # Assert
         told = [step for step in report.next_steps if "nothing installs these" in step]
         self.assertEqual(len(told), 1)
-        self.assertIn("mv skills/fd-new flight-deck/skills/fd-new`", told[0])
-        self.assertNotIn("tools", told[0])
+        self.assertEqual(told[0].split("then commit: ")[1].split("; "),
+                         ["`git -C ~/code/fresh mv skills/fd-new flight-deck/skills/fd-new`",
+                          "`mkdir -p ~/code/fresh/flight-deck/tools && "
+                          "mv ~/code/fresh/tools/notes.md ~/code/fresh/flight-deck/tools/notes.md`"])
+
+    def test_without_a_remote_only_files_git_doesnt_track_are_named(self) -> None:
+        # Arrange
+        write(self.top, "tools/README.md", "the repo's own, or work: nothing upstream tells\n")
+        commit(self.top, "A folder at the top")
+        write(self.top, "skills/fd-new/SKILL.md", "mine\n")
+        report = fd.Report()
+
+        # Act
+        fd.migrate(False, report)
+
+        # Assert
+        told = [step for step in report.next_steps if "nothing installs these" in step]
+        self.assertEqual(told[0].split("then commit: ")[1],
+                         "`mv ~/code/dotfiles/skills/fd-new ~/code/dotfiles/flight-deck/skills/fd-new`")
 
     def test_a_platform_that_is_its_whole_repo_has_nothing_to_catch_up(self) -> None:
         # Arrange

@@ -137,14 +137,18 @@ def left_at_top(top: Path, folder: str, names: list[str]) -> dict[str, bool]:
     """@returns what to move into the folder to take the files at the top of the repo, among the
     names that moved, that nothing installs from there: work from before the move that a merge kept
     at its old path, such as a skill from commits that weren't pushed. Each is the first part of a
-    file's path the folder doesn't have yet, or the whole path when it has that too, with whether
-    git tracks any file in it. A file upstream has there is the repo's own, and so is the link to
-    the folder's hooks; Python's caches and Finder's folder settings are no one's."""
+    file's path the folder doesn't have yet and upstream has nothing under, or the whole path, with
+    whether git tracks any file in it. A file upstream has there is the repo's own, and so is the
+    link to the folder's hooks; Python's caches and Finder's folder settings are no one's."""
     def listed(*args: str) -> list[str]:
         return [path for path in git(top, *args, "--", *names).split("\0") if path]
 
-    upstream = set(listed("ls-tree", "-r", "-z", "--name-only", "@{u}"))
-    files = [(path, True) for path in listed("ls-files", "-z") if path not in upstream]
+    # Without an upstream, the remote's default branch stands in for it; without either, nothing
+    # tells a tracked file of the repo's own from work, so only untracked files count.
+    base = next((ref for ref in ("@{u}", "origin/HEAD")
+                 if git(top, "rev-parse", "--verify", "--quiet", ref)), "")
+    upstream = set(listed("ls-tree", "-r", "-z", "--name-only", base)) if base else set()
+    files = [(path, True) for path in listed("ls-files", "-z") if base and path not in upstream]
     files += [(path, False) for path in listed("ls-files", "-z", "--others", "--exclude-standard")]
     found: dict[str, bool] = {}
     for path, tracked in files:
@@ -153,9 +157,22 @@ def left_at_top(top: Path, folder: str, names: list[str]) -> dict[str, bool]:
                 or here.is_symlink() and Path(os.path.realpath(here)).is_relative_to(top / folder)):
             continue
         heads = ("/".join(parts[:n]) for n in range(1, len(parts) + 1))
-        unit = next((head for head in heads if not os.path.lexists(top / folder / head)), path)
+        unit = next((head for head in heads if not os.path.lexists(top / folder / head)
+                     and not any(own.startswith(f"{head}/") for own in upstream)), path)
         found[unit] = found.get(unit, False) or tracked
     return found
+
+
+def move_into(top: Path, shown: str, folder: str, unit: str, tracked: bool) -> str:
+    """@returns how to move a part of the repo's top into the same place in the folder: by git when
+    it tracks any of it, creating the folders it goes into when the folder lacks them."""
+    if os.path.lexists(top / folder / unit):
+        return f"fold `{unit}` into the folder's own"
+    parent = Path(folder, unit).parent
+    make = "" if (top / parent).is_dir() else f"mkdir -p {shown}/{parent} && "
+    move = (f"git -C {shown} mv {unit} {folder}/{unit}" if tracked
+            else f"mv {shown}/{unit} {shown}/{folder}/{unit}")
+    return f"`{make}{move}`"
 
 
 def plugin_source(top: Path) -> str:
@@ -207,10 +224,7 @@ def plan(ctx) -> list:
                               clear))
     left = left_at_top(top, folder, MOVED)
     if left:
-        shown = ctx.shown(top)
-        moves = [f"fold `{unit}` into the folder's own" if os.path.lexists(top / folder / unit)
-                 else f"`git -C {shown} mv {unit} {folder}/{unit}`" if tracked
-                 else f"`mv {shown}/{unit} {shown}/{folder}/{unit}`"
+        moves = [move_into(top, ctx.shown(top), folder, unit, tracked)
                  for unit, tracked in left.items()]
         more = f", and {len(moves) - 10} more like them" if len(moves) > 10 else ""
         steps.append(ctx.tell(

@@ -96,9 +96,11 @@ Note each repo's `HEAD` first: Steps 6 and 7 act on what the round brought in or
 catches this machine's own files up with it, saying what it did. It stops on what needs the user;
 pass that on, and don't run Step 6 until it's done.
 
-A fetch that reports a `(forced update)` means upstream's history was rewritten: don't pull. Stop
-and ask the user, since a merge brings back the commits the rewrite replaced, and the next push
-publishes them again. `flight-deck start` refuses that pull too, even when an earlier fetch saw it.
+A rewritten upstream stops the round. The fetch reports a force-push as `(forced update)`, and
+`git reflog @{u}` keeps one an earlier fetch saw, as `forced-update`. After one,
+`git log --oneline @{u}..HEAD` lists what a merge would keep from here: anything beyond this
+machine's own unpushed work is the history the rewrite replaced. Don't pull, since a merge brings it
+back and the next push publishes it again: stop and ask the user. `flight-deck start` refuses too.
 
 Clean, nothing to push, and nothing pulled → stop: nothing to land. That is the common outcome. A
 pull with nothing else → Step 6.

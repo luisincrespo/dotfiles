@@ -217,14 +217,15 @@ def pull(repo: Path, label: str, dry: bool, report: Report) -> None:
         report.needs_you.append(f"{label}: couldn't reach its remote, so not pulled")
         return
     # Asked even when there's nothing new: a merge by hand may have brought the old history back.
-    old = replaced_upstream(repo)
-    if old:
+    replaced = replaced_upstream(repo)
+    if replaced:
         report.needs_you.append(
             f"{label}: upstream was force-pushed, and this checkout still holds commits it "
             "replaced, so nothing was pulled: a merge would bring them back, and a push would "
             "publish them again. Note your own commits that never reached upstream, if any "
-            f"(`git -C {repo} log --oneline HEAD --not @{{u}} {old[:12]}`), then "
-            f"`git -C {repo} reset --keep @{{u}}` and cherry-pick them back")
+            f"(`git -C {repo} log --oneline --no-merges HEAD --not @{{u}} "
+            f"{' '.join(old[:12] for old in replaced)}`), then `git -C {repo} reset --keep @{{u}}` "
+            "and cherry-pick them back")
         return
     behind = int(out(repo, "rev-list", "--count", "HEAD..@{u}") or 0)
     if not behind:
@@ -255,25 +256,24 @@ def pull(repo: Path, label: str, dry: bool, report: Report) -> None:
     report.done.append(f"{label}: pulled {behind} commit(s)" + (f" ({'; '.join(notes)})" if notes else ""))
 
 
-def replaced_upstream(repo: Path) -> str:
-    """@returns a commit a force-push took off the upstream branch that this checkout still holds,
-    or "" when there's none. The remote branch's reflog remembers each forced update a fetch saw,
-    as long as git keeps it: 90 days by default."""
+def replaced_upstream(repo: Path) -> list[str]:
+    """@returns the tips force-pushes took off the upstream branch, when this checkout still holds a
+    commit of theirs upstream doesn't have; else none. The remote branch's reflog remembers each
+    forced update a fetch saw, as long as git keeps it: 90 days by default."""
     branch = out(repo, "rev-parse", "--symbolic-full-name", "@{u}")
     if not branch:
-        return ""
+        return []
+    replaced = []
     for line in out(repo, "log", "--walk-reflogs", "--format=%gD %gs", branch).splitlines():
         entry = re.match(r"\S+@\{(\d+)\} .*\bforced-update$", line)
-        if not entry:
-            continue
         # What an update replaced is the next older entry; past the oldest, that one's old value.
-        old = out(repo, "rev-parse", "--verify", "--quiet",
-                  f"{branch}@{{{int(entry[1]) + 1}}}^{{commit}}")
-        bases = out(repo, "merge-base", "--all", "HEAD", old).split() if old else []
-        if any(git(repo, "merge-base", "--is-ancestor", base, "@{u}").returncode == 1
-               for base in bases):
-            return old
-    return ""
+        old = entry and out(repo, "rev-parse", "--verify", "--quiet",
+                            f"{branch}@{{{int(entry[1]) + 1}}}^{{commit}}")
+        if old:
+            replaced.append(old)
+    held = any(git(repo, "merge-base", "--is-ancestor", base, "@{u}").returncode == 1
+               for old in replaced for base in out(repo, "merge-base", "--all", "HEAD", old).split())
+    return replaced if held else []
 
 
 def skills_changed(repo: Path, kind: str) -> list[str]:
