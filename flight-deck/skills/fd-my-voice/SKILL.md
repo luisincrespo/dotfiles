@@ -30,7 +30,7 @@ builds it up from their corrections. Their own files go at the same paths in the
 companion repo, which `install.sh` links in place of these.
 
 > **Standing rule — this skill's files are public-shaped.** `SKILL.md` and everything in `refs/`
-> live in a portable dotfiles repo that travels between machines and employers. **Nothing
+> live in Flight Deck and its companion, which travel between machines and employers. **Nothing
 > identifying may be written into them, ever** — not a real person's name or handle, org, repo,
 > product, internal host, channel, ticket id, or proprietary identifier. Anonymize as you write
 > (see Step 4.3); never append raw and plan to clean it later. This applies even when the message
@@ -98,8 +98,8 @@ records it with this step.
    - **What changed** — one line on the tone shift, so the lesson is explicit.
 2. If it reveals a new or sharper rule, **apply the edit to the companion's `refs/principles.md` and say what you changed** (the line, new or changed), unless it's consequential as `../fd-deliver/refs/self-educate.md` defines it; prefer refining an existing line over adding one. It's the personal layer, so it's yours to write; the public checkout's copy is a neutral default that only the Air Boss changes, and with no companion copy the rule goes to the Air Boss's inbox (`../fd-deliver/refs/self-educate.md`). The step-1 ✅ example append needs no approval — it's their own approved words.
 
-3. **Anonymize as you write it — before it lands on disk.** These files live in a portable dotfiles
-   repo that travels between machines and employers, so an entry must never carry confidential
+3. **Anonymize as you write it — before it lands on disk.** These files live in Flight Deck and its
+   companion, which travel between machines and employers, so an entry must never carry confidential
    detail. While appending, replace:
    - **People** → placeholder first names and handles (`Sam`, `Jordan`, `@sam`), never real ones.
      Take them, group handles included, from Flight Deck's `.githooks/placeholder-roster.txt` in the

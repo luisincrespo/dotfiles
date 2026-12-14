@@ -275,17 +275,14 @@ done
 
 echo
 echo "Config:"
-# A companion makes the rules its own one of two ways. AGENTS.yours.md adds to this repo's: the two
-# are joined into ~/.agents/AGENTS.md, so this repo's later rules still arrive. AGENTS.md replaces
-# them whole, linked in place of this repo's; it should keep the rules the skills cite by number
-# (`flight-deck reconcile` names any it drops), or those point at nothing. With both, AGENTS.md wins.
+# A companion adds to this repo's rules; it can't replace them, since the skills lean on them and
+# cite some by number. Its AGENTS.yours.md is joined after them into ~/.agents/AGENTS.md, so this
+# repo's later rules still arrive. An AGENTS.md of its own isn't read (migration 0009).
 rules="${REPO_ROOT}/AGENTS.md"
 if [[ -f "${PRIVATE_ROOT}/AGENTS.md" ]]; then
-  rules="${PRIVATE_ROOT}/AGENTS.md"
-  if [[ -f "${PRIVATE_ROOT}/AGENTS.yours.md" ]]; then
-    log "SKIPPED   ${PRIVATE_ROOT/#$HOME/$TILDE}/AGENTS.yours.md: the companion's AGENTS.md replaces the rules whole, so this isn't added"
-  fi
-elif [[ -f "${PRIVATE_ROOT}/AGENTS.yours.md" ]]; then
+  log "SKIPPED   ${PRIVATE_ROOT/#$HOME/$TILDE}/AGENTS.md: rules of yours go in AGENTS.yours.md, after these"
+fi
+if [[ -f "${PRIVATE_ROOT}/AGENTS.yours.md" ]]; then
   rules="${JOINED_RULES}"
   if (( DRY_RUN )); then
     log "would: join AGENTS.md and the companion's AGENTS.yours.md into ${JOINED_RULES/#$HOME/$TILDE}"

@@ -83,8 +83,8 @@ names with its fix:
   it replaces. You're told how many upstream commits you're missing, and how to read them.
 - **A setting upstream added.** Your `config.json` is never overwritten, so a new key is reported
   once, and its default applies until you set it.
-- **A rule the skills cite.** A companion `AGENTS.md` replaces the rules whole, and must keep the
-  numbered rules the skills cite. `AGENTS.yours.md` adds to them instead, and can't drop one.
+- **Rules in a companion `AGENTS.md`.** Nothing reads one: the skills lean on Flight Deck's rules,
+  and cite some by number, so yours go after them, in `AGENTS.yours.md`.
 
 ## Layout
 
@@ -175,8 +175,9 @@ collide with a pull here. Three ways in:
   reconcile` says when there are some, and how to read them.
 - **Add to a skill.** A `refs/yours.md` in the skill's folder is read after the skill's own files,
   and wins where they disagree. This repo never ships one, so the skill's later fixes still arrive.
-- **Add rules.** An `AGENTS.yours.md` is added after this repo's rules, so new ones still arrive
-  (number yours from 101, clear of these). An `AGENTS.md` of yours replaces them whole instead.
+- **Add rules.** An `AGENTS.yours.md` is added after Flight Deck's rules, so new ones still arrive
+  (number yours from 101, clear of these). Those can't be replaced: the skills lean on them, and
+  cite some by number.
 
 Machine-specific values (repo ids, hosts, the leak guard's denylist, review settings) are a third
 layer, in `~/.agents/local/`, which the installer seeds: see

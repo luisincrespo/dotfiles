@@ -540,10 +540,10 @@ Then:
 - Keep the bar high. Skip anything specific to this one PR — that's a fact, not a skill rule,
   and a memory feedback note may fit it better. A review procedure that recurs on one project is
   a project skill. If nothing generalizes, say so and change nothing.
-- **Keep the edit confidential-free.** This skill lives in a portable dotfiles repo that travels
-  between machines and employers, so an edit must never name a real person, private repo, internal
-  host, ticket id, or proprietary identifier. Capture the transferable *rule* and let the specifics
-  stay in the repo's own `CLAUDE.md` or a memory note, where they belong anyway.
+- **Keep the edit confidential-free.** This skill is part of Flight Deck, which is public and
+  travels between machines and employers, so an edit must never name a real person, private repo,
+  internal host, ticket id, or proprietary identifier. Capture the transferable *rule* and let the
+  specifics stay in the repo's own `CLAUDE.md` or a memory note, where they belong anyway.
 - **Log the review** as `../fd-usage-insights/refs/run-log.md` says, whether or not anything
   generalized. Each draft the user reworded or cut is a miss caught by the user.
 

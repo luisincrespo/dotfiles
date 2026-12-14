@@ -101,7 +101,7 @@ class PullTest(unittest.TestCase):
         report = fd.Report()
 
         # Act
-        fd.pull(self.mine, "dotfiles", False, report)
+        fd.pull(self.mine, "Flight Deck", False, report)
 
         # Assert
         self.assertIn("AGENTS.md", report.needs_you[0])
@@ -114,7 +114,7 @@ class PullTest(unittest.TestCase):
         report = fd.Report()
 
         # Act
-        fd.pull(self.mine, "dotfiles", False, report)
+        fd.pull(self.mine, "Flight Deck", False, report)
 
         # Assert
         self.assertEqual(report.needs_you, [])
@@ -128,7 +128,7 @@ class PullTest(unittest.TestCase):
         report = fd.Report()
 
         # Act
-        fd.pull(self.mine, "dotfiles", True, report)
+        fd.pull(self.mine, "Flight Deck", True, report)
 
         # Assert
         self.assertIn("would pull 1", report.done[0])
@@ -137,12 +137,12 @@ class PullTest(unittest.TestCase):
     def test_a_force_pushed_upstream_isnt_merged_while_this_checkout_holds_what_it_replaced(self) -> None:
         # Arrange: upstream drops a commit for another, which a merge would take without a conflict.
         self.advance("skills/b/SKILL.md", "b, with a secret")
-        fd.pull(self.mine, "dotfiles", False, fd.Report())
+        fd.pull(self.mine, "Flight Deck", False, fd.Report())
         replaced = self.rewrite("skills/c/SKILL.md", "c")
         report = fd.Report()
 
         # Act
-        fd.pull(self.mine, "dotfiles", False, report)
+        fd.pull(self.mine, "Flight Deck", False, report)
 
         # Assert
         self.assertIn("force-pushed", report.needs_you[0])
@@ -153,7 +153,7 @@ class PullTest(unittest.TestCase):
     def test_a_checkout_behind_the_commits_a_force_push_replaced_isnt_merged_either(self) -> None:
         # Arrange: this checkout merged the first of two commits, and fetched the second.
         self.advance("skills/b/SKILL.md", "b, with a secret")
-        fd.pull(self.mine, "dotfiles", False, fd.Report())
+        fd.pull(self.mine, "Flight Deck", False, fd.Report())
         held = sh(self.mine, "rev-parse", "HEAD").strip()
         self.advance("skills/c/SKILL.md", "c")
         sh(self.mine, "fetch", "--quiet")
@@ -162,7 +162,7 @@ class PullTest(unittest.TestCase):
         report = fd.Report()
 
         # Act
-        fd.pull(self.mine, "dotfiles", False, report)
+        fd.pull(self.mine, "Flight Deck", False, report)
 
         # Assert
         self.assertIn("force-pushed", report.needs_you[0])
@@ -172,9 +172,9 @@ class PullTest(unittest.TestCase):
         # Arrange: a merge by hand brought the first rewrite in over the history it replaced, a
         # commit of this checkout's own followed, and then upstream was rewritten again.
         self.advance("skills/b/SKILL.md", "b, with a secret")
-        fd.pull(self.mine, "dotfiles", False, fd.Report())
+        fd.pull(self.mine, "Flight Deck", False, fd.Report())
         self.rewrite("skills/c/SKILL.md", "c")
-        fd.pull(self.mine, "dotfiles", False, fd.Report())
+        fd.pull(self.mine, "Flight Deck", False, fd.Report())
         sh(self.mine, "merge", "--quiet", "--no-edit", "@{u}")
         write(self.mine, "skills/d/SKILL.md", "d")
         commit(self.mine, "mine")
@@ -182,7 +182,7 @@ class PullTest(unittest.TestCase):
         report = fd.Report()
 
         # Act
-        fd.pull(self.mine, "dotfiles", False, report)
+        fd.pull(self.mine, "Flight Deck", False, report)
 
         # Assert
         self.assertIn("force-pushed", report.needs_you[0])
@@ -198,7 +198,7 @@ class PullTest(unittest.TestCase):
         report = fd.Report()
 
         # Act
-        fd.pull(self.mine, "dotfiles", False, report)
+        fd.pull(self.mine, "Flight Deck", False, report)
 
         # Assert
         self.assertEqual(report.needs_you, [])
@@ -207,15 +207,15 @@ class PullTest(unittest.TestCase):
     def test_pulls_go_on_once_the_checkout_is_reset_to_the_rewritten_upstream(self) -> None:
         # Arrange
         self.advance("skills/b/SKILL.md", "b, with a secret")
-        fd.pull(self.mine, "dotfiles", False, fd.Report())
+        fd.pull(self.mine, "Flight Deck", False, fd.Report())
         self.rewrite("skills/b/SKILL.md", "b")
-        fd.pull(self.mine, "dotfiles", False, fd.Report())
+        fd.pull(self.mine, "Flight Deck", False, fd.Report())
         sh(self.mine, "reset", "--quiet", "--keep", "@{u}")
         self.advance("skills/c/SKILL.md", "c")
         report = fd.Report()
 
         # Act
-        fd.pull(self.mine, "dotfiles", False, report)
+        fd.pull(self.mine, "Flight Deck", False, report)
 
         # Assert
         self.assertEqual(report.needs_you, [])
@@ -298,9 +298,10 @@ class DriftTest(unittest.TestCase):
 
     def test_an_override_newer_than_upstream_is_quiet(self) -> None:
         # Arrange
-        write(self.public, "AGENTS.md", "rules")
-        commit(self.public, "rules", when=-300)
-        write(self.private, "AGENTS.md", "my rules")
+        style = "skills/fd-pr-review/refs/style.md"
+        write(self.public, style, "theirs")
+        commit(self.public, "theirs", when=-300)
+        write(self.private, style, "mine")
         commit(self.private, "mine", when=-100)
 
         # Act
@@ -322,16 +323,26 @@ class DriftTest(unittest.TestCase):
         # Assert
         self.assertEqual((first, second), (["b"], []))
 
-    def test_a_private_rules_file_missing_a_cited_rule_is_named(self) -> None:
-        # Arrange
-        cited = sorted(fd.cited_rules())
-        write(self.private, "AGENTS.md", "\n".join(f"{n}. rule" for n in range(1, 40) if n != cited[-1]))
+    def test_a_companions_own_rules_are_named_unread_once_the_migration_has_run(self) -> None:
+        write(self.public, "AGENTS.md", "1. a rule\n")
+        commit(self.public, "rules")
+        write(self.private, "AGENTS.md", "1. my rule\n")
+        for ran, named in ((False, False), (True, True)):
+            with self.subTest(ran=ran):
+                # Arrange
+                fd.save_machine_state(self.local, {"migrations": {fd.RULES_MIGRATION: "2026-01-01"}}
+                                      if ran else {})
+                report = fd.Report()
 
-        # Act
-        missing = fd.missing_cited_rules(self.private)
+                # Act
+                with mock.patch.object(fd, "PUBLIC", self.public), \
+                        mock.patch.dict(os.environ, {"AGENTS_LOCAL": str(self.local),
+                                                     "DOTFILES_PRIVATE": str(self.private)}):
+                    fd.drift(True, report, detail=True)
 
-        # Assert
-        self.assertEqual(missing, [cited[-1]])
+                # Assert
+                said = " ".join(report.needs_you)
+                self.assertEqual("your companion's AGENTS.md isn't read" in said, named)
 
 
 class ResumeTest(unittest.TestCase):
@@ -489,24 +500,6 @@ class AdoptTest(unittest.TestCase):
         self.assertIn("put the rules you added in AGENTS.yours.md in your companion", told)
         self.assertNotIn("no place in your companion", told)
         self.assertEqual((self.public / "AGENTS.md").read_text(), "1. a rule\n101. mine\n")
-
-
-    def test_rules_added_when_the_companion_replaces_them_are_told_what_hides_them(self) -> None:
-        # Arrange
-        write(self.private, "AGENTS.md", "1. my rule\n")
-        write(self.public, "AGENTS.md", "1. a rule\n")
-        commit(self.public, "rules")
-        write(self.public, "AGENTS.md", "1. a rule\n101. mine\n")
-
-        # Act
-        with self.adopting(), mock.patch("builtins.print") as said:
-            code = fd.adopt(["AGENTS.md"])
-
-        # Assert
-        told = " ".join(str(call.args[0]) for call in said.call_args_list)
-        self.assertEqual(code, 1)
-        self.assertIn("put the rules you added in AGENTS.yours.md", told)
-        self.assertIn("Your companion's AGENTS.md hides both", told)
 
 
 class ModeTest(unittest.TestCase):
@@ -1452,10 +1445,9 @@ class MigrateTest(unittest.TestCase):
         self.assertEqual(stuck, [])
         self.assertEqual(sh(self.private, "status", "--short"), "?? skills/fd-land/\n")
 
-    def test_a_companion_with_rules_of_its_own_is_told_they_changed(self) -> None:
+    def test_a_companion_file_citing_the_rules_is_told_they_changed(self) -> None:
         # Arrange
         self.ran_before("0006-rules-split")
-        write(self.private, "AGENTS.md", "1. my rule\n")
         write(self.private, "AGENTS.yours.md", "101. mine\n")
         write(self.private, "skills/fd-write-code/refs/principles.md", "Tests follow global rule 1.\n")
         commit(self.private, "mine", when=-10**8)
@@ -1467,15 +1459,13 @@ class MigrateTest(unittest.TestCase):
         # Assert
         told = " ".join(line for line in report.next_steps if line.startswith("0006"))
         self.assertEqual(stuck, [])
-        self.assertIn("your companion's AGENTS.md replaces the platform's rules whole", told)
-        self.assertIn("your AGENTS.yours.md isn't read either", told)
         self.assertIn("skills/fd-write-code/refs/principles.md cites the platform's rules", told)
+        self.assertNotIn("AGENTS.yours.md", told)
         self.assertIn("0006-rules-split", self.ran())
 
     def test_rules_written_after_the_split_hear_nothing_of_it(self) -> None:
         # Arrange
         self.ran_before("0006-rules-split")
-        write(self.private, "AGENTS.md", "# Flight Deck rules\n\n1. my rule\n")
         write(self.private, "AGENTS.yours.md", "101. mine, after AGENTS.md rule 3\n")
         commit(self.private, "mine")
         report = fd.Report()
@@ -1487,41 +1477,11 @@ class MigrateTest(unittest.TestCase):
         self.assertEqual(stuck, [])
         self.assertEqual([line for line in report.next_steps if line.startswith("0006")], [])
 
-    def test_an_old_copy_of_the_rules_edited_since_the_split_is_still_told(self) -> None:
-        # Arrange
-        self.ran_before("0006-rules-split")
-        write(self.private, "AGENTS.md", "1. my rule\n")
-        commit(self.private, "the rules, copied before the split", when=-10**8)
-        write(self.private, "AGENTS.md", "1. my rule, edited since\n")
-        commit(self.private, "an edit since")
-        report = fd.Report()
-
-        # Act
-        stuck = fd.migrate(False, report)
-
-        # Assert
-        told = " ".join(line for line in report.next_steps if line.startswith("0006"))
-        self.assertEqual(stuck, [])
-        self.assertIn("your companion's AGENTS.md replaces the platform's rules whole", told)
-
-    def test_rules_the_companion_never_committed_are_told_too(self) -> None:
-        # Arrange
-        self.ran_before("0006-rules-split")
-        write(self.private, "AGENTS.md", "1. my rule\n")
-        report = fd.Report()
-
-        # Act
-        stuck = fd.migrate(False, report)
-
-        # Assert
-        told = " ".join(line for line in report.next_steps if line.startswith("0006"))
-        self.assertEqual(stuck, [])
-        self.assertIn("your companion's AGENTS.md replaces the platform's rules whole", told)
-
-    def test_old_rules_a_migration_renamed_in_since_are_still_told_they_changed(self) -> None:
+    def test_a_citation_a_migration_renamed_in_since_is_still_told_the_rules_changed(self) -> None:
         # Arrange
         self.ran_before("0005-fd-land")
-        write(self.private, "AGENTS.md", "13. Leave the lesson; don't run maintain-dotfiles.\n")
+        write(self.private, "AGENTS.yours.md", "101. Leave the lesson; don't run maintain-dotfiles "
+                                               "(global rule 13).\n")
         commit(self.private, "mine", when=-10**8)
         report = fd.Report()
 
@@ -1531,9 +1491,9 @@ class MigrateTest(unittest.TestCase):
         # Assert
         told = " ".join(line for line in report.next_steps if line.startswith("0006"))
         self.assertEqual(stuck, [])
-        self.assertEqual((self.private / "AGENTS.md").read_text(),
-                         "13. Leave the lesson; don't run fd-land.\n")
-        self.assertIn("your companion's AGENTS.md replaces the platform's rules whole", told)
+        self.assertEqual((self.private / "AGENTS.yours.md").read_text(),
+                         "101. Leave the lesson; don't run fd-land (global rule 13).\n")
+        self.assertIn("AGENTS.yours.md cites the platform's rules", told)
 
     def test_a_companion_without_rules_of_its_own_hears_nothing_of_them(self) -> None:
         # Arrange
@@ -1545,8 +1505,82 @@ class MigrateTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(stuck, [])
-        self.assertEqual([line for line in report.next_steps if line.startswith("0006")], [])
+        self.assertEqual([line for line in report.next_steps + report.needs_you
+                          if line.startswith(("0006", "0009"))], [])
         self.assertIn("0006-rules-split", self.ran())
+        self.assertIn(fd.RULES_MIGRATION, self.ran())
+
+    def test_rules_that_replaced_the_platforms_wait_for_the_user_to_move_them(self) -> None:
+        for committed in (True, False):
+            with self.subTest(committed=committed):
+                # Arrange
+                self.ran_before(fd.RULES_MIGRATION)
+                write(self.private, "AGENTS.md", "1. my rule\n")
+                if committed:
+                    commit(self.private, "my rules")
+                report = fd.Report()
+
+                # Act
+                stuck = fd.migrate(False, report)
+                pending = fd.migrate(False, fd.Report(), check=True)
+
+                # Assert
+                asked = " ".join(line for line in report.needs_you if line.startswith("0009"))
+                self.assertEqual((stuck, pending), ([fd.RULES_MIGRATION], [fd.RULES_MIGRATION]))
+                self.assertIn("move your own rules from it into AGENTS.yours.md", asked)
+                self.assertIn(f"diff {fd.PUBLIC / 'AGENTS.md'} {self.private / 'AGENTS.md'}", asked)
+                self.assertNotIn(fd.RULES_MIGRATION, self.ran())
+                sh(self.private, "rm", "-q", "--cached", "--ignore-unmatch", "AGENTS.md")
+                (self.private / "AGENTS.md").unlink()
+
+    def test_rules_in_a_companion_folder_git_doesnt_track_wait_too(self) -> None:
+        # Arrange
+        self.ran_before(fd.RULES_MIGRATION)
+        folder = self.home / "rules-only"
+        write(folder, "AGENTS.md", "1. my rule\n")
+        report = fd.Report()
+
+        # Act
+        with mock.patch.dict(os.environ, {"DOTFILES_PRIVATE": str(folder)}):
+            stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(stuck, [fd.RULES_MIGRATION])
+        self.assertIn("move your own rules from it into AGENTS.yours.md", " ".join(report.needs_you))
+
+    def test_a_copy_of_the_platforms_rules_is_only_told_to_go(self) -> None:
+        # Arrange
+        self.ran_before(fd.RULES_MIGRATION)
+        write(self.private, "AGENTS.md", (fd.PUBLIC / "AGENTS.md").read_text() + "\n")
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        told = " ".join(line for line in report.next_steps if line.startswith("0009"))
+        self.assertEqual((stuck, report.needs_you), ([], []))
+        self.assertIn("a copy of the platform's rules, and isn't read now: delete it", told)
+        self.assertIn(fd.RULES_MIGRATION, self.ran())
+
+    def test_rules_moved_out_of_the_companions_agents_md_let_it_run(self) -> None:
+        # Arrange
+        self.ran_before(fd.RULES_MIGRATION)
+        write(self.private, "AGENTS.md", "1. my rule\n")
+        commit(self.private, "my rules")
+        fd.migrate(False, fd.Report())
+        sh(self.private, "rm", "-q", "AGENTS.md")
+        write(self.private, "AGENTS.yours.md", "101. my rule\n")
+        commit(self.private, "my rules, after the platform's")
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(stuck, [])
+        self.assertEqual(report.needs_you, [])
+        self.assertIn(fd.RULES_MIGRATION, self.ran())
 
 
 class FolderMoveTest(unittest.TestCase):

@@ -3,8 +3,8 @@
 
 Reads, over the last N days: the run log `log_run.py` writes (the rules that changed a run, and
 what slipped past), the review pass log `fd-self-review` writes, the Claude Code transcripts (how
-often each skill ran, in how many sessions, and the tokens spent under it), and the dotfiles
-history (the lessons and trims landed per skill).
+often each skill ran, in how many sessions, and the tokens spent under it), and the history
+of Flight Deck and its companion (the lessons and trims landed per skill).
 
 Usage:
     report.py [--days N] [--skill NAME] [--out FILE]
@@ -89,7 +89,7 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     until = datetime.now(timezone.utc)
     since = until - timedelta(days=args.days)
-    repos = dotfiles_repos()
+    repos = platform_repos()
     ours = our_skills(repos)
     name = renamed(ours)
     activity: dict[str, SkillActivity] = defaultdict(SkillActivity)
@@ -127,7 +127,7 @@ def git_out(repo: Path, *args: str) -> str:
     return run.stdout.strip() if run.returncode == 0 else ""
 
 
-def dotfiles_repos() -> list[Path]:
+def platform_repos() -> list[Path]:
     """Locate Flight Deck's folder and its private companion, the way `install.sh` does: the
     companion sits beside the main checkout of the repo the folder is in.
 
@@ -141,7 +141,7 @@ def dotfiles_repos() -> list[Path]:
 
 
 def our_skills(repos: Iterable[Path]) -> dict[str, bool]:
-    """Name the skills the dotfiles repos hold, and say which log their runs.
+    """Name the skills Flight Deck and its companion hold, and say which log their runs.
 
     @param repos: the repos.
     @returns each skill's folder name, with whether its `SKILL.md` points at the run log.
@@ -161,7 +161,7 @@ def renamed(ours: dict[str, bool]) -> Callable[[str], str]:
     Logs, transcripts and history from before the rename name the skills the old way, and a report
     over a window that spans it should count one skill once.
 
-    @param ours: the skills the dotfiles repos hold now.
+    @param ours: the skills Flight Deck and its companion hold now.
     @returns a function giving a skill's current name: its new name when that's one of ours and the
         old one isn't, else the name as given.
     """
@@ -234,7 +234,7 @@ def scan_transcripts(since: datetime) -> dict[str, SkillActivity]:
 def skill_edits(repos: Iterable[Path], since: datetime) -> dict[str, Counter]:
     """Count the commits that changed each skill, as lessons or trims.
 
-    @param repos: the dotfiles repos.
+    @param repos: Flight Deck and its companion.
     @param since: the start of the window.
     @returns each skill's counts under "lessons" and "trims".
     """
@@ -260,7 +260,7 @@ def skill_edits(repos: Iterable[Path], since: datetime) -> dict[str, Counter]:
 def skill_of(path: str) -> str:
     """Name the skill a repo path belongs to.
 
-    @param path: a path relative to a dotfiles repo.
+    @param path: a path relative to Flight Deck's folder or its companion.
     @returns the skill's folder name, or "" when the path is in none.
     """
     for folder in SKILL_FOLDERS:
@@ -299,7 +299,7 @@ def render(
     @param runs: all the run log's entries, which date when logging began.
     @param passes: the pass log's entries in the window.
     @param edits: each skill's lessons and trims landed in the window.
-    @param ours: the skills the dotfiles repos hold, with whether each logs its runs.
+    @param ours: the skills Flight Deck and its companion hold, with whether each logs its runs.
     @returns the report, in Markdown.
     """
     log_start = min((run["_at"] for run in runs), default=None)

@@ -75,8 +75,13 @@ entry ending in `/` is a folder, each file in it a taste file of its own."""
 
 _CITED_RULE = re.compile(r"(?:global|`AGENTS\.md`)\s+rule\s+(\d+)")
 
-OVERLAID = ("skills/", "AGENTS.md")
-"""Where a private file replaces the public one at its path. The stable settings merge instead."""
+OVERLAID = ("skills/",)
+"""Where a private file replaces the public one at its path. The stable settings merge instead, and
+the rules can't be replaced: the companion's AGENTS.yours.md goes after them."""
+
+RULES_MIGRATION = "0009-companion-rules"
+"""The migration that stopped a companion's AGENTS.md replacing the rules. Until it has run, it
+says what to do with one itself."""
 
 FETCH_TIMEOUT = 60
 
@@ -339,6 +344,8 @@ class Context:
         self.public = PUBLIC
         private = private_root()
         self.private = private if is_repo(private) else None
+        self.private_folder = private
+        """Where the companion is looked for, as the installer does, whether or not it's a repo."""
         self.local = local_dir()
         self.home = HOME
         self.check = check
@@ -819,9 +826,7 @@ def undriven_tasks(paused_sessions: Optional[set[str]] = None,
 
 def rules_files() -> set[Path]:
     """@returns the files the rules sessions start with are built from, in both repos."""
-    private = private_root()
-    return {(PUBLIC / "AGENTS.md").resolve(), (private / "AGENTS.md").resolve(),
-            (private / "AGENTS.yours.md").resolve()}
+    return {(PUBLIC / "AGENTS.md").resolve(), (private_root() / "AGENTS.yours.md").resolve()}
 
 
 def stale_sessions(files: list[str], report: Report) -> None:
@@ -945,15 +950,6 @@ def rule_numbers(text: str) -> set[int]:
     return {int(n) for n in re.findall(r"^\s*(\d+)\.\s", text, re.M)}
 
 
-def missing_cited_rules(private: Path) -> list[int]:
-    """@returns the rules the skills cite by number that a private rules file doesn't have."""
-    rules = private / "AGENTS.md"
-    if not rules.is_file():
-        return []
-    have = rule_numbers(rules.read_text(encoding="utf-8"))
-    return sorted(n for n in cited_rules() if n not in have)
-
-
 def can_push(repo: Path) -> Optional[bool]:
     """@returns whether the user can push to the repo's GitHub origin; None when that can't be told."""
     match = re.search(r"github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?$", out(repo, "remote", "get-url", "origin"))
@@ -1061,8 +1057,8 @@ def drift(dry: bool, report: Report, detail: bool) -> None:
         # Unset, and not told by GitHub either, counts as someone else's: nothing goes upstream
         # until the mode says it's yours.
         if who == "maintainer":
-            report.done.append(f"{len(edits)} local edit(s) in the dotfiles repo, which the Air Boss "
-                               "(its fd-maintain watch) lands")
+            report.done.append(f"{len(edits)} local edit(s) in the public checkout, which the Air "
+                               "Boss (its fd-maintain watch) lands")
         else:
             if who is None:
                 report.needs_you.append(
@@ -1091,20 +1087,19 @@ def drift(dry: bool, report: Report, detail: bool) -> None:
     if keys:
         report.next_steps.append(f"new settings you haven't set (defaults apply until you do): "
                                  f"{', '.join(keys)}. See ~/.agents/local/config.example.json")
-    missing = missing_cited_rules(private)
-    if missing:
-        report.needs_you.append(f"your private AGENTS.md has no rule {', '.join(map(str, missing))}, "
-                                "which the skills cite by number")
+    # Not while the migration is still to run here: it asks this itself.
+    if (private / "AGENTS.md").is_file() \
+            and RULES_MIGRATION in machine_state(local).get("migrations", {}):
+        report.needs_you.append("your companion's AGENTS.md isn't read, since the platform's rules "
+                                "can't be replaced: move your own rules from it into "
+                                "AGENTS.yours.md, numbered from 101, and delete it")
 
 
 def keep_your_rules() -> str:
     """@returns how to keep rules the user added to the platform's AGENTS.md."""
-    hidden = " Your companion's AGENTS.md hides both the platform's rules and AGENTS.yours.md while " \
-        "it's there: move your own rules from it too, and delete it." \
-        if (private_root() / "AGENTS.md").is_file() else ""
     return ("To keep yours, put the rules you added in AGENTS.yours.md in your companion, numbered "
             "from 101, which the installer adds after the platform's; then restore this one: "
-            f"`git -C {PUBLIC} checkout -- AGENTS.md`.{hidden}")
+            f"`git -C {PUBLIC} checkout -- AGENTS.md`.")
 
 
 def drift_in_platform(edits: list[str], report: Report) -> None:
@@ -1360,7 +1355,7 @@ def main(argv: list[str]) -> int:
     if command == "start":
         if "--no-pull" not in flags:
             before = (PUBLIC / "bin" / "flight-deck").read_bytes()
-            pull(PUBLIC, "dotfiles", dry, report)
+            pull(PUBLIC, "Flight Deck", dry, report)
             pull(private_root(), "private companion", dry, report)
             pull_state(dry, report)
             if not dry and (PUBLIC / "bin" / "flight-deck").read_bytes() != before:

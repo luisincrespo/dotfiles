@@ -159,7 +159,7 @@ Without a backend each of these is a no-op that says so, so a skill can always c
 ## Hard constraints
 
 - Never choose a backend, create a store or grant a harness access without the user's go.
-- Never point a backend at a public repo, this public dotfiles repo, or a store others can write.
+- Never point a backend at a public repo, Flight Deck's own repo, or a store others can write.
 - Never put a secret in shared state, and never pass a credential to `state.py` or a program.
 - Never carry shared state through a session: no backend that breaks *Scripts move the state, never
   the session*, and no step that reads the whole shared set into the conversation.
