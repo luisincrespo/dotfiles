@@ -110,6 +110,9 @@ that has it.
 **Catch-up notes.** A `*-session-catch-up.md` note names sessions started before a change: catch
 them up as `fd-own`'s *The Air Boss* says.
 
+**After-pulling notes.** An `*-after-pulling*.md` note lists what the changes `flight-deck start`
+pulled say to do after pulling. Do its items as `fd-land` Step 6 does them, then delete the note.
+
 ## Step 2 — Land what's pending
 
 Run `fd-land`, passing the files Step 1 wrote: they're this round's own and complete, so its hold

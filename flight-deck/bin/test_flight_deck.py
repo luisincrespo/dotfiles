@@ -99,9 +99,18 @@ class PullTest(unittest.TestCase):
         commit(self.theirs, "first")
         sh(self.theirs, "push", "--quiet", "origin", "HEAD:main")
         subprocess.run(["git", "clone", "--quiet", str(upstream), str(self.mine)], check=True)
+        self.local = root / "local"
+        self.inbox = fd.air_boss_folder(self.local) / "inbox"
+        local = mock.patch.dict(os.environ, {"AGENTS_LOCAL": str(self.local)})
+        local.start()
+        self.addCleanup(local.stop)
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
+
+    def with_an_air_boss(self) -> None:
+        config = {"flight_deck": {"air_boss": {"name": "air-boss"}}}
+        write(self.local, "config.json", json.dumps(config))
 
     def advance(self, path: str, text: str) -> None:
         write(self.theirs, path, text)
@@ -121,6 +130,9 @@ class PullTest(unittest.TestCase):
 
     ENTRY = ("# Skills say what they changed\n\nEach skill now ends with a line.\n\n"
              "## After pulling\n\n- Re-read `fd-land`\n  before its next round.\n- Run `flight-deck sync`.\n")
+    STEPS = ['after pulling "Skills say what they changed": Re-read `fd-land` before its next '
+             'round.', 'after pulling "Skills say what they changed": Run `flight-deck sync`.']
+    """The next steps a pull of ENTRY names."""
 
     def as_flight_deck(self):
         """@returns a patch under which this checkout is Flight Deck's."""
@@ -188,9 +200,52 @@ class PullTest(unittest.TestCase):
                 # Assert
                 verb = "would bring" if dry else "brought"
                 self.assertIn(f"Flight Deck {verb}: Skills say what they changed", report.done)
-                self.assertEqual(report.next_steps, [] if dry else [
-                    'after pulling "Skills say what they changed": Re-read `fd-land` before its next round.',
-                    'after pulling "Skills say what they changed": Run `flight-deck sync`.'])
+                self.assertEqual(report.next_steps, [] if dry else self.STEPS)
+                self.assertFalse(self.inbox.exists())  # no Air Boss here to leave a note
+
+    def test_a_pull_leaves_the_air_boss_a_note_of_what_to_do_after(self) -> None:
+        self.advance("changes/2026-12-14-2234.md", self.ENTRY)
+        self.with_an_air_boss()
+        for dry in (True, False):  # the dry run first, since it leaves the pull to do
+            with self.subTest(dry=dry):
+                # Arrange
+                report = fd.Report()
+
+                # Act
+                with self.as_flight_deck():
+                    fd.pull(self.mine, "Flight Deck", dry, report)
+
+                # Assert
+                notes = sorted(self.inbox.glob("*.md")) if self.inbox.is_dir() else []
+                if dry:
+                    self.assertEqual(notes, [])
+                    self.assertEqual(report.next_steps, [
+                        "would leave the Air Boss a note in its inbox of what to do after pulling "
+                        '"Skills say what they changed"'])
+                else:
+                    self.assertEqual(len(notes), 1)
+                    self.assertRegex(notes[0].name, r"^\d{8}T\d{6}Z-after-pulling\.md$")
+                    text = notes[0].read_text(encoding="utf-8")
+                    self.assertIn("## Skills say what they changed\n\n- Re-read `fd-land` before "
+                                  "its next round.\n- Run `flight-deck sync`.\n", text)
+                    self.assertEqual(report.next_steps, self.STEPS + [
+                        "the Air Boss does these from the note it has in its inbox "
+                        f"({notes[0].name})"])
+
+    def test_entries_with_nothing_to_do_after_pulling_leave_the_air_boss_no_note(self) -> None:
+        # Arrange
+        self.advance("changes/2026-12-14-2234.md", "# A change\n\nWhat it does.\n")
+        self.with_an_air_boss()
+        report = fd.Report()
+
+        # Act
+        with self.as_flight_deck():
+            fd.pull(self.mine, "Flight Deck", False, report)
+
+        # Assert
+        self.assertIn("Flight Deck brought: A change", report.done)
+        self.assertEqual(report.next_steps, [])
+        self.assertFalse(self.inbox.exists())
 
     def test_the_companion_s_pull_reads_no_changelog(self) -> None:
         # Arrange

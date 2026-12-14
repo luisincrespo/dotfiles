@@ -6,6 +6,8 @@ that needs a decision, listing it under "Needs you" instead. In order, it:
 
 1. pulls this repo and the private companion, merging, never rebasing, and leaves a repo alone when
    upstream changed a file edited here, or was force-pushed past commits this checkout still holds;
+   names the changelog entries it pulled, and leaves the Air Boss a note of what they say to do
+   after pulling;
 2. pulls the shared state, when the user chose a backend (the `fd-shared-state` skill);
 3. catches this machine up with the breaking changes it pulled (`migrate`): each one in
    `migrations/` that hasn't run here, so renames and moves upstream reach your companion, your
@@ -290,6 +292,7 @@ def pull(repo: Path, label: str, dry: bool, report: Report) -> None:
     if dry:
         report.done.append(f"{label}: would pull {behind} commit(s)")
         report.done += [f"{label} would bring: {entry.title}" for entry in brought]
+        after_pulling(brought, dry, report)
         return
     merged = git(repo, "merge", "--no-edit", "--quiet", "@{u}")
     if merged.returncode != 0:
@@ -301,9 +304,7 @@ def pull(repo: Path, label: str, dry: bool, report: Report) -> None:
     notes += [f"removed: {', '.join(removed)}"] if removed else []
     report.done.append(f"{label}: pulled {behind} commit(s)" + (f" ({'; '.join(notes)})" if notes else ""))
     report.done += [f"{label} brought: {entry.title}" for entry in brought]
-    for entry in brought:
-        report.next_steps += [f"after pulling \"{entry.title}\": {item}"
-                              for item in entry.section("After pulling")]
+    after_pulling(brought, dry, report)
 
 
 def replaced_upstream(repo: Path) -> list[str]:
@@ -791,6 +792,47 @@ def hand_over(stale: dict[str, tuple[str, Step]], dry: bool, report: Report) -> 
         "itself, and the running ones once you say" + (
             ". It's paused for the day itself, so it reads the note once you're back; to catch "
             "them up now, run `flight-deck catch-up`" if paused else ""))
+
+
+AFTER_PULLING = "after-pulling"
+"""What the Air Boss's notes of a pull's *After pulling* items are named for, after their
+timestamp."""
+
+
+def after_pulling(brought: list[Entry], dry: bool, report: Report) -> None:
+    """Pass on what the pulled changelog entries say to do after pulling: as next steps, and, when
+    there's an Air Boss, in a note in its inbox too, since its next round finds nothing incoming to
+    read them from. `fd-maintain` Step 1 does the note's items, then deletes it.
+
+    The note is a new file each pull, so two writers never share one.
+    """
+    steps = [(entry.title, items) for entry in brought
+             if (items := entry.section("After pulling"))]
+    if not steps:
+        return
+    local = local_dir()
+    boss = (machine_config(local).get("flight_deck") or {}).get("air_boss")
+    if dry:
+        if boss:
+            titles = ", ".join(f"\"{title}\"" for title, _ in steps)
+            report.next_steps.append("would leave the Air Boss a note in its inbox of what to do "
+                                     f"after pulling {titles}")
+        return
+    report.next_steps += [f"after pulling \"{title}\": {item}" for title, items in steps
+                          for item in items]
+    if boss:
+        note = new_file(air_boss_folder(local) / "inbox", AFTER_PULLING, after_pulling_text(steps))
+        report.next_steps.append("the Air Boss does these from the note it has in its inbox "
+                                 f"({note.name})")
+
+
+def after_pulling_text(steps: list[tuple[str, list[str]]]) -> str:
+    """@returns a note of what to do after a pull: each entry's title, then its items."""
+    listed = "\n\n".join(f"## {title}\n\n" + "\n".join(f"- {item}" for item in items)
+                         for title, items in steps)
+    return ("# After pulling\n\n`flight-deck start` pulled these changes to Flight Deck. Do what "
+            "each says to do after pulling, as `fd-land` Step 6 does, keeping any that waits on "
+            f"the user in your notes, then delete this note (`fd-maintain` Step 1).\n\n{listed}\n")
 
 
 def changes(incoming: bool) -> int:

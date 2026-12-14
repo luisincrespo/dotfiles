@@ -39,3 +39,10 @@ touches.>
 Leave out a section with nothing in it. Write for the person running the deck: the commits say how,
 the entry says what changes for them. `bin/check` refuses an entry named any other way or with
 another section, and a migration that no entry names by its id.
+
+`bin/check` holds a branch to this, so a PR from a session that never read this file gets one too:
+on any branch but upstream's default, it refuses one whose commits change what Flight Deck does (a
+skill, `bin/` but its tests, `tools/`, `migrations/` or `AGENTS.md`) and add no entry. A branch that
+needs none, since it only fixes wording or trims, says so with a `Changelog: none` trailer on one of
+its commits, beside its other trailers at the end of the message. On the default branch the check
+doesn't run: `fd-land` writes its own entries there.

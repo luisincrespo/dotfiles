@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Tests for bin/check's changelog check, against a scratch Flight Deck folder."""
+"""Tests for bin/check's changelog checks, against a scratch Flight Deck folder."""
 
+import os
+import subprocess
 import tempfile
 import unittest
 from importlib.machinery import SourceFileLoader
@@ -13,9 +15,18 @@ check = module_from_spec(spec_from_loader("check", _loader))
 _loader.exec_module(check)
 
 
+IDENTITY = {"GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
+            "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com"}
+
+
 def write(root: Path, path: str, text: str) -> None:
     (root / path).parent.mkdir(parents=True, exist_ok=True)
     (root / path).write_text(text, encoding="utf-8")
+
+
+def git(repo: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
+                          check=True, env={**os.environ, **IDENTITY}).stdout
 
 
 class ChangelogTest(unittest.TestCase):
@@ -111,6 +122,117 @@ class ChangelogTest(unittest.TestCase):
         self.assertIn(f"{check.FIRST_LOGGED_MIGRATION:04d}-after.py: no entry in changes/ names it",
                       unnamed[0])
         self.assertEqual(once_named, [])
+
+
+class BranchEntryTest(unittest.TestCase):
+    """A clone of the repo Flight Deck sits in, as a folder of it, on a branch off upstream's
+    default."""
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        upstream, self.repo = Path(scratch.name) / "upstream.git", Path(scratch.name) / "clone"
+        git(Path(scratch.name), "init", "--quiet", "--bare", "-b", "master", str(upstream))
+        git(Path(scratch.name), "clone", "--quiet", str(upstream), str(self.repo))
+        self.deck = self.repo / "flight-deck"
+        write(self.deck, "skills/fd-land/SKILL.md", "Lands.\n")
+        write(self.deck, "changes/README.md", "# Changes\n")
+        write(self.repo, "zsh/zshrc", "rc\n")
+        self.commit("First")
+        git(self.repo, "push", "--quiet", "origin", "HEAD:master")
+        git(self.repo, "remote", "set-head", "origin", "master")  # an empty repo's clone has none
+        git(self.repo, "checkout", "--quiet", "-b", "fix-landing")
+        patch = mock.patch.object(check, "ROOT", self.deck)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def commit(self, *message: str) -> None:
+        git(self.repo, "add", "--all")
+        git(self.repo, "commit", "--quiet", *(arg for part in message for arg in ("-m", part)))
+
+    def change_a_skill(self, *message: str) -> None:
+        write(self.deck, "skills/fd-land/SKILL.md", "Lands, and says what it landed.\n")
+        self.commit(*(message or ("Say what landed",)))
+
+    def test_a_branch_that_changes_what_flight_deck_does_with_an_entry_passes(self) -> None:
+        # Arrange
+        write(self.deck, "changes/2026-12-14-2234.md", "# fd-land says what it landed\n")
+        self.change_a_skill()
+
+        # Act
+        failures = check.check_branch_entry()
+
+        # Assert
+        self.assertEqual(failures, [])
+
+    def test_a_branch_that_changes_what_flight_deck_does_without_an_entry_is_refused(self) -> None:
+        self.change_a_skill()
+        for recorded in (True, False):  # CI's clone records no origin/HEAD
+            with self.subTest(origin_head_recorded=recorded):
+                # Arrange
+                if not recorded:
+                    git(self.repo, "remote", "set-head", "origin", "--delete")
+
+                # Act
+                failures = check.check_branch_entry()
+
+                # Assert
+                self.assertEqual(len(failures), 1)
+                self.assertIn("`fix-landing` changes what Flight Deck does "
+                              "(skills/fd-land/SKILL.md) and adds no entry", failures[0])
+                self.assertIn("changes/README.md", failures[0])
+                self.assertIn("`Changelog: none` trailer", failures[0])
+
+    def test_a_changelog_none_trailer_on_one_of_its_commits_lets_it_through(self) -> None:
+        # Arrange
+        self.change_a_skill("Say what landed")
+        write(self.deck, "skills/fd-land/SKILL.md", "Lands, and says what landed.\n")
+        self.commit("Tighten the wording", "Changelog: none")
+
+        # Act
+        failures = check.check_branch_entry()
+
+        # Assert
+        self.assertEqual(failures, [])
+
+    def test_a_branch_changing_only_tests_or_files_outside_flight_deck_needs_no_entry(self) -> None:
+        cases = {"tests": (self.deck, "bin/test_flight_deck.py"),
+                 "outside": (self.repo, "zsh/zshrc"),
+                 "the changelog's readme": (self.deck, "changes/README.md")}
+        for case, (root, path) in cases.items():
+            with self.subTest(case=case):
+                # Arrange
+                git(self.repo, "checkout", "--quiet", "-B", "fix-landing", "origin/master")
+                write(root, path, f"{case}, changed\n")
+                self.commit(f"Change {path}")
+
+                # Act
+                failures = check.check_branch_entry()
+
+                # Assert
+                self.assertEqual(failures, [])
+
+    def test_on_the_default_branch_it_doesnt_run(self) -> None:
+        # Arrange: fd-land's commits, on their way to a direct push.
+        git(self.repo, "checkout", "--quiet", "master")
+        self.change_a_skill()
+
+        # Act
+        failures = check.check_branch_entry()
+
+        # Assert
+        self.assertEqual(failures, [])
+
+    def test_a_checkout_on_no_branch_isnt_judged(self) -> None:
+        # Arrange: as the pre-push hook checks a commit, in a spare checkout of it.
+        self.change_a_skill()
+        git(self.repo, "checkout", "--quiet", "--detach")
+
+        # Act
+        failures = check.check_branch_entry()
+
+        # Assert
+        self.assertEqual(failures, [])
 
 
 if __name__ == "__main__":
