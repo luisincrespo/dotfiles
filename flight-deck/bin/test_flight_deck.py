@@ -1695,8 +1695,9 @@ class FolderMoveTest(unittest.TestCase):
                           "`mv ~/code/fresh/tools ~/code/fresh/flight-deck/tools`"])
 
     def test_the_repos_own_files_at_the_top_stay_where_they_are(self) -> None:
-        # Arrange: the repo later holds a folder named as one that moved, for something else, and a
-        # detached checkout has no upstream to say so: the remote's default branch does.
+        # Arrange: the repo later holds a folder named as one that moved, for something else, with a
+        # file of this checkout's beside it; and a detached checkout has no upstream to say so: the
+        # remote's default branch does.
         write(self.top, "tools/README.md", "the repo's own\n")
         commit(self.top, "A folder of the repo's own")
         fresh = self.clone()
@@ -1713,10 +1714,8 @@ class FolderMoveTest(unittest.TestCase):
         # Assert
         told = [step for step in report.next_steps if "nothing installs these" in step]
         self.assertEqual(len(told), 1)
-        self.assertEqual(told[0].split("then commit: ")[1].split("; "),
-                         ["`git -C ~/code/fresh mv skills/fd-new flight-deck/skills/fd-new`",
-                          "`mkdir -p ~/code/fresh/flight-deck/tools && "
-                          "mv ~/code/fresh/tools/notes.md ~/code/fresh/flight-deck/tools/notes.md`"])
+        self.assertEqual(told[0].split("then commit: ")[1],
+                         "`git -C ~/code/fresh mv skills/fd-new flight-deck/skills/fd-new`")
 
     def test_without_a_remote_only_files_git_doesnt_track_are_named(self) -> None:
         # Arrange
