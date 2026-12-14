@@ -8,6 +8,7 @@ check the paths below still hold.
 ## Local (the app and the `agent` CLI)
 
 ```shell
+cd ~/code/dotfiles/flight-deck
 ./tools/claude/install.sh   # assembles the skills and picks the rules file
 ./tools/agents/install.sh   # links them into ~/.agents/skills
 ```

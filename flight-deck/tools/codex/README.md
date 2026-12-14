@@ -7,6 +7,7 @@ marked *unconfirmed* weren't, and are worth a look on first use.
 ## Local CLI
 
 ```shell
+cd ~/code/dotfiles/flight-deck
 ./tools/claude/install.sh   # assembles the skills and picks the rules file
 ./tools/agents/install.sh   # links them where Codex looks
 ```

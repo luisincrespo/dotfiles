@@ -63,10 +63,12 @@ Then check where the session was launched: the trust check uses that directory, 
 `state.json` records as `cwd`. The `cwd` in `claude agents --json` follows an `EnterWorktree`, so it
 isn't the one. Sent from a background command, `claude respawn` refuses a session in a workspace
 Claude Code doesn't trust ("Workspace not trusted"). Read whether it's trusted from
-`~/.claude.json`, `projects["<launch dir>"].hasTrustDialogAccepted`, rather than assuming. Home
-never is: Claude Code doesn't save trust for it, so don't suggest accepting it. A restart keeps the
-launch folder, so an untrusted session takes Step 2's `claude-catchup` route every time; only one
-started from a trusted folder avoids it. To move one for good, write the handoff note, stop it
+`~/.claude.json` rather than assuming: `projects["<dir>"].hasTrustDialogAccepted`, for the launch
+dir or, inside a repo, for the repo's top (`git -C <launch dir> rev-parse --show-toplevel`), since
+Claude Code keys trust inside a repo on its top. Home never is: Claude Code doesn't save trust for
+it, so don't suggest accepting it. A restart keeps the launch folder, so an untrusted session takes
+Step 2's `claude-catchup` route every time; only one started from a trusted folder avoids it. To
+move one for good, write the handoff note, stop it
 (`claude stop <id>`), and run
 `cd <trusted folder> && claude --bg --resume <its sessionId> --fork-session`: that continues the
 conversation there as a new session with a new ID, idle until a message tells it to pick up from the

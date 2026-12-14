@@ -56,6 +56,13 @@ isn't in git and commits what is, then says what's left that it can't do. `fligh
 lists them all and which have run here; `flight-deck migrate --dry-run` shows what one would change.
 The installer won't run while one is pending.
 
+**One needs a hand: Flight Deck's move into this folder.** On a machine set up before it, the next
+`flight-deck start` pulls the move, then stops with `No such file or directory:
+'…/dotfiles/bin/flight-deck'`, the file it was running. Run it once from its new place,
+`~/code/dotfiles/flight-deck/bin/flight-deck start`, which relinks `flight-deck` and carries on. If
+it says instead that nothing was pulled or merged, an edit here is in the way: land it (`fd-land`),
+or move it to your companion with `flight-deck adopt <path>`, then run `start` again.
+
 Drift is what the split can't prevent on its own. The split keeps your layer out of the way of
 the platform's (*Make it yours*, below), so a `git pull` here has nothing to merge. It holds as
 long as your edits land in your layer. Four ways they don't, each of which `flight-deck reconcile`
@@ -75,7 +82,8 @@ names with its fix:
 ## Layout
 
 Split by **what a thing is**, not by which tool reads it. The content at the top of this folder is
-portable; the adapters under `tools/` are the only vendor-specific parts.
+portable, and the adapters under `tools/` are the vendor-specific parts, all but two that their tool
+finds only at the top: `.devin-plugin/` and `.claude/settings.json`.
 
 That holds for skills too. A skill belongs in `skills/` when what it does makes sense in any
 harness, even if it uses a Claude Code tool where one exists; most fall back gracefully elsewhere.

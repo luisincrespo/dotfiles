@@ -9,6 +9,7 @@ weren't.
 Run `gemini` once, so `~/.gemini` exists, then:
 
 ```shell
+cd ~/code/dotfiles/flight-deck
 ./tools/claude/install.sh   # assembles the skills and picks the rules file
 ./tools/agents/install.sh   # links them where Gemini looks, and merges its settings
 ```

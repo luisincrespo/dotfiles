@@ -44,7 +44,7 @@ reason: it names an account.
 links back here — so one copy of each skill serves both tools, and a skill edited from
 either lands in this repo ready to commit. That includes the Claude-only skills under
 `tools/claude/skills/`: locally Devin sees them too, so each one checks it's running under Claude
-Code and stops otherwise. The plugin packages only the root `skills/`, so cloud sessions never get
+Code and stops otherwise. The plugin packages only the folder's `skills/`, so cloud sessions never get
 them.
 
 ## What does NOT carry across
@@ -83,7 +83,7 @@ Two ways to actually get them there:
 Treat any claim that Desktop "bundles your local profile into the VM" as unverified
 unless the shipped docs say so. They enumerate what carries over, and this isn't in it.
 
-## This repo is a plugin
+## Flight Deck's folder is a plugin
 
 `.devin-plugin/plugin.json` makes Flight Deck's folder installable as a plugin, which is how the
 skills reach a cloud session:
@@ -135,6 +135,7 @@ a snapshot) can be different versions of the same skill, and nothing warns you. 
 the model reaches for is what runs.
 
 ```shell
+cd ~/code/dotfiles/flight-deck
 ./tools/devin/sync-plugin.sh             # push, then refresh the cache
 ./tools/devin/sync-plugin.sh --no-push   # refresh only
 ```
@@ -179,6 +180,7 @@ and every skill under `skills/` — then verifies it, because a bundle that unpa
 the web UI.
 
 ```shell
+cd ~/code/dotfiles/flight-deck
 ./tools/devin/package-plugin.sh                 # public content only
 ./tools/devin/package-plugin.sh --with-private  # + the private overlay
 ```
@@ -206,7 +208,7 @@ devin plugins list    # expect: dotfiles, installed at Personal scope
 Two rules and doubled skills is the **correct** result here, not a fault — see *Why the
 Claude import stays on*. A cloud session shows each skill once, and one rule, since it has no `~/.claude`.
 
-Run `devin skills list` from **outside this repo**. Inside it, the skills resolve as
-project files via `./skills/`, which proves nothing about the user-level wiring —
-that path exists here whether or not the flag works. From any other directory they must
-still appear, listed against `~/code/dotfiles/flight-deck/skills/`. That's the real check.
+Run `devin skills list` from **outside this repo**. Inside Flight Deck's folder, the skills resolve
+as project files via `./skills/`, which proves nothing about the user-level wiring — that path
+exists here whether or not the flag works. From any other directory they must still appear, listed
+against `~/code/dotfiles/flight-deck/skills/`. That's the real check.

@@ -69,8 +69,9 @@ Claude Code after any of these to pick up the change.
 
 ### The private overlay
 
-A companion repo mirroring this one's layout supplies content that can't be published — today, the
-`fd-my-voice` example corpus. It's found as a sibling of this checkout, or at `DOTFILES_PRIVATE`.
+A companion repo mirroring Flight Deck's folder (`skills/`, `tools/claude/` and `AGENTS.md` at its
+top) supplies content that can't be published — today, the `fd-my-voice` example corpus. It's
+found as a sibling of this repo's checkout, or at `DOTFILES_PRIVATE`.
 
 A skill present in **both** trees is assembled in `~/.claude/skills/<name>/` as a real directory of
 symlinks, one per file, drawn from each. A skill in this repo alone stays a single directory
@@ -78,16 +79,16 @@ symlink, as before. Editing through `~/.claude` still writes back to whichever r
 
 **A file at the same path in both trees comes from the private one.** That's how someone replaces
 the personal layer (Flight Deck's README, *Make it yours*) without forking: their voice principles,
-review style or conventions go at the public file's path in their companion. A file only the
-companion has is linked in beside the public ones, which is how a skill's `refs/yours.md` reaches
-it. Outside `skills/`: the companion's `AGENTS.yours.md` is joined after this repo's `AGENTS.md`
-into `~/.agents/AGENTS.md` and linked as `~/.claude/CLAUDE.md`. Unlike a link, that's a copy,
-rebuilt by each install: an edit to either reaches new sessions once `flight-deck sync` or `start`
-runs, which `fd-land` does after every landing. An `AGENTS.md` of its own is linked there
-instead, in place of this repo's. Its
-`tools/claude/settings.stable.json` and `global.stable.json` are merged on top of this repo's, key
-by key. A companion folder for a skill this repo doesn't ship is never installed, and the installer
-says so: most often an override left under a skill's old name.
+review style or conventions go at the file's path within Flight Deck's folder, in their companion. A
+file only the companion has is linked in beside the public ones, which is how a skill's
+`refs/yours.md` reaches it. Outside `skills/`: the companion's `AGENTS.yours.md` is joined after
+this repo's `AGENTS.md` into `~/.agents/AGENTS.md` and linked as `~/.claude/CLAUDE.md`. Unlike a
+link, that's a copy, rebuilt by each install: an edit to either reaches new sessions once
+`flight-deck sync` or `start` runs, which `fd-land` does after every landing. An `AGENTS.md` of its
+own is linked there instead, in place of this repo's. Its `tools/claude/settings.stable.json` and
+`global.stable.json` are merged on top of this repo's, key by key. A companion folder for a skill
+this repo doesn't ship is never installed, and the installer says so: most often an override left
+under a skill's old name.
 
 The merge happens at install time and **never in a checkout**. Symlinking private files into this
 tree and relying on `.gitignore` would be simpler and wrong: one missed entry publishes them, and
@@ -143,7 +144,7 @@ Only the wiring is here.
 | `local/config.example.json` | Schema for the machine-local skill overrides (see below) |
 | `local/commit-denylist.example.txt` | Starting point for the machine-local leak-guard denylist |
 
-`~/.claude/CLAUDE.md` is a symlink to the repo's `AGENTS.md` (or to the joined rules, above):
+`~/.claude/CLAUDE.md` is a symlink to Flight Deck's `AGENTS.md` (or to the joined rules, above):
 Claude Code looks for the first name, every other agent for the second, and there is one file
 behind both.
 

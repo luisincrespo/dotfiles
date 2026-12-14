@@ -54,8 +54,9 @@ Two repos, split by what can be published, not by what a thing is:
 | its companion | **private** | mirrors that folder's layout; today the `fd-my-voice` example corpus |
 
 Find both the way `install.sh` does, since neither has a fixed location. Flight Deck's folder is the
-one this skill's folder resolves into, two levels up (`readlink -f <skill folder>` gives
-`<it>/skills/fd-land`): it holds `bin/flight-deck`, and the Air Boss starts there. This repo is the
+one this skill's files resolve into, two levels up (`readlink -f <skill folder>/SKILL.md` gives
+`<it>/skills/fd-land/SKILL.md`; the folder itself can be a real one, when the companion adds files
+to the skill): it holds `bin/flight-deck`, and the Air Boss starts there. This repo is the
 one that folder is in (`git -C <it> rev-parse --show-toplevel`): the folder itself, or a larger repo
 around it. The companion is `$DOTFILES_PRIVATE` when it's set, else `dotfiles-private` beside this
 repo's main checkout (the folder holding `git rev-parse --git-common-dir`, for a worktree). Run git
@@ -90,10 +91,10 @@ ignored: this is always one pass, and the watch is `fd-maintain`'s.
 Note each repo's `HEAD` first: Steps 6 and 7 act on what the round brought in or sent, from there.
 
 `git status --porcelain` in both repos, and `git fetch` to see if either is behind. Behind →
-`git pull` (merge, never rebase — global rule 3) before anything else, then `bin/flight-deck
-migrate` in the public repo: a pull can bring a breaking change, and that catches this machine's own
-files up with it, saying what it did. It stops on what needs the user; pass that on, and don't run
-Step 6 until it's done.
+`git pull` (merge, never rebase — global rule 3) before anything else, then
+`./bin/flight-deck migrate` from Flight Deck's folder: a pull can bring a breaking change, and that
+catches this machine's own files up with it, saying what it did. It stops on what needs the user;
+pass that on, and don't run Step 6 until it's done.
 
 Clean, nothing to push, and nothing pulled → stop: nothing to land. That is the common outcome. A
 pull with nothing else → Step 6.

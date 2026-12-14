@@ -90,7 +90,7 @@ Whenever the user edits, rewrites, or rejects a draft — or gives tone feedback
 fails, end your reply with them as one block the user can paste into a coding session, which
 records it with this step.
 
-1. Append a new entry to the **genre-matching** `refs/examples-*.md` (`examples-slack.md`, `examples-pr-comments.md`, or `examples-pr-descriptions.md`) **in the private companion repo**, never in this public one: they're real messages. The companion is the `dotfiles-private` checkout beside the public one (e.g. `~/code/dotfiles-private` next to `~/code/dotfiles`), or `$DOTFILES_PRIVATE`; write to its `skills/fd-my-voice/refs/<file>`. Before writing, check that `git -C <that dir> rev-parse --show-toplevel` names the companion, not the public repo: `principles.md` lives in the public checkout, and an examples file created beside it there is one `git add` from publishing a real message. Create a missing file in the companion and re-run `tools/claude/install.sh` so it's linked in. With no companion repo at all, skip the example and keep only the principle (step 2), and say once that examples need one. Each entry has:
+1. Append a new entry to the **genre-matching** `refs/examples-*.md` (`examples-slack.md`, `examples-pr-comments.md`, or `examples-pr-descriptions.md`) **in the private companion repo**, never in this public one: they're real messages. The companion is the `dotfiles-private` checkout beside the public one (e.g. `~/code/dotfiles-private` next to `~/code/dotfiles`), or `$DOTFILES_PRIVATE`; write to its `skills/fd-my-voice/refs/<file>`. Before writing, check that `git -C <that dir> rev-parse --show-toplevel` names the companion, not the public repo: `principles.md` lives in the public checkout, and an examples file created beside it there is one `git add` from publishing a real message. Create a missing file in the companion and re-run Flight Deck's `tools/claude/install.sh` so it's linked in. With no companion repo at all, skip the example and keep only the principle (step 2), and say once that examples need one. Each entry has:
    - **A heading** naming the kind of message and its lesson: Step 1 picks entries by heading alone.
    - **Context** — one line on what the message was about.
    - **❌ draft** — the version that missed (verbatim), if there was one.
@@ -102,8 +102,9 @@ records it with this step.
    repo that travels between machines and employers, so an entry must never carry confidential
    detail. While appending, replace:
    - **People** → placeholder first names and handles (`Sam`, `Jordan`, `@sam`), never real ones.
-     Take them, group handles included, from the repo's `.githooks/placeholder-roster.txt`: the
-     pre-commit hook refuses any name not on it, and a new one is added there first.
+     Take them, group handles included, from Flight Deck's `.githooks/placeholder-roster.txt` in the
+     public checkout (the companion's is a copy the installer replaces): the pre-commit hook refuses
+     any name not on it, and a new one is added there first.
    - **Org, repo, product and service names** → `acme-org/web-monorepo` and neutral stand-ins.
    - **Internal hosts, endpoints, scopes, channels** → `example.com` / `#website` style placeholders.
    - **Ticket ids** → `ABC-1234`.

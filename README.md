@@ -9,6 +9,7 @@ own for the details.
 | [`zsh/`](./zsh/README.md) | The shell: `ohmyzsh`, its plugins and their prerequisites |
 | [`cmux/`](./cmux/README.md) | The terminal, for the macOS banner it raises when an agent needs input |
 | [`.github/`](./.github/workflows/check.yml) | CI: Flight Deck's checks and its leak audit, on every push |
+| [`.claude/`](./.claude/settings.json) | Claude Code's settings for sessions started at the top of this repo: background ones edit the checkout in place, as in Flight Deck's folder |
 
 `zsh/` and `cmux/` are one person's shell and terminal, and nothing in Flight Deck reads them. What
 can't be published lives in a private companion repo,
@@ -54,3 +55,9 @@ Roughly in order — each step has something later that depends on it.
 
 Anything that prompts for `sudo` or opens a browser needs a TTY, so run it in a terminal
 window rather than through a pipe or an agent's shell.
+
+## A machine set up before `flight-deck/`
+
+Its next `flight-deck start` pulls the move, then stops with `No such file or directory:
+'…/dotfiles/bin/flight-deck'`. Run `~/code/dotfiles/flight-deck/bin/flight-deck start` once, which
+relinks it and carries on: [`flight-deck/README.md`](./flight-deck/README.md), *Coming back*.
