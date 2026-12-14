@@ -52,7 +52,9 @@ which lands changes to this repo pair, runs it every time.
 this repo, it comes with a migration in [`migrations/`](./migrations/README.md). `start` runs each
 one this machine hasn't, once: it renames and moves what's yours to match (your companion's files,
 your config and project skills, hook configs and shell aliases that name the skills), backs up what
-isn't in git and commits what is, then says what's left that it can't do. `flight-deck changes`
+isn't in git and commits what is, then says what's left that it can't do. Sessions started before
+the change are left to the Air Boss, which catches them up (`flight-deck catch-up`): the ones
+paused for the day by itself, the running ones once you say. `flight-deck changes`
 lists them all and which have run here; `flight-deck migrate --dry-run` shows what one would change.
 The installer won't run while one is pending.
 
@@ -121,7 +123,8 @@ links every directory there as a skill.
 | `bin/flight-deck` | the command | set up, update and resume the deck, on any harness; catches up with breaking changes; reports drift |
 | `bin/check` | the checks | every test, the structure skills rely on (names, references, the scripts they run), and that nothing here points outside this folder; run before each push and by CI |
 | `migrations/` | catch-up | one per breaking change: what it does to each machine's own files, once |
-| `tools/claude/` | adapter | installer, settings, machine-local schemas, and the skills only Claude Code can run |
+| `tools/session_ops.py` | the command | what `flight-deck catch-up` does to a harness's sessions (list, stop, start, resume, rename, carry a pin); each harness implements what it has in `tools/<harness>/sessions.py` |
+| `tools/claude/` | adapter | installer, settings, machine-local schemas, the skills only Claude Code can run, and its session operations |
 | `tools/agents/` | adapter | links the assembled skills into `~/.agents/skills/`, read by Codex, Gemini CLI and Cursor, and the rules where those look |
 | `tools/codex/`, `tools/gemini/`, `tools/cursor/` | adapter | each harness's hook, rules and cloud notes; Gemini's settings |
 | `tools/devin/` | adapter | plugin packaging, config |

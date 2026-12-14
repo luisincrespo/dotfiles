@@ -1,0 +1,187 @@
+"""Claude Code's session operations: all six that `tools/session_ops.py` describes.
+
+Its sessions are the rows of `claude agents --json --all` with `kind` "background"; a stopped or
+finished one has `state` "done". Each has a job folder, `~/.claude/jobs/<id>/`, whose `state.json`
+records the folder it was launched in (`cwd`). The listing's `cwd` follows an `EnterWorktree`, so a
+resume runs from the job's. Paused for the day means the job folder holds `fd-eod`'s note,
+`tmp/eod-resume.md`. A session starts or resumes in the background only in a folder the user
+trusted, as `~/.claude.json` records it, keyed on a repo's top for a folder inside one.
+
+The records Claude Code doesn't document are each written by one script, which this runs: the
+session's name by `fd-session-name`'s `name.py`, the pins by its `pin.py`. Seen on 2.1.346.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+from typing import Callable, Optional
+
+_TOOLS = Path(__file__).resolve().parent.parent
+if str(_TOOLS) not in sys.path:
+    sys.path.insert(0, str(_TOOLS))
+from session_ops import Outcome, Session, Sessions  # noqa: E402
+
+COMMAND = "claude"
+"""The command that says Claude Code is installed."""
+
+SCRIPTS = Path(__file__).resolve().parent / "skills" / "fd-session-name"
+"""Where the scripts that write Claude Code's undocumented records live."""
+
+_STARTED = re.compile(r"backgrounded\W+([0-9a-f]{6,})\b")
+"""What `claude --bg` prints as it starts or resumes a session: `backgrounded · <id> · <name>`."""
+
+Runner = Callable[[list[str], Optional[Path]], subprocess.CompletedProcess]
+"""Runs `claude` with the arguments, in the folder when one's given."""
+
+
+def run_claude(args: list[str], cwd: Optional[Path]) -> subprocess.CompletedProcess:
+    """Run the `claude` command: the `Runner` outside tests."""
+    return subprocess.run(["claude", *args], cwd=cwd, capture_output=True, text=True,
+                          timeout=120)
+
+
+class Harness(Sessions):
+    """Claude Code's background sessions."""
+
+    harness = "Claude Code"
+
+    def __init__(self, home: Optional[Path] = None, claude: Runner = run_claude) -> None:
+        self.home = home or Path.home()
+        self.config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or self.home / ".claude")
+        self.jobs = self.config / "jobs"
+        self.claude = claude
+
+    def list(self) -> Optional[list[Session]]:
+        run = self.claude(["agents", "--json", "--all"], None)
+        try:
+            rows = json.loads(run.stdout) if run.returncode == 0 else None
+        except ValueError:
+            rows = None
+        if not isinstance(rows, list):
+            raise RuntimeError(f"`claude agents` failed: {said(run)}")
+        pins = self.pinned()
+        found = []
+        for row in rows:
+            job = row.get("id") or ""
+            if (row.get("kind") != "background" or (row.get("state") or row.get("status")) == "done"
+                    or not re.fullmatch(r"[\w-]+", job)):
+                continue
+            try:
+                state = json.loads((self.jobs / job / "state.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                state = {}
+            note = self.jobs / job / "tmp" / "eod-resume.md"
+            found.append(Session(
+                name=row.get("name") or state.get("name") or job, job=job,
+                session_id=row.get("sessionId") or state.get("sessionId") or "",
+                cwd=Path(state.get("cwd") or row.get("cwd") or self.home),
+                running=bool(row.get("pid")),
+                busy=row.get("state") == "working" or row.get("status") == "busy",
+                pinned=job in pins, note=note if note.is_file() else None))
+        return found
+
+    def this_session(self) -> str:
+        job_dir = os.environ.get("CLAUDE_JOB_DIR")
+        return Path(job_dir).name if job_dir else ""
+
+    def stop(self, session: Session, dry: bool = False) -> Outcome:
+        what = f"{session.name} ({session.job})"
+        if dry:
+            return Outcome(True, f"would stop {what}")
+        run = self.claude(["stop", session.job], None)
+        return Outcome(True, f"stopped {what}") if run.returncode == 0 else \
+            Outcome(False, f"couldn't stop {what}: {said(run)}")
+
+    def start(self, name: str, folder: Path, prompt: str, dry: bool = False) -> Outcome:
+        why = self.cant_launch(folder)
+        if why:
+            return Outcome(False, f"can't start {name} in {folder}: {why}")
+        if dry:
+            return Outcome(True, f"would start {name} in {folder}")
+        run = self.claude(["--bg", "-n", name, prompt], folder)
+        if run.returncode != 0:
+            return Outcome(False, f"couldn't start {name} in {folder}: {said(run)}")
+        found = _STARTED.search(run.stdout + run.stderr)
+        job = found[1] if found else self.job_named(name)
+        return Outcome(True, f"started {name} ({job or 'its id not shown'}) in {folder}", job)
+
+    def resume(self, session: Session, message: str, dry: bool = False) -> Outcome:
+        what = f"{session.name} ({session.job})"
+        why = "its session id isn't known" if not session.session_id \
+            else self.cant_launch(session.cwd)
+        if why:
+            return Outcome(False, f"can't resume {what} in {session.cwd}: {why}")
+        if dry:
+            return Outcome(True, f"would resume {what} in {session.cwd}, with a message")
+        # The message goes as an argument, never through a shell, which would read its quotes.
+        run = self.claude(["--bg", "--resume", session.session_id, message], session.cwd)
+        return Outcome(True, f"resumed {what} with a message") if run.returncode == 0 else \
+            Outcome(False, f"couldn't resume {what}: {said(run)}")
+
+    def rename(self, session: Session, name: str, dry: bool = False) -> Outcome:
+        if dry:
+            return Outcome(True, f"would rename {session.name} ({session.job}) to {name}")
+        run = self.script("name.py", name, "--force",
+                          CLAUDE_JOB_DIR=str(self.jobs / session.job))
+        return Outcome(run.returncode == 0, said(run))
+
+    def carry_pin(self, old: Session, job: str, dry: bool = False) -> Outcome:
+        if not old.pinned:
+            return Outcome(True, f"{old.name} wasn't pinned")
+        if not job:
+            return Outcome(False, f"{old.name} was pinned, and its new session's id isn't known")
+        if dry:
+            return Outcome(True, f"would carry {old.name}'s pin from {old.job} to {job}")
+        run = self.script("pin.py", "carry", old.job, job, "--was-pinned")
+        return Outcome(run.returncode == 0, said(run))
+
+    def pinned(self) -> set[str]:
+        """@returns the pinned job ids.
+
+        @raises RuntimeError: when they can't be read, such as after a change to their format.
+        """
+        run = self.script("pin.py", "pinned")
+        if run.returncode != 0:
+            raise RuntimeError(said(run))
+        return set(run.stdout.split())
+
+    def job_named(self, name: str) -> str:
+        """@returns the id of the one session with that name; "" when there isn't exactly one."""
+        try:
+            jobs = [s.job for s in self.list() or [] if s.name == name]
+        except RuntimeError:
+            return ""
+        return jobs[0] if len(jobs) == 1 else ""
+
+    def cant_launch(self, folder: Path) -> str:
+        """@returns why a session can't start or resume in the background in `folder`; "" when it
+        can. The user trusts a folder once, in an interactive session there; never their home."""
+        if not folder.is_dir():
+            return "the folder isn't there"
+        try:
+            config = json.loads((self.home / ".claude.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            config = {}
+        projects = config.get("projects") if isinstance(config, dict) else None
+        top = subprocess.run(["git", "-C", str(folder), "rev-parse", "--show-toplevel"],
+                             capture_output=True, text=True).stdout.strip()
+        keys = {str(folder), str(folder.resolve())} | ({top} if top else set())
+        accepted = {key for key, project in (projects or {}).items()
+                    if isinstance(project, dict) and project.get("hasTrustDialogAccepted")}
+        trusted = folder.resolve() != self.home.resolve() and bool(keys & accepted)
+        return "" if trusted else "Claude Code doesn't trust it yet"
+
+    def script(self, name: str, *args: str, **env: str) -> subprocess.CompletedProcess:
+        """Run one of the scripts that write Claude Code's records, on this harness's folder."""
+        return subprocess.run([sys.executable, "-I", str(SCRIPTS / name), *args],
+                              capture_output=True, text=True,
+                              env={**os.environ, "CLAUDE_CONFIG_DIR": str(self.config), **env})
+
+
+def said(run: subprocess.CompletedProcess) -> str:
+    """@returns the last line a command printed, which says how it went."""
+    lines = (run.stdout + "\n" + run.stderr).strip().splitlines()
+    return lines[-1].strip() if lines else f"exit code {run.returncode}"

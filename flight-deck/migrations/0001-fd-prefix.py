@@ -17,9 +17,10 @@ On this machine it:
 - points the merge-freeze hook in ~/.codex/hooks.json and ~/.cursor/hooks.json, and the aliases in
   your shell's rc files, at the new folders, after a backup.
 
-The installer then removes the links under the old names. What it can't do: sessions already running
-still know the old names, so restart them; and a copy you uploaded to a chat app, or a Devin plugin
-bundle, keeps the old name until you upload it again.
+The installer then removes the links under the old names. What it can't do: sessions started before
+it still know the old names, which the Air Boss catches up (with no Air Boss, restart them); and a
+copy you uploaded to a chat app, or a Devin plugin bundle, keeps the old name until you upload it
+again.
 """
 
 import re
@@ -207,19 +208,25 @@ def left_uncommitted(ctx, private: Path) -> list:
 
 
 def sessions(ctx) -> list:
-    """Tell the user which sessions still know the old names, running or paused for the day, and
-    rename the skills in a paused one's resume note."""
+    """Rename the skills in a paused session's resume note, and have the sessions that still know
+    the old names, running or paused for the day, caught up."""
     steps = []
     live = ctx.running_sessions()
+    paused = {name: note for name, note in ctx.paused_sessions().items() if name not in live}
+    for note in paused.values():
+        steps += ctx.rewrite(note, rename_text, "a paused session's resume note")
+    return steps + ctx.started_before(lambda: by_hand(ctx, live, set(paused)))
+
+
+def by_hand(ctx, live: set[str], paused: set[str]) -> list:
+    """@returns what to tell a user with no Air Boss about the sessions from before the rename."""
+    steps = []
     if live:
         steps.append(ctx.tell(
             f"these sessions started before the rename and still call the old names: "
             f"{', '.join(sorted(live))}. Stop each (`claude stop <name>`) and run `flight-deck "
             "start`, which resumes the standing roles under the new names; or "
             f"{SAY_THE_NEW_NAMES}"))
-    paused = {name: note for name, note in ctx.paused_sessions().items() if name not in live}
-    for note in paused.values():
-        steps += ctx.rewrite(note, rename_text, "a paused session's resume note")
     if paused:
         steps.append(ctx.tell(
             f"these sessions are paused for the day and come back knowing the old names: "

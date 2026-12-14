@@ -7,6 +7,7 @@ import json
 import os
 import shlex
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -14,11 +15,14 @@ from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Optional
 from unittest import mock
 
 _loader = SourceFileLoader("flight_deck", str(Path(__file__).with_name("flight-deck")))
 fd = module_from_spec(spec_from_loader("flight_deck", _loader))
 _loader.exec_module(fd)
+sys.path.insert(0, str(fd.TOOLS))
+import session_ops as ops  # noqa: E402
 
 IDENTITY = {"GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
             "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com"}
@@ -50,6 +54,26 @@ def write(repo: Path, path: str, text: str) -> None:
 def commit(repo: Path, message: str, when: int = 0) -> None:
     sh(repo, "add", "--all")
     sh(repo, "commit", "--quiet", "-m", message, when=when)
+
+
+_HARNESS = fd.session_ops
+
+
+def setUpModule() -> None:
+    """No test reaches this machine's sessions: the harness can't list or change any, unless a test
+    gives it sessions of its own. Set directly, so `mock.patch.stopall` can't undo it."""
+    fd.session_ops = ops.Sessions
+
+
+def tearDownModule() -> None:
+    fd.session_ops = _HARNESS
+
+
+def session(name: str, job: str = "", running: bool = True, busy: bool = False,
+            pinned: bool = False, note: Optional[Path] = None, cwd: Path = Path("/work")):
+    """@returns a session as a harness lists it."""
+    return ops.Session(name=name, job=job or f"job-{name}", session_id=f"sid-{name}", cwd=cwd,
+                       running=running, busy=busy, pinned=pinned, note=note)
 
 
 def finding(*commands: str):
@@ -616,7 +640,7 @@ class MigrateTest(unittest.TestCase):
         self.patches = [mock.patch.object(fd, "HOME", self.home),
                         mock.patch.dict(os.environ, {"DOTFILES_PRIVATE": str(self.private),
                                                      "AGENTS_LOCAL": str(self.local), **IDENTITY}),
-                        mock.patch.object(fd, "running_names", return_value=set()),
+                        mock.patch.object(fd, "listed_sessions", return_value=None),
                         mock.patch.object(fd.Context, "paused_sessions", return_value={}),
                         finding(),  # neither claude nor devin, unless a test says so
                         mock.patch("builtins.print")]
@@ -737,14 +761,15 @@ class MigrateTest(unittest.TestCase):
         self.assertIn("0001-fd-prefix", self.ran())
 
     def test_a_session_paused_for_the_day_is_named_and_its_note_renamed(self) -> None:
-        # Arrange
+        # Arrange: no Air Boss to catch them up
         note = self.home / ".claude" / "jobs" / "abc-123" / "tmp" / "eod-resume.md"
         write(note.parent, note.name, "next: `/pr-babysit 12`, then the maintain-dotfiles watch\n")
+        (self.local / "config.json").write_text("{}")
         report = fd.Report()
 
         # Act
-        with mock.patch.object(fd, "running_names", return_value={"area-a"}), \
-                finding("claude"), \
+        with mock.patch.object(fd, "listed_sessions", return_value=[
+                    session("area-a"), session("lead-b", running=False, note=note)]), \
                 mock.patch.object(fd.Context, "paused_sessions", return_value={"lead-b": note}):
             fd.migrate(False, report)
 
@@ -802,13 +827,61 @@ class MigrateTest(unittest.TestCase):
         report = fd.Report()
 
         # Act
-        with mock.patch.object(fd, "running_names", return_value={"web-abc", "area-a"}), \
-                finding("claude"):
+        with mock.patch.object(fd, "listed_sessions",
+                               return_value=[session("web-abc"), session("area-a")]):
             fd.migrate(False, report)
 
         # Assert
         told = "\n".join(report.next_steps)
         self.assertIn("still write their ledgers to ~/.claude/cache/deliver/: web-abc.", told)
+
+    def test_sessions_started_before_are_left_to_the_air_boss_in_a_note(self) -> None:
+        # Arrange
+        report = fd.Report()
+
+        # Act
+        with mock.patch.object(fd, "listed_sessions", return_value=[
+                    session("area-a"), session("air-boss")]):
+            fd.migrate(False, report)
+
+        # Assert
+        notes = fd.catch_up_notes(self.local)
+        self.assertEqual(len(notes), 1)
+        _, data = notes[0]
+        self.assertIn("0005-fd-land", [change["id"] for change in data["changes"]])
+        self.assertEqual(sorted(s["job"] for s in data["sessions"]), ["job-air-boss", "job-area-a"])
+        told = "\n".join(report.next_steps)
+        self.assertIn("The Air Boss catches them up from the note it has in its inbox", told)
+        self.assertNotIn("claude stop", told)
+        self.assertNotIn("Restart each", told)
+
+    def test_a_paused_air_boss_reads_the_note_once_the_user_is_back(self) -> None:
+        # Arrange
+        note = self.home / "jobs" / "boss" / "tmp" / "eod-resume.md"
+        write(note.parent, note.name, "paused\n")
+        report = fd.Report()
+
+        # Act
+        with mock.patch.object(fd, "listed_sessions", return_value=[
+                    session("air-boss", running=False, note=note)]):
+            fd.migrate(False, report)
+
+        # Assert
+        self.assertIn("to catch them up now, run `flight-deck catch-up`",
+                      "\n".join(report.next_steps))
+
+    def test_a_dry_run_leaves_the_air_boss_no_note(self) -> None:
+        # Arrange
+        report = fd.Report()
+
+        # Act
+        with mock.patch.object(fd, "listed_sessions", return_value=[session("area-a")]):
+            fd.migrate(True, report)
+
+        # Assert
+        self.assertEqual(fd.catch_up_notes(self.local), [])
+        self.assertIn("would leave the Air Boss a note to catch up the sessions started before "
+                      "these changes: area-a", "\n".join(report.next_steps))
 
     def test_finished_tasks_get_their_merges_and_open_ones_are_named_for_the_user(self) -> None:
         # Arrange
@@ -1549,6 +1622,239 @@ class MigrateTest(unittest.TestCase):
         self.assertIn("0006-rules-split", self.ran())
 
 
+class FakeSessions(ops.Sessions):
+    """A harness that lists the sessions it's given and records what's done to them."""
+
+    harness = "the fake harness"
+
+    def __init__(self, listed: Optional[list], me: str = "", refuse: tuple = ()) -> None:
+        self.listed, self.me, self.refuse = listed, me, refuse
+        self.calls: list[tuple] = []
+
+    def list(self) -> Optional[list]:
+        return self.listed
+
+    def this_session(self) -> str:
+        return self.me
+
+    def did(self, what: str, dry: bool, *args) -> ops.Outcome:
+        self.calls.append((what, *args, dry))
+        if what in self.refuse:
+            return ops.Outcome(False, f"can't {what}: the folder isn't trusted")
+        return ops.Outcome(True, f"{what} done", "new1" if what == "start" else "")
+
+    def stop(self, session, dry=False):
+        return self.did("stop", dry, session.job)
+
+    def start(self, name, folder, prompt, dry=False):
+        return self.did("start", dry, name, folder, prompt)
+
+    def resume(self, session, message, dry=False):
+        return self.did("resume", dry, session.job, message)
+
+    def rename(self, session, name, dry=False):
+        return self.did("rename", dry, session.job, name)
+
+    def carry_pin(self, old, job, dry=False):
+        return self.did("carry_pin", dry, old.job, job)
+
+
+class CatchUpTest(unittest.TestCase):
+    """`flight-deck catch-up`, working through the Air Boss's notes."""
+
+    TITLE = "Rename maintain-dotfiles to fd-land"
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.local = self.root / "local"
+        self.shop = self.root / "shop"
+        self.shop.mkdir()
+        write(self.local, "config.json", json.dumps({
+            "flight_deck": {"air_boss": {"name": "air-boss", "launch_dir": str(self.root)}},
+            "session_name_prefixes": {"github:example/shop": "shop"},
+            "project_roles": {"github:example/shop": {
+                "billing": {"name": "shop-billing", "launch_dir": str(self.shop)}}}}))
+        self.patches = [mock.patch.dict(os.environ, {"AGENTS_LOCAL": str(self.local)})]
+        for patch in self.patches:
+            patch.start()
+
+    def tearDown(self) -> None:
+        for patch in reversed(self.patches):
+            patch.stop()
+        self.tmp.cleanup()
+
+    def leave_note(self, *names: str) -> Path:
+        """@returns a catch-up note naming these sessions, as `migrate` leaves it."""
+        return fd.write_catch_up(fd.air_boss_folder(self.local) / "inbox", {
+            "ran": "2026-12-13T23:00:00+00:00",
+            "changes": [{"id": "0005-fd-land", "title": self.TITLE}],
+            "sessions": [{"job": f"job-{name}", "name": name, "done": ""} for name in names]})
+
+    def paused(self, name: str, pinned: bool = False):
+        """@returns a session paused for the day, its end-of-day note in its job folder."""
+        note = self.root / "jobs" / f"job-{name}" / "tmp" / "eod-resume.md"
+        write(note.parent, note.name, f"{name}: next, the billing watch\n")
+        return session(name, running=False, pinned=pinned, note=note)
+
+    def catch_up(self, harness: FakeSessions, running: bool = False,
+                 dry: bool = False) -> fd.Report:
+        report = fd.Report()
+        with mock.patch.object(fd, "session_ops", return_value=harness):
+            fd.catch_up(running, dry, report)
+        return report
+
+    def test_a_paused_role_is_restarted_fresh_and_stays_paused(self) -> None:
+        # Arrange
+        old = self.paused("shop-billing", pinned=True)
+        note = self.leave_note("shop-billing")
+        harness = FakeSessions([old])
+
+        # Act
+        report = self.catch_up(harness)
+
+        # Assert
+        self.assertEqual([call[0] for call in harness.calls if not call[-1]],
+                         ["stop", "rename", "start", "carry_pin"])
+        self.assertIn(("rename", "job-shop-billing", "shop-billing-retired", False), harness.calls)
+        self.assertIn(("carry_pin", "job-shop-billing", "new1", False), harness.calls)
+        _, name, folder, prompt, _ = [call for call in harness.calls if call[0] == "start"][-1]
+        self.assertEqual((name, folder), ("shop-billing", self.shop))
+        self.assertTrue(prompt.startswith("/fd-own shop billing\n"))
+        self.assertIn(f"- {self.TITLE}", prompt)
+        self.assertIn("stays paused for the day", prompt)
+        inbox = list((self.local / "state/roles/github-example/shop/billing/inbox").iterdir())
+        self.assertEqual(len(inbox), 1)
+        carried = inbox[0].read_text()
+        self.assertTrue(carried.startswith("# End-of-day note of the previous shop-billing session "
+                                           "(job-shop-billing)\n"))
+        self.assertTrue(carried.endswith("---\n\nshop-billing: next, the billing watch\n"))
+        self.assertFalse(old.note.exists())
+        self.assertTrue(old.note.with_name("eod-resume.carried-to-inbox.md").exists())
+        self.assertFalse(note.exists())
+        self.assertIn("kept paused for the day", "\n".join(report.done))
+
+    def test_a_paused_task_is_resumed_with_what_changed(self) -> None:
+        # Arrange
+        self.leave_note("web-abc")
+        harness = FakeSessions([self.paused("web-abc")])
+
+        # Act
+        self.catch_up(harness)
+
+        # Assert
+        self.assertEqual([call[0] for call in harness.calls], ["resume"])
+        _, job, message, dry = harness.calls[0]
+        self.assertEqual((job, dry), ("job-web-abc", False))
+        self.assertIn(f"- {self.TITLE}", message)
+        self.assertIn("you stay paused", message)
+        self.assertIn("Re-arm nothing", message)
+        self.assertEqual(fd.catch_up_notes(self.local), [])
+
+    def test_running_sessions_are_left_as_they_are_until_the_user_says(self) -> None:
+        # Arrange
+        note = self.leave_note("shop-billing", "web-abc")
+        harness = FakeSessions([session("shop-billing"), session("web-abc", busy=True)])
+
+        # Act
+        report = self.catch_up(harness)
+
+        # Assert
+        self.assertEqual(harness.calls, [])
+        asked = "\n".join(report.needs_you)
+        self.assertIn("shop-billing (a fresh restart)", asked)
+        self.assertIn("web-abc (a message to re-read the rules and reload its skills)", asked)
+        self.assertIn("`flight-deck catch-up --running`", asked)
+        self.assertIn(str(note), asked)
+        self.assertEqual([s["done"] for s in fd.catch_up_notes(self.local)[0][1]["sessions"]],
+                         ["", ""])
+
+    def test_once_the_user_says_an_idle_role_restarts_and_a_busy_one_gets_a_message(self) -> None:
+        # Arrange
+        self.leave_note("shop-billing", "web-abc")
+        harness = FakeSessions([session("shop-billing"), session("web-abc", busy=True)])
+
+        # Act
+        report = self.catch_up(harness, running=True)
+
+        # Assert
+        started = [call for call in harness.calls if call[0] == "start" and not call[-1]]
+        self.assertEqual(len(started), 1)
+        self.assertEqual(started[0][3], "/fd-own shop billing")
+        told = "\n".join(report.next_steps)
+        self.assertIn("send each of these sessions, with SendMessage, the message below: "
+                      "web-abc", told)
+        self.assertIn("Re-read the rules now", told)
+        self.assertEqual(fd.catch_up_notes(self.local), [])
+
+    def test_the_session_running_it_is_only_told_to_restart_last(self) -> None:
+        # Arrange
+        self.leave_note("air-boss")
+        harness = FakeSessions([session("air-boss")], me="job-air-boss")
+
+        # Act
+        report = self.catch_up(harness, running=True)
+
+        # Assert
+        self.assertEqual(harness.calls, [])
+        self.assertIn("restart it fresh (`/fd-own flight-deck --fresh`",
+                      "\n".join(report.next_steps))
+        self.assertEqual(fd.catch_up_notes(self.local), [])
+
+    def test_a_dry_run_changes_nothing(self) -> None:
+        # Arrange
+        old = self.paused("shop-billing")
+        note = self.leave_note("shop-billing")
+        before = note.read_text()
+        harness = FakeSessions([old])
+
+        # Act
+        report = self.catch_up(harness, dry=True)
+
+        # Assert
+        self.assertTrue(all(call[-1] for call in harness.calls))
+        self.assertTrue(old.note.exists())
+        self.assertEqual(note.read_text(), before)
+        self.assertIn("shop-billing: would stop it, carry its end-of-day note into its inbox",
+                      "\n".join(report.done))
+
+    def test_a_role_that_couldnt_start_again_is_not_stopped(self) -> None:
+        # Arrange
+        old = self.paused("shop-billing")
+        self.leave_note("shop-billing")
+        harness = FakeSessions([old], refuse=("start",))
+
+        # Act
+        report = self.catch_up(harness)
+
+        # Assert
+        self.assertEqual([call[0] for call in harness.calls], ["start"])
+        self.assertTrue(old.note.exists())
+        self.assertIn("shop-billing: not restarted, since can't start", "\n".join(report.needs_you))
+        self.assertEqual(fd.catch_up_notes(self.local)[0][1]["sessions"][0]["done"], "")
+
+    def test_a_session_gone_since_is_settled(self) -> None:
+        # Arrange
+        self.leave_note("web-abc")
+
+        # Act
+        self.catch_up(FakeSessions([]))
+
+        # Assert
+        self.assertEqual(fd.catch_up_notes(self.local), [])
+
+    def test_nothing_changes_when_the_sessions_cant_be_listed(self) -> None:
+        # Arrange
+        note = self.leave_note("web-abc")
+
+        # Act
+        report = self.catch_up(FakeSessions(None))
+
+        # Assert
+        self.assertTrue(note.exists())
+        self.assertIn("the fake harness can't list its sessions", "\n".join(report.needs_you))
+
+
 class FolderMoveTest(unittest.TestCase):
     """Migration 0007, on a machine whose platform just moved into a folder of its repo."""
 
@@ -1579,7 +1885,7 @@ class FolderMoveTest(unittest.TestCase):
                         mock.patch.object(fd, "HOME", self.home),
                         mock.patch.dict(os.environ, {"DOTFILES_PRIVATE": str(root / "private"),
                                                      "AGENTS_LOCAL": str(self.local), **IDENTITY}),
-                        mock.patch.object(fd, "running_names", return_value=set()),
+                        mock.patch.object(fd, "listed_sessions", return_value=None),
                         mock.patch.object(fd.Context, "paused_sessions", return_value={}),
                         finding(),  # neither claude nor devin, unless a test says so
                         mock.patch("builtins.print")]
@@ -1644,8 +1950,7 @@ class FolderMoveTest(unittest.TestCase):
 
         # Act
         with mock.patch.object(fd, "PUBLIC", fresh / "flight-deck"), \
-                mock.patch.object(fd, "running_names", return_value={"area-a"}), \
-                finding("claude"):
+                mock.patch.object(fd, "listed_sessions", return_value=[session("area-a")]):
             stuck = fd.migrate(False, report)
 
         # Assert
@@ -1660,7 +1965,7 @@ class FolderMoveTest(unittest.TestCase):
         report = fd.Report()
 
         # Act
-        with mock.patch.object(fd, "running_names", return_value={"area-a"}), finding("claude"):
+        with mock.patch.object(fd, "listed_sessions", return_value=[session("area-a")]):
             stuck = fd.migrate(False, report)
 
         # Assert
@@ -1771,7 +2076,7 @@ class MainTest(unittest.TestCase):
                         mock.patch.dict(os.environ, {"DOTFILES_PRIVATE": str(root / "private"),
                                                      "AGENTS_LOCAL": str(root / "local")})]
         for name in ("pull", "migrate", "resync", "sync", "settle_mode", "drift", "resume",
-                     "first_run_steps", "adopt", "changes"):
+                     "first_run_steps", "adopt", "changes", "catch_up"):
             stub = [] if name == "migrate" else 0
             self.patches.append(mock.patch.object(fd, name, return_value=stub))
         for patch in self.patches:

@@ -28,7 +28,9 @@ its own files to catch up.
 A file `NNNN-<what>.py`, numbered after the last. Its docstring is what users read: a title line,
 then what changed and why, what the migration does on their machine, and what it can't do for
 them. Its `plan(ctx)` returns the steps, and changes nothing itself: `flight-deck`'s `Context`
-documents what a plan can read and the steps it can return. Make the plan idempotent: whatever a
+documents what a plan can read and the steps it can return. Sessions started before the change
+work from what it changed: name them with `ctx.started_before`, which leaves them to the Air Boss to
+catch up, passing the steps to tell a user who has none. Make the plan idempotent: whatever a
 step changes, the next plan doesn't find again. A run can also stop partway, such as at a commit a
 hook refused, so the next plan finishes what it finds of its own. Tell that from the user's edits by
 what the files say: a commit's date isn't when this machine had the change, and the platform's files

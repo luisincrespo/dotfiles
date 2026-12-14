@@ -17,10 +17,11 @@ The installer then points every link at the folder, and `start` relinks the `fli
 The leak guard needs nothing: `.githooks` at the top of the repo is a link to the folder's now, so
 git finds the hooks where it always has, and a branch from before the move still has its own there.
 
-What it can't do: sessions already running know the old paths, so restart them; a cloud environment
-whose setup script runs the installer at its old path needs `flight-deck/` added to that path; and
-work from before the move that a merge kept at the top of the repo, such as a skill from commits
-that weren't pushed, has to be moved into the folder: it names what it finds there.
+What it can't do: sessions started before it know the old paths, which the Air Boss catches up
+(with no Air Boss, restart them); a cloud environment whose setup script runs the installer at its
+old path needs `flight-deck/` added to that path; and work from before the move that a merge kept at
+the top of the repo, such as a skill from commits that weren't pushed, has to be moved into the
+folder: it names what it finds there.
 """
 
 import json
@@ -233,12 +234,17 @@ def plan(ctx) -> list:
             f"{more}"))
     if ctx.check or not set_up_before(ctx.home, top, folder):
         return steps
+    return steps + ctx.started_before(lambda: by_hand(ctx))
+
+
+def by_hand(ctx) -> list:
+    """@returns what to tell a user with no Air Boss about the sessions running from before."""
     live = ctx.running_sessions()
-    if live:
-        steps.append(ctx.tell(
-            f"these sessions started before the move and know the platform's old paths: "
-            f"{', '.join(sorted(live))}. Restart each when it reaches a stopping point: stop it "
-            "with `claude stop <id>`, its sessionId in `claude agents --json`. `flight-deck start` "
-            "brings back the standing roles, such as the Air Boss; `claude attach <id>` brings "
-            "back any other, with its conversation"))
-    return steps
+    if not live:
+        return []
+    return [ctx.tell(
+        f"these sessions started before the move and know the platform's old paths: "
+        f"{', '.join(sorted(live))}. Restart each when it reaches a stopping point: stop it "
+        "with `claude stop <id>`, its sessionId in `claude agents --json`. `flight-deck start` "
+        "brings back the standing roles; `claude attach <id>` brings back any other, with its "
+        "conversation")]

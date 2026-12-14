@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+"""Tests for Claude Code's session operations and the pin they carry. Run: `python3 <this file>`.
+
+The `claude` command is a fake; `name.py` and `pin.py` run for real, on a home of the test's own.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+TOOLS = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(TOOLS))
+import session_ops  # noqa: E402
+
+claude_sessions = session_ops.load(Path(__file__).with_name("sessions.py"))
+PIN = Path(__file__).parent / "skills" / "fd-session-name" / "pin.py"
+
+
+class FakeClaude:
+    """Stands in for the `claude` command: answers `agents` with the rows it holds, and `--bg`
+    with the line Claude Code prints, and records every call."""
+
+    def __init__(self, rows: list[dict], started: str = "c0ffee01") -> None:
+        self.rows = rows
+        self.started = started
+        self.calls: list[tuple[list[str], object]] = []
+        self.fail = False
+
+    def __call__(self, args: list[str], cwd: object) -> subprocess.CompletedProcess:
+        self.calls.append((args, cwd))
+        if self.fail:
+            return subprocess.CompletedProcess(args, 1, "", "Error: not trusted")
+        out = json.dumps(self.rows) if args[0] == "agents" else ""
+        if args[0] == "--bg":
+            out = f"backgrounded · {self.started} · {args[2] if args[1] == '-n' else 'x'}\n"
+        return subprocess.CompletedProcess(args, 0, out, "")
+
+
+def row(job: str, name: str, **extra) -> dict:
+    """@returns a row as `claude agents --json --all` lists a background session."""
+    return {"id": job, "name": name, "kind": "background", "sessionId": f"{job}-0000",
+            "cwd": "/elsewhere", "state": "blocked", "status": "idle", "pid": 123, **extra}
+
+
+class HarnessTest(unittest.TestCase):
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self.tmp.name).resolve()
+        self.jobs = self.home / ".claude" / "jobs"
+        self.env = mock.patch.dict(os.environ)
+        self.env.start()
+        for key in ("CLAUDE_CONFIG_DIR", "CLAUDE_JOB_DIR"):
+            os.environ.pop(key, None)
+        self.folder = self.home / "code" / "project"
+        self.folder.mkdir(parents=True)
+
+    def tearDown(self) -> None:
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def job(self, job: str, name: str, cwd: Path, paused: bool = False) -> None:
+        folder = self.jobs / job
+        (folder / "tmp").mkdir(parents=True)
+        (folder / "state.json").write_text(json.dumps(
+            {"name": name, "nameSource": "user", "sessionId": f"{job}-0000", "cwd": str(cwd)}))
+        if paused:
+            (folder / "tmp" / "eod-resume.md").write_text("next: the watch\n")
+
+    def pins(self, *jobs: str) -> None:
+        self.jobs.mkdir(parents=True, exist_ok=True)
+        (self.jobs / "pins.json").write_text(json.dumps(list(jobs), indent=2))
+
+    def trust(self, folder: Path) -> None:
+        (self.home / ".claude.json").write_text(json.dumps(
+            {"projects": {str(folder): {"hasTrustDialogAccepted": True}}}))
+
+    def harness(self, claude: FakeClaude):
+        return claude_sessions.Harness(home=self.home, claude=claude)
+
+    def session(self, **fields):
+        base = dict(name="area-lead", job="aaaa1111", session_id="aaaa1111-0000", cwd=self.folder,
+                    running=True, busy=False, pinned=False, note=None)
+        return session_ops.Session(**{**base, **fields})
+
+    def test_the_listing_has_what_each_session_is_doing_and_where_it_started(self) -> None:
+        # Arrange
+        self.job("aaaa1111", "area-lead", self.folder, paused=True)
+        self.job("bbbb2222", "task-b", self.folder)
+        self.pins("aaaa1111")
+        claude = FakeClaude([row("aaaa1111", "area-lead"),
+                             row("bbbb2222", "task-b", state="working", status="busy"),
+                             row("cccc3333", "old-task", state="done", status=None, pid=None),
+                             {**row("dddd4444", "a-terminal"), "kind": "interactive"}])
+
+        # Act
+        found = self.harness(claude).list()
+
+        # Assert
+        self.assertEqual([(s.name, s.cwd, s.busy, s.paused, s.pinned) for s in found],
+                         [("area-lead", self.folder, False, True, True),
+                          ("task-b", self.folder, True, False, False)])
+        self.assertEqual(found[0].note, self.jobs / "aaaa1111" / "tmp" / "eod-resume.md")
+
+    def test_a_listing_that_fails_says_why_rather_than_finding_nothing(self) -> None:
+        # Arrange
+        claude = FakeClaude([])
+        claude.fail = True
+
+        # Act, Assert
+        with self.assertRaisesRegex(RuntimeError, "not trusted"):
+            self.harness(claude).list()
+
+    def test_a_start_names_the_session_and_says_its_new_id(self) -> None:
+        # Arrange
+        self.trust(self.folder)
+        claude = FakeClaude([])
+
+        # Act
+        started = self.harness(claude).start("area-lead", self.folder, "/fd-own acme area")
+
+        # Assert
+        self.assertEqual((started.done, started.job), (True, "c0ffee01"))
+        self.assertEqual(claude.calls, [(["--bg", "-n", "area-lead", "/fd-own acme area"],
+                                         self.folder)])
+
+    def test_a_folder_claude_code_doesnt_trust_is_refused_before_anything_starts(self) -> None:
+        # Arrange
+        claude = FakeClaude([])
+
+        # Act
+        started = self.harness(claude).start("area-lead", self.folder, "/fd-own acme area")
+        home = self.harness(claude).start("area-lead", self.home, "/fd-own acme area")
+
+        # Assert
+        self.assertFalse(started.done or home.done)
+        self.assertIn("doesn't trust it", started.says)
+        self.assertEqual(claude.calls, [])
+
+    def test_a_dry_run_checks_the_folder_and_changes_nothing(self) -> None:
+        # Arrange
+        self.trust(self.folder)
+        claude = FakeClaude([])
+        harness = self.harness(claude)
+        session = self.session(pinned=True)
+
+        # Act
+        outcomes = [harness.start("area-lead", self.folder, "/fd-own acme area", dry=True),
+                    harness.stop(session, dry=True), harness.resume(session, "hi", dry=True),
+                    harness.rename(session, "area-lead-retired", dry=True),
+                    harness.carry_pin(session, "c0ffee01", dry=True)]
+
+        # Assert
+        self.assertTrue(all(outcome.done for outcome in outcomes))
+        self.assertEqual(claude.calls, [])
+
+    def test_a_resume_runs_from_the_launch_folder_and_passes_the_message_whole(self) -> None:
+        # Arrange
+        self.trust(self.folder)
+        claude = FakeClaude([])
+        message = 'From the Air Boss: "stay paused", and don\'t run $(anything)\n- a change'
+
+        # Act
+        resumed = self.harness(claude).resume(self.session(), message)
+
+        # Assert
+        self.assertTrue(resumed.done)
+        self.assertEqual(claude.calls, [(["--bg", "--resume", "aaaa1111-0000", message],
+                                         self.folder)])
+
+    def test_a_rename_goes_through_name_py_over_a_name_the_user_gave(self) -> None:
+        # Arrange
+        self.job("aaaa1111", "area-lead", self.folder)
+
+        # Act
+        renamed = self.harness(FakeClaude([])).rename(self.session(), "area-lead-retired")
+
+        # Assert
+        state = json.loads((self.jobs / "aaaa1111" / "state.json").read_text())
+        self.assertTrue(renamed.done, renamed.says)
+        self.assertEqual((state["name"], state["nameSource"]), ("area-lead-retired", "user"))
+
+    def test_a_pin_moves_to_the_new_session_in_its_place(self) -> None:
+        # Arrange
+        self.pins("eeee5555", "aaaa1111", "ffff6666")
+
+        # Act
+        carried = self.harness(FakeClaude([])).carry_pin(self.session(pinned=True), "c0ffee01")
+
+        # Assert
+        self.assertTrue(carried.done, carried.says)
+        self.assertEqual(json.loads((self.jobs / "pins.json").read_text()),
+                         ["eeee5555", "c0ffee01", "ffff6666"])
+
+    def test_a_pin_read_before_the_stop_is_carried_though_the_list_lost_it(self) -> None:
+        # Arrange
+        self.pins("eeee5555")
+
+        # Act
+        carried = self.harness(FakeClaude([])).carry_pin(self.session(pinned=True), "c0ffee01")
+
+        # Assert
+        self.assertTrue(carried.done, carried.says)
+        self.assertEqual(json.loads((self.jobs / "pins.json").read_text()),
+                         ["eeee5555", "c0ffee01"])
+
+    def test_a_session_that_wasnt_pinned_leaves_the_pins_alone(self) -> None:
+        # Arrange
+        self.pins("eeee5555")
+
+        # Act
+        carried = self.harness(FakeClaude([])).carry_pin(self.session(), "c0ffee01")
+
+        # Assert
+        self.assertTrue(carried.done)
+        self.assertEqual(json.loads((self.jobs / "pins.json").read_text()), ["eeee5555"])
+
+    def test_this_session_is_the_job_folder_it_runs_from(self) -> None:
+        # Arrange
+        os.environ["CLAUDE_JOB_DIR"] = str(self.jobs / "aaaa1111")
+
+        # Act
+        mine = self.harness(FakeClaude([])).this_session()
+
+        # Assert
+        self.assertEqual(mine, "aaaa1111")
+
+
+class PinScriptTest(unittest.TestCase):
+    """`pin.py`, run as fd-own's fresh restart runs it, from inside the session it replaces."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.pins = Path(self.tmp.name) / "jobs" / "pins.json"
+        self.pins.parent.mkdir()
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def pin(self, *args: str) -> subprocess.CompletedProcess:
+        env = {**os.environ, "CLAUDE_CONFIG_DIR": self.tmp.name}
+        return subprocess.run([sys.executable, "-I", str(PIN), *args], capture_output=True,
+                              text=True, env=env)
+
+    def test_a_session_without_a_pin_has_none_to_carry(self) -> None:
+        # Arrange
+        self.pins.write_text('["eeee5555"]')
+
+        # Act
+        run = self.pin("carry", "aaaa1111", "c0ffee01")
+
+        # Assert
+        self.assertEqual(run.returncode, 0)
+        self.assertIn("isn't pinned", run.stdout)
+        self.assertEqual(self.pins.read_text(), '["eeee5555"]')
+
+    def test_a_list_in_a_new_shape_is_refused_untouched(self) -> None:
+        # Arrange
+        self.pins.write_text('{"pinned": ["aaaa1111"]}')
+
+        # Act
+        run = self.pin("carry", "aaaa1111", "c0ffee01")
+
+        # Assert
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("fix pin.py", run.stdout)
+        self.assertEqual(self.pins.read_text(), '{"pinned": ["aaaa1111"]}')
+
+    def test_the_pins_are_listed_one_per_line(self) -> None:
+        # Arrange
+        self.pins.write_text('["eeee5555", "aaaa1111"]')
+
+        # Act
+        run = self.pin("pinned")
+
+        # Assert
+        self.assertEqual(run.stdout.split(), ["eeee5555", "aaaa1111"])
+
+
+if __name__ == "__main__":
+    unittest.main()

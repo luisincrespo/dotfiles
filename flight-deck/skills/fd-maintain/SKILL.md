@@ -96,6 +96,9 @@ checking the anonymization again before anything lands, then mark it folded in, 
 reason. Its connector missing this session → say so in a line, and leave the entries for a round
 that has it.
 
+**Catch-up notes.** A `*-session-catch-up.md` note names sessions started before a change: catch
+them up as `fd-own`'s *The Air Boss* says.
+
 ## Step 2 — Land what's pending
 
 Run `fd-land`, passing the files Step 1 wrote: they're this round's own and complete, so

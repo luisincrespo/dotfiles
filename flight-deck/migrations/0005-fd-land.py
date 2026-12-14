@@ -10,9 +10,9 @@ On this machine it:
 - renames it in ~/.agents/local/config.json, your project skills, the roles' notes and inboxes, and
   the notes of sessions paused for the day, after a backup.
 
-The installer then removes the link under the old name. What it can't do: sessions already running
-still know the old name. It names them: the Air Boss, which lands through the skill every round,
-needs a restart.
+The installer then removes the link under the old name. What it can't do: sessions started before
+it still know the old name. The Air Boss catches them up (`flight-deck catch-up`); with no Air
+Boss, it names them for you to restart.
 """
 
 import re
@@ -49,14 +49,18 @@ def plan(ctx) -> list:
                 steps += ctx.rewrite(path, rename_text, what)
     for note in ctx.paused_sessions().values():
         steps += ctx.rewrite(note, rename_text, "a paused session's resume note")
+    return steps + ctx.started_before(lambda: by_hand(ctx))
+
+
+def by_hand(ctx) -> list:
+    """@returns what to tell a user with no Air Boss about the sessions running from before."""
     live = ctx.running_sessions()
-    if live:
-        steps.append(ctx.tell(
-            f"these sessions started before this update: {', '.join(sorted(live))}. They know {OLD}, "
-            f"not {NEW}, and the rules and conventions as they were. The Air Boss lands through the "
-            "skill every round: stop it (`claude stop <name>`) and run `flight-deck start`, which "
-            "brings the standing roles back. Restart the others when they reach a stopping point"))
-    return steps
+    if not live:
+        return []
+    return [ctx.tell(
+        f"these sessions started before this update: {', '.join(sorted(live))}. They know {OLD}, "
+        f"not {NEW}, and the rules and conventions as they were. Restart each when it reaches a "
+        "stopping point: `flight-deck start` brings the standing roles back")]
 
 
 def companion(ctx) -> list:

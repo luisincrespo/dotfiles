@@ -176,6 +176,17 @@ The Air Boss owns the flight deck: its upkeep, through the skills its entry name
 which are its lead's, or a task's work, which is a `fd-deliver` session's. What the skills leave to
 the user stays theirs.
 
+**Catch-up notes.** When a change `flight-deck` brought in needs the sessions started before it
+caught up, it leaves a `*-session-catch-up.md` note in this role's inbox naming them. Run
+`./bin/flight-deck catch-up` in Flight Deck's folder (`--dry-run` shows what it would do). It
+catches up the sessions paused for the day without asking, and they stay paused: a role restarts
+fresh with its end-of-day note in its inbox and its pin carried, and a task is resumed with what
+changed. It changes no running session; it lists them under *Needs you*. Ask the user once, in a
+`needs input:` turn, naming each and what it would get. On yes, run it again with `--running`: it
+restarts the idle roles fresh and prints a message for the rest, which you send each with
+`SendMessage`. On no, delete the note. The command marks the note as it goes and deletes it once
+nothing is left. When it names this session, restart it fresh (Step 6) after the rest.
+
 ## Step 4 — Keep the notes
 
 `notes.md` is the role's own, written only by its session. Write it when something changes, not at
@@ -227,18 +238,22 @@ stops.
 3. Stop the duties this session armed (`ScheduleWakeup` `stop: true`, `CronDelete`, `TaskStop` on
    monitors): the new session re-arms them from the notes.
 4. Rename this session `<name>-retired` with `fd-session-name --force`, so the name is free.
-5. Start it from that folder: `claude --bg -n <name> "/fd-own <project> <role>"`. Untrusted → end
-   with `needs input: run cd <folder> && claude --bg -n <name> "/fd-own <project> <role>" in a
-   terminal; the role is stopped until you do`, and skip the rest.
+5. Start it from that folder: `claude --bg -n <name> "/fd-own <project> <role>"`, which prints
+   `backgrounded · <id> · <name>`, `<id>` the new session's job id. Untrusted → end with `needs
+   input: run cd <folder> && claude --bg -n <name> "/fd-own <project> <role>" in a terminal; the
+   role is stopped until you do`, and skip the rest.
 6. Wait for its first turn to finish (`SendMessage` with `notify_when_idle`). It ends that turn
    saying it took over, what it re-armed, and anything in the notes it couldn't act on. Not listed
    within a few minutes, an idle notice saying the subscription expired, or a report that it
    couldn't load the notes → rename this session back, re-arm the duties from the notes, and tell
-   the user the restart failed and why.
-7. End with `needs input: pin <name> (Ctrl+T) and unpin <name>-retired; stop it with claude stop
-   <id> once you've checked the new one`. `<id>` is this session's job id (its job folder's name),
-   not the ref `ListAgents` prints, which `claude stop` doesn't take. Don't `claude rm` it: its
-   conversation is the fallback if the notes missed something.
+   the user the restart failed and why. Took over → carry the pin: `python3 -I
+   <skill folder>/../fd-session-name/pin.py carry <this job id> <new id>`, which moves this
+   session's pin, if it has one, to the new session and prints one `PIN:` line. It failed → ask
+   the user, in step 7, to pin the new session (Ctrl+T).
+7. End with `needs input: stop <name>-retired with claude stop <id> once you've checked the new
+   one`. `<id>` is this session's job id (its job folder's name), not the ref `ListAgents` prints,
+   which `claude stop` doesn't take. Don't `claude rm` it: its conversation is the fallback if the
+   notes missed something.
 
 ## Capture learnings (self-educate)
 

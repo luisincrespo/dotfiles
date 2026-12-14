@@ -9,7 +9,8 @@ that needs a decision, listing it under "Needs you" instead. In order, it:
 2. pulls the shared state, when the user chose a backend (the `fd-shared-state` skill);
 3. catches this machine up with the breaking changes it pulled (`migrate`): each one in
    `migrations/` that hasn't run here, so renames and moves upstream reach your companion, your
-   config and the files outside the repos that name them;
+   config and the files outside the repos that name them; and leaves the Air Boss a note to catch
+   up the sessions started before them (`catch-up`);
 4. runs the installers: Claude Code's, which assembles the skills and rules, then the one for
    Codex, Gemini CLI and Cursor where any of them is installed; and refreshes the local Devin
    plugin, a cached copy;
@@ -30,6 +31,11 @@ Usage:
                                                 sessions on an old copy of those files, and chat
                                                 app copies behind their skill
     flight-deck migrate [--dry-run]             catch up with the breaking changes pulled, alone
+    flight-deck catch-up [--running] [--dry-run]
+                                                catch up the sessions started before those
+                                                changes, which the Air Boss has a note of: the
+                                                ones paused for the day; with --running, the
+                                                running ones too
     flight-deck changes                         every breaking change, and whether it's run here
     flight-deck tasks [--all] [--json]          the open fd-deliver tasks, here and in the shared
                                                 state, each with who holds it and how to resume it
@@ -56,6 +62,8 @@ from typing import Callable, Optional
 sys.dont_write_bytecode = True
 
 PUBLIC = Path(__file__).resolve().parent.parent
+TOOLS = Path(__file__).resolve().parent.parent / "tools"
+"""This checkout's adapters, whatever checkout `PUBLIC` names."""
 HOME = Path.home()
 CLAUDE_DIR = HOME / ".claude"
 BIN_LINK = HOME / ".local" / "bin" / "flight-deck"
@@ -192,6 +200,32 @@ def local_edits(repo: Path, sources: bool = False, strict: bool = False) -> list
     return paths
 
 
+def session_ops():
+    """@returns the session operations of this machine's harness (`tools/session_ops.py`)."""
+    if str(TOOLS) not in sys.path:
+        sys.path.insert(0, str(TOOLS))
+    import session_ops as ops
+    return ops.on_this_machine()
+
+
+def listed_sessions() -> Optional[list]:
+    """@returns this machine's sessions that aren't stopped or finished, running or paused for the
+    day; None when they can't be listed."""
+    try:
+        return session_ops().list()
+    except RuntimeError:
+        return None
+
+
+def machine_config(local: Path) -> dict:
+    """@returns this machine's config, or {} when it's missing or doesn't parse."""
+    try:
+        config = json.loads((local / "config.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return config if isinstance(config, dict) else {}
+
+
 def platform_edits() -> list[str]:
     """@returns the platform's own files changed or added here and not committed, relative to its
     folder. Git names them from the root of the repo, which may hold more than the platform."""
@@ -323,9 +357,14 @@ class Step:
     """What it does, as the report shows it; for one the user does, what to do."""
     kind: str = "auto"
     """auto: the migration does it. ask: the user must, before the migration can run.
-    tell: the user should, though the migration is done without it."""
+    tell: the user should, though the migration is done without it. stale: sessions started before
+    the change, which the Air Boss catches up (`Context.started_before`)."""
     apply: Optional[Callable[[], None]] = None
     """What an auto step runs."""
+    sessions: list = field(default_factory=list)
+    """A stale step's sessions."""
+    fallback: list = field(default_factory=list)
+    """A stale step's tell steps, for a machine with no Air Boss to catch the sessions up."""
 
 
 class Context:
@@ -345,6 +384,8 @@ class Context:
         """Only finding out whether there's work: nothing is run, not even a read of the sessions."""
         self.backups = HOME / ".agents" / ".flight-deck-backup" / datetime.now().strftime("%Y%m%d-%H%M%S")
         self.touched: dict[Path, set[str]] = {}
+        self._sessions: Optional[tuple] = None
+        """The sessions, once listed: a plan asks more than once."""
 
     def auto(self, says: str, apply: Callable[[], None]) -> Step:
         """@returns a step the migration takes: `apply` runs it, `says` reports it."""
@@ -381,39 +422,47 @@ class Context:
         prefix = out(self.public, "rev-parse", "--show-prefix")
         return [prefix + rel, rel] if prefix else [rel]
 
+    def sessions(self) -> Optional[list]:
+        """@returns this machine's sessions that aren't stopped or finished, running or paused for
+        the day; None when its harness can't list them, and during a check."""
+        if self.check:
+            return None
+        if self._sessions is None:
+            self._sessions = (listed_sessions(),)
+        return self._sessions[0]
+
     def running_sessions(self) -> set[str]:
-        """@returns the names of Claude Code background sessions running; none during a check."""
-        if self.check or not shutil.which("claude"):
-            return set()
-        return running_names() or set()
+        """@returns the names of the sessions a process runs now; none during a check."""
+        return {session.name for session in self.sessions() or [] if session.running}
 
     def paused_sessions(self) -> dict[str, Path]:
-        """@returns each Claude Code session paused for the day (fd-eod), by name, with its note.
+        """@returns each session paused for the day (fd-eod), by name, with its note.
 
-        A paused session may have no process, so `running_sessions` misses it; it comes back with
-        `claude --bg --resume`, knowing what it knew. Its job folder, named for its session ID,
-        holds the note until then. None during a check.
+        A paused session may have no process, so `running_sessions` misses it; it comes back
+        knowing what it knew, and reads the note, which its harness keeps until then. None during a
+        check.
         """
-        if self.check or not shutil.which("claude"):
-            return {}
-        try:
-            rows = json.loads(subprocess.run(["claude", "agents", "--json", "--all"],
-                                             capture_output=True, text=True, timeout=30,
-                                             check=True).stdout)
-        except (OSError, subprocess.SubprocessError, ValueError):
-            return {}
-        claude, paused = self.home / ".claude", {}
-        for row in rows:
-            session = row.get("sessionId") or ""
-            state = row.get("state") or row.get("status")
-            if row.get("kind") != "background" or state == "done" \
-                    or not re.fullmatch(r"[\w-]+", session):
-                continue
-            notes = sorted(claude.glob(f"*/{session}/tmp/eod-resume.md")) \
-                or sorted(claude.glob(f"*/*/{session}/tmp/eod-resume.md"))
-            if notes:
-                paused[row.get("name") or session] = notes[0]
-        return paused
+        return {session.name: session.note for session in self.sessions() or [] if session.note}
+
+    def started_before(self, tell: Callable[[], list[Step]]) -> list[Step]:
+        """Plan for the sessions that started before this change, and so work from what it changed:
+        running, or paused for the day, which come back as they were.
+
+        With an Air Boss, `migrate` leaves it a note to catch them up (`flight-deck catch-up`).
+        Without one, the user is told what `tell` says: the steps to take by hand.
+
+        @returns one stale step naming them, or `tell`'s steps when the harness can't list them;
+            none when there are none, and during a check.
+        """
+        if self.check:
+            return []
+        found = self.sessions()
+        if found is None:
+            return tell()
+        if not found:
+            return []
+        return [Step(", ".join(sorted({session.name for session in found})), "stale",
+                     sessions=found, fallback=tell())]
 
     def shown(self, path: Path) -> str:
         """@returns the path as a report shows it, with ~ for the home folder."""
@@ -526,7 +575,8 @@ def migrations() -> list[tuple[str, Path]]:
 
 
 def title(module) -> str:
-    return (module.__doc__ or "").strip().splitlines()[0] if module.__doc__ else ""
+    """@returns a migration's title: its docstring's first paragraph, on one line."""
+    return " ".join((module.__doc__ or "").strip().split("\n\n")[0].split())
 
 
 def migrate(dry: bool, report: Report, check: bool = False) -> list[str]:
@@ -546,6 +596,7 @@ def migrate(dry: bool, report: Report, check: bool = False) -> list[str]:
     state = machine_state(local)
     ran = state.setdefault("migrations", {})
     pending = []
+    stale: dict[str, tuple[str, Step]] = {}
     for mid, path in migrations():
         if mid in ran:
             continue
@@ -563,7 +614,7 @@ def migrate(dry: bool, report: Report, check: bool = False) -> list[str]:
         if check:
             continue
         if not work:
-            report.next_steps += [f"{mid}: {s.says}" for s in steps if s.kind == "tell"]
+            told(mid, title(module), steps, report, stale)
             if not dry:
                 ran[mid] = datetime.now(timezone.utc).isoformat(timespec="seconds")
                 save_machine_state(local, state)
@@ -577,7 +628,7 @@ def migrate(dry: bool, report: Report, check: bool = False) -> list[str]:
             break
         if dry:
             report.done += [f"{mid} would: {s.says}" for s in steps if s.kind == "auto"]
-            report.next_steps += [f"{mid}: {s.says}" for s in steps if s.kind == "tell"]
+            told(mid, title(module), steps, report, stale)
             continue
         try:
             for step in steps:
@@ -588,10 +639,57 @@ def migrate(dry: bool, report: Report, check: bool = False) -> list[str]:
             report.needs_you.append(f"{mid} stopped at \"{step.says}\": {error}. What it did before "
                                     f"that stays done; fix this and run `flight-deck migrate`")
             break
-        report.next_steps += [f"{mid}: {s.says}" for s in steps if s.kind == "tell"]
+        told(mid, title(module), steps, report, stale)
         ran[mid] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         save_machine_state(local, state)
+    hand_over(stale, dry, report)
     return [mid for mid in pending if check or mid not in ran]
+
+
+def told(mid: str, headline: str, steps: list[Step], report: Report,
+         stale: dict[str, tuple[str, Step]]) -> None:
+    """Report what a migration tells the user, and keep the sessions it found started before it
+    for `hand_over`, with its title."""
+    report.next_steps += [f"{mid}: {s.says}" for s in steps if s.kind == "tell"]
+    for step in steps:
+        if step.kind == "stale":
+            stale[mid] = (headline, step)
+
+
+def hand_over(stale: dict[str, tuple[str, Step]], dry: bool, report: Report) -> None:
+    """Leave the Air Boss a note to catch up the sessions started before the migrations that ran,
+    or with no Air Boss, tell the user what each migration says to do by hand.
+
+    The note is a new file in its inbox each time, which `flight-deck catch-up` works through.
+    `start` starts the Air Boss after migrating, when it isn't running, so a fresh one reads the
+    note on load, and is never among the sessions it names.
+    """
+    if not stale:
+        return
+    local = local_dir()
+    boss = (machine_config(local).get("flight_deck") or {}).get("air_boss")
+    if not boss:
+        for mid, (_, step) in stale.items():
+            report.next_steps += [f"{mid}: {s.says}" for s in step.fallback]
+        return
+    sessions = {s.job: s for _, step in stale.values() for s in step.sessions}
+    paused = any(s.paused and s.name == boss.get("name", "air-boss") for s in sessions.values())
+    names = ", ".join(sorted({s.name for s in sessions.values()}))
+    which = "this change" if len(stale) == 1 else "these changes"
+    if dry:
+        report.next_steps.append(f"{', '.join(stale)}: would leave the Air Boss a note to catch up "
+                                 f"the sessions started before {which}: {names}")
+        return
+    note = write_catch_up(air_boss_folder(local) / "inbox", {
+        "ran": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "changes": [{"id": mid, "title": headline} for mid, (headline, _) in stale.items()],
+        "sessions": [{"job": s.job, "name": s.name, "done": ""} for s in sessions.values()]})
+    report.next_steps.append(
+        f"{', '.join(stale)}: these sessions started before {which}: {names}. The Air Boss catches "
+        f"them up from the note it has in its inbox ({note.name}): the ones paused for the day by "
+        "itself, and the running ones once you say" + (
+            ". It's paused for the day itself, so it reads the note once you're back; to catch "
+            "them up now, run `flight-deck catch-up`" if paused else ""))
 
 
 def changes() -> int:
@@ -1162,6 +1260,11 @@ class Role:
 
 def roles(config: dict, local: Path) -> list[Role]:
     """@returns the standing roles that ran on this machine before: those with notes in their folder."""
+    return [r for r in configured_roles(config, local) if (r.folder / "notes.md").exists()]
+
+
+def configured_roles(config: dict, local: Path) -> list[Role]:
+    """@returns every standing role local config names: the Air Boss first, then the projects'."""
     state = local / "state" / "roles"
     found = []
     boss = (config.get("flight_deck") or {}).get("air_boss")
@@ -1177,19 +1280,14 @@ def roles(config: dict, local: Path) -> list[Role]:
             found.append(Role(entry.get("name", key), command,
                               state / project.replace(":", "-") / key,
                               Path(launch).expanduser() if launch else None))
-    return [r for r in found if (r.folder / "notes.md").exists()]
+    return found
 
 
 def running_names() -> Optional[set[str]]:
-    """@returns the names of Claude Code background sessions not stopped; None if that can't be read."""
-    try:
-        listing = subprocess.run(["claude", "agents", "--json"], capture_output=True, text=True,
-                                 timeout=30, check=True).stdout
-        rows = json.loads(listing)
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return None
-    return {row.get("name") for row in rows
-            if row.get("kind") == "background" and (row.get("state") or row.get("status")) != "stopped"}
+    """@returns the names of the sessions not stopped, running or paused for the day; None if they
+    can't be listed. A role whose session is paused has one: `/fd-eod --back` brings it back."""
+    found = listed_sessions()
+    return None if found is None else {session.name for session in found}
 
 
 def resume(dry: bool, report: Report, start: bool) -> None:
@@ -1228,6 +1326,303 @@ def resume(dry: bool, report: Report, start: bool) -> None:
                 f"{role.name}: " + ("resumed" if run.returncode == 0 else
                                     f"didn't start; run `cd {role.launch_dir} && claude --bg -n "
                                     f"{role.name} \"{role.command}\"`"))
+
+
+# --- catch-up -------------------------------------------------------------------------------------
+
+CATCH_UP = "session-catch-up"
+"""What the Air Boss's catch-up notes are named for, after their timestamp."""
+
+_NOTE_DATA = re.compile(r"```json\n(.*?)\n```", re.S)
+
+
+def air_boss_folder(local: Path) -> Path:
+    """@returns the Air Boss's role folder, where its notes and inbox are."""
+    return local / "state" / "roles" / "flight-deck" / "air-boss"
+
+
+def utc_stamp() -> str:
+    """@returns the time now as inbox notes are named: `20261213T231700Z`."""
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def new_file(folder: Path, what: str, text: str) -> Path:
+    """Write a new note in an inbox, never over another: `<UTC timestamp>-<what>.md`.
+
+    @returns the note's path.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp, n = utc_stamp(), 1
+    while True:
+        path = folder / f"{stamp}-{what}{'' if n == 1 else f'-{n}'}.md"
+        try:
+            with path.open("x", encoding="utf-8") as note:
+                note.write(text)
+            return path
+        except FileExistsError:
+            n += 1
+
+
+def write_catch_up(inbox: Path, data: dict) -> Path:
+    """Leave the Air Boss a catch-up note: the changes, and the sessions started before them."""
+    return new_file(inbox, CATCH_UP, catch_up_text(data))
+
+
+def catch_up_text(data: dict) -> str:
+    """@returns a catch-up note: what it says to whoever reads it, then the data `catch-up` reads
+    and updates as it goes."""
+    changes = "\n".join(f"- {c['id']}: {c['title']}" for c in data["changes"])
+    sessions = "\n".join(f"- {s['name']} ({s['job']}): {s['done'] or 'to catch up'}"
+                         for s in data["sessions"])
+    return (f"# Sessions to catch up\n\n`flight-deck` caught this machine up with these changes "
+            f"({data['ran'][:10]}):\n\n{changes}\n\nThese sessions started before them, so they "
+            f"work from what changed:\n\n{sessions}\n\nRun `bin/flight-deck catch-up` in Flight "
+            "Deck's folder, as fd-own's *The Air Boss* says. It marks each session here as it "
+            "catches it up, and deletes this note once none is left.\n\n```json\n"
+            f"{json.dumps(data, indent=2)}\n```\n")
+
+
+def catch_up_notes(local: Path) -> list[tuple[Path, dict]]:
+    """@returns the Air Boss's catch-up notes, oldest first, each with its data; a note whose data
+    doesn't parse is left out."""
+    inbox = air_boss_folder(local) / "inbox"
+    found = []
+    for path in sorted(inbox.glob(f"*-{CATCH_UP}*.md")) if inbox.is_dir() else []:
+        blocks = _NOTE_DATA.findall(path.read_text(encoding="utf-8"))
+        try:
+            data = json.loads(blocks[-1]) if blocks else None
+        except ValueError:
+            data = None
+        if isinstance(data, dict) and isinstance(data.get("sessions"), list):
+            found.append((path, data))
+    return found
+
+
+def what_changed(titles: list[str]) -> str:
+    """@returns the changes a session missed, a line each, by their migrations' titles."""
+    return "\n".join(f"- {headline}" for headline in titles)
+
+
+def keep_paused_prompt(command: str, titles: list[str]) -> str:
+    """@returns the first message of a role restarted fresh while the deck is paused for the day:
+    load the role, and stay paused."""
+    return (f"{command}\n\nThe Air Boss restarted this role fresh onto Flight Deck as it is now, "
+            "on the user's behalf, and it stays paused for the day, as the session it replaces "
+            f"was. What changed:\n{what_changed(titles)}\n\nSo load the role (Step 0, and Step "
+            "1's reading: notes, inbox, page, roster), and fold the inbox into the notes (it holds "
+            "the previous session's end-of-day note), but skip the catch-up: run no duty and arm "
+            "nothing. Then pause as the fd-eod skill's Stopping steps 2 and 4 say: write "
+            "$CLAUDE_JOB_DIR/tmp/eod-resume.md, listing each duty with what arms it and when it's "
+            "due, and end with your summary and a needs input line. When the user says they're "
+            "back (or /fd-eod --back), catch up and arm as fd-own Step 1 says.")
+
+
+def paused_task_message(titles: list[str]) -> str:
+    """@returns what a session paused for the day is resumed with: what changed, and to stay
+    paused."""
+    return ("From the Air Boss, on the user's behalf: you're still paused for the day (fd-eod), "
+            "and you stay paused until they say they're back. While you were paused, Flight Deck "
+            "changed under you, so this restart puts you on the current skills and rules:\n"
+            f"{what_changed(titles)}\n\nReload a skill before your next step that uses it, rather "
+            "than working from the copy earlier in this conversation. Re-arm nothing and start "
+            "nothing now. Add one line about this to your tmp/eod-resume.md, so it's there when "
+            "they're back, and reply in one line.")
+
+
+def running_message(titles: list[str]) -> str:
+    """@returns what a running session that isn't restarted is sent: what changed, and to re-read
+    what it works from. A session can't restart itself (`fd-respawn` hands the user the command),
+    so re-reading is what reaches it, as `fd-land` Step 7 does for a changed skill."""
+    return ("From the Air Boss, on the user's behalf: Flight Deck changed since this session "
+            f"started:\n{what_changed(titles)}\n\nRe-read the rules now (~/.claude/CLAUDE.md), "
+            "since the copy you started with is from before. Reload a skill before your next step "
+            "that uses it, rather than working from the copy earlier in this conversation, and "
+            "use no path to Flight Deck you remember without checking it's still there.")
+
+
+def indented(text: str) -> str:
+    """@returns text that follows a report line, indented under it."""
+    return "\n".join("        " + line if line else "" for line in text.splitlines())
+
+
+def catch_up(running: bool, dry: bool, report: Report) -> None:
+    """Catch up the sessions the Air Boss's catch-up notes name, which started before a change.
+
+    A session paused for the day is caught up without asking, and stays paused: a role is
+    restarted fresh, its end-of-day note carried into its inbox and its pin to the new session; a
+    task is resumed with what changed. A running one changes only with `running`, which the user
+    says yes to first: an idle role is restarted fresh; any other is sent, by whoever runs this, a
+    message to re-read what changed. The session running this is never touched.
+
+    @param running: catch up the running sessions too.
+    """
+    local = local_dir()
+    notes = catch_up_notes(local)
+    if not notes:
+        report.done.append("no catch-up note in the Air Boss's inbox: no session to catch up")
+        return
+    ops = session_ops()
+    try:
+        listed = ops.list()
+    except RuntimeError as error:
+        listed, why = None, f"couldn't list the sessions ({error})"
+    else:
+        why = f"{ops.harness} can't list its sessions"
+    if listed is None:
+        report.needs_you.append(f"{why}, so none was caught up. Catch up by hand each one the "
+                                f"notes name: {', '.join(path.name for path, _ in notes)}")
+        return
+    titles: dict[str, dict[str, str]] = {}
+    for _, data in notes:
+        for entry in data["sessions"]:
+            if not entry.get("done"):
+                found = titles.setdefault(entry["job"], {})
+                found.update({c["id"]: c["title"] for c in data.get("changes", [])})
+    roles_by_name = {role.name: role for role in configured_roles(machine_config(local), local)}
+    live = {session.job: session for session in listed}
+    me = ops.this_session()
+    settled: dict[str, str] = {}
+    asked, messages = [], {}
+    for job, changes in titles.items():
+        session, ordered = live.get(job), [changes[mid] for mid in sorted(changes)]
+        role = roles_by_name.get(session.name) if session else None
+        if session is None:
+            settled[job] = "stopped or finished since"
+        elif job == me:
+            report.next_steps.append(
+                f"{session.name}, this session, started before them too: " + (
+                    f"once the rest are caught up, restart it fresh (`{role.command} --fresh`, "
+                    "fd-own Step 6)" if role else "reload each skill before your next step that "
+                    "uses it"))
+            settled[job] = "this session, told"
+        elif session.paused and session.busy:
+            report.next_steps.append(f"{session.name} is paused for the day but in the middle of a "
+                                     "turn: run `flight-deck catch-up` again once it's idle")
+        elif session.paused:
+            if (restart_role(ops, session, role, ordered, True, dry, report) if role else
+                    resume_paused(ops, session, ordered, dry, report)):
+                settled[job] = "caught up"
+        elif not running:
+            asked.append(f"{session.name} (" + ("a fresh restart" if role and not session.busy else
+                                                "a message to re-read the rules and reload its "
+                                                "skills") + ")")
+        elif role and not session.busy:
+            if restart_role(ops, session, role, ordered, False, dry, report):
+                settled[job] = "caught up"
+        else:
+            messages.setdefault(tuple(ordered), []).append(session.name)
+            settled[job] = "sent the message"
+    for ordered, names in messages.items():
+        report.next_steps.append(f"{'would send' if dry else 'send'} each of these sessions, with "
+                                 f"SendMessage, the message below: {', '.join(names)}\n"
+                                 f"{indented(running_message(list(ordered)))}")
+    if asked:
+        report.needs_you.append(
+            f"these sessions are running, so nothing was done to them: {'; '.join(asked)}. To "
+            "catch them up too, run `flight-deck catch-up --running`; to leave them as they are, "
+            f"delete the note(s): {', '.join(str(path) for path, _ in notes)}")
+    if not dry:
+        settle(notes, settled)
+
+
+def settle(notes: list[tuple[Path, dict]], settled: dict[str, str]) -> None:
+    """Mark the sessions caught up in each note, and delete a note with none left to catch up."""
+    for path, data in notes:
+        for entry in data["sessions"]:
+            if not entry.get("done") and entry["job"] in settled:
+                entry["done"] = settled[entry["job"]]
+        if all(entry.get("done") for entry in data["sessions"]):
+            path.unlink(missing_ok=True)
+        else:
+            path.write_text(catch_up_text(data), encoding="utf-8")
+
+
+def restart_role(ops, session, role: Role, titles: list[str], keep_paused: bool, dry: bool,
+                 report: Report) -> bool:
+    """Restart a role's session fresh, as fd-own's fresh restart does, from outside it.
+
+    The old session is stopped first, so nothing changes when that fails. Its end-of-day note
+    moves into the role's inbox, and aside in its own folder, where `/fd-eod --back` would find it
+    and wake the old session too. Then it's renamed `<name>-retired`, freeing the name, and the new
+    session takes it, and its pin.
+
+    @param keep_paused: have the new session load the role and stay paused for the day.
+    @returns whether the role was restarted, or would be.
+    """
+    if not role.command:
+        report.needs_you.append(f"{session.name}: its project has no short name in "
+                                "session_name_prefixes, so it wasn't restarted")
+        return False
+    folder = role.launch_dir or session.cwd
+    prompt = keep_paused_prompt(role.command, titles) if keep_paused else role.command
+    can = ops.start(role.name, folder, prompt, dry=True)
+    if not can.done:
+        report.needs_you.append(f"{session.name}: not restarted, since {can.says}. Fix that, "
+                                "then run `flight-deck catch-up` again")
+        return False
+    retired = f"{session.name}-retired"
+    if dry:
+        report.done.append(
+            f"{session.name}: would stop it, " + ("carry its end-of-day note into its inbox, "
+                                                 if session.note else "")
+            + f"rename it {retired}, start {role.name} fresh in {folder}"
+            + (", kept paused" if keep_paused else "")
+            + (", and carry its pin" if session.pinned else ""))
+        return True
+    stopped = ops.stop(session)
+    if not stopped.done:
+        report.needs_you.append(f"{session.name}: not restarted: {stopped.says}")
+        return False
+    if session.note:
+        carry_note(session, role)
+    renamed = ops.rename(session, retired)
+    if not renamed.done:
+        report.needs_you.append(f"{session.name}: stopped, but not renamed {retired} "
+                                f"({renamed.says}): rename it by hand, so one session has the name")
+    started = ops.start(role.name, folder, prompt)
+    if not started.done:
+        report.needs_you.append(
+            f"{session.name}: stopped, but the new session didn't start ({started.says}). Start it "
+            f"in {folder}, named {role.name}, with `{role.command}`"
+            + (", telling it to stay paused for the day" if keep_paused else ""))
+        return True
+    pinned = ops.carry_pin(session, started.job)
+    if not pinned.done:
+        report.next_steps.append(f"{role.name}: pin the new session by hand ({pinned.says})")
+    report.done.append(
+        f"{role.name}: restarted fresh" + (", kept paused for the day" if keep_paused else "")
+        + f" ({started.job or 'new session'}); the old one, {retired} ({session.job}), is stopped"
+        + (", its end-of-day note in the role's inbox" if session.note else "")
+        + ("; its pin carried" if session.pinned and pinned.done else ""))
+    return True
+
+
+def carry_note(session, role: Role) -> None:
+    """Copy a paused role's end-of-day note into its inbox, for the session that replaces it, and
+    move the note aside, keeping it."""
+    note = session.note
+    new_file(role.folder / "inbox", f"eod-note-from-{session.job}",
+             f"# End-of-day note of the previous {session.name} session ({session.job})\n\n"
+             f"From the Air Boss, {datetime.now():%Y-%m-%d}: Flight Deck changed while this role "
+             "was paused for the day, so it was restarted fresh. This note, written by the session "
+             "that ran the role until then, is the part of its memory that may not be in notes.md. "
+             "Fold in what the notes lack, then delete this file.\n\n---\n\n"
+             + note.read_text(encoding="utf-8"))
+    note.rename(note.with_name(f"{note.stem}.carried-to-inbox{note.suffix}"))
+
+
+def resume_paused(ops, session, titles: list[str], dry: bool, report: Report) -> bool:
+    """Resume a task's session paused for the day with what changed, telling it to stay paused.
+
+    @returns whether it was resumed, or would be.
+    """
+    resumed = ops.resume(session, paused_task_message(titles), dry=dry)
+    if not resumed.done:
+        report.needs_you.append(f"{session.name}: not caught up, since {resumed.says}. Fix that, "
+                                "then run `flight-deck catch-up` again")
+        return False
+    report.done.append(f"{session.name}: {resumed.says}: what changed, and to stay paused")
+    return True
 
 
 # --- adopt --------------------------------------------------------------------------------------------
@@ -1308,6 +1703,7 @@ COMMANDS = {
     "status": (set(), False),
     "sync": ({"--dry-run"}, True),
     "migrate": ({"--dry-run", "--check"}, False),
+    "catch-up": ({"--dry-run", "--running"}, False),
     "changes": (set(), False),
     "reconcile": (set(), False),
     "adopt": (set(), True),
@@ -1332,8 +1728,8 @@ def main(argv: list[str]) -> int:
         print(__doc__, file=sys.stderr)
         return 2
     dry = "--dry-run" in flags
-    changes_machine = command in {"start", "sync", "adopt"} or (command == "migrate"
-                                                                 and "--check" not in flags)
+    changes_machine = command in {"start", "sync", "adopt", "catch-up"} or (
+        command == "migrate" and "--check" not in flags)
     installed = installed_checkout() if changes_machine else None
     if installed and installed != PUBLIC.resolve():
         print(f"flight-deck: the installed skills come from {installed}, not this checkout "
@@ -1380,6 +1776,8 @@ def main(argv: list[str]) -> int:
         resync(dry, report)
     if command == "sync":
         sync(args[1:], dry, report)
+    if command == "catch-up":
+        catch_up("--running" in flags, dry, report)
     if command == "start":
         settle_mode(dry, report)
     if command in {"start", "reconcile", "status"}:

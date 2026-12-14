@@ -293,8 +293,11 @@ LINT: list[tuple[str, Callable[[], list[str]]]] = [
 def run_test(rel: str, home: Path) -> tuple[str, bool, str]:
     """Run one test file in its folder, in a home of its own so it can't reach this machine's state."""
     path = ROOT / rel
-    env = {key: value for key, value in os.environ.items()  # git exports GIT_DIR and the like to
-           if not key.startswith(("AGENTS_", "CLAUDE_CODE_", "DOTFILES_", "GIT_"))}  # its hooks
+    # Git exports GIT_DIR and the like to its hooks, and a Claude Code session names its own job
+    # folder, which a test of the session operations must never reach.
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith(("AGENTS_", "CLAUDE_CODE_", "CLAUDE_CONFIG_DIR", "CLAUDE_JOB_DIR",
+                                  "DOTFILES_", "GIT_"))}
     env["HOME"] = str(home)
     run = subprocess.run([sys.executable, path.name], cwd=path.parent, capture_output=True, text=True,
                          env=env, timeout=600)
