@@ -3,3 +3,10 @@
 # worktrees created under .claude/worktrees/, and any settings.local.json.
 .claude/*
 !.claude/settings.json
+
+# Python bytecode, written beside any script that imports another.
+__pycache__/
+
+# Where the platform built its plugin bundle before it had a folder of its own: a machine that
+# built one then still has it here.
+/dist/

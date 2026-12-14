@@ -2,10 +2,13 @@
 """Tests for the migrations' own logic. Run: `python3 <this file>`."""
 
 import os
+import subprocess
+import tempfile
 import unittest
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 _loader = SourceFileLoader("fd_prefix", str(Path(__file__).with_name("0001-fd-prefix.py")))
@@ -14,7 +17,10 @@ _loader.exec_module(fd_prefix)
 _loader = SourceFileLoader("fd_land", str(Path(__file__).with_name("0005-fd-land.py")))
 fd_land = module_from_spec(spec_from_loader("fd_land", _loader))
 _loader.exec_module(fd_land)
-_loader = SourceFileLoader("folder_move", str(Path(__file__).with_name("0006-flight-deck-folder.py")))
+_loader = SourceFileLoader("rules_split", str(Path(__file__).with_name("0006-rules-split.py")))
+rules_split = module_from_spec(spec_from_loader("rules_split", _loader))
+_loader.exec_module(rules_split)
+_loader = SourceFileLoader("folder_move", str(Path(__file__).with_name("0007-flight-deck-folder.py")))
 folder_move = module_from_spec(spec_from_loader("folder_move", _loader))
 _loader.exec_module(folder_move)
 
@@ -112,8 +118,41 @@ class FdLandRenameTest(unittest.TestCase):
         self.assertEqual(renamed, "run /fd-land. Its log is maintain-dotfiles.log; see skills/fd-land/.")
 
 
+class RulesSplitTest(unittest.TestCase):
+    """0006's date for the split, read from inside the folder the platform moved into after it."""
+
+    def test_the_split_is_dated_by_its_own_commit_not_the_move_after_it(self) -> None:
+        # Arrange
+        identity = {"GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.com",
+                    "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.com"}
+        with tempfile.TemporaryDirectory() as tmp:
+            top = Path(tmp)
+
+            def commit(message: str, when: int) -> None:
+                stamp = f"@{when} +0000"
+                env = {**os.environ, **identity, "GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}
+                subprocess.run(["git", "-C", str(top), "add", "--all"], check=True)
+                subprocess.run(["git", "-C", str(top), "commit", "--quiet", "-m", message], check=True, env=env)
+
+            subprocess.run(["git", "init", "--quiet", str(top)], check=True)
+            (top / "AGENTS.md").write_text("# Rules\n")
+            commit("one person's rules", 1_000_000_000)
+            (top / "AGENTS.md").write_text("# Flight Deck rules\n")
+            commit("the split", 1_100_000_000)
+            (top / "flight-deck").mkdir()
+            subprocess.run(["git", "-C", str(top), "mv", "AGENTS.md", "flight-deck/"], check=True)
+            commit("the move into a folder", 1_200_000_000)
+            ctx = SimpleNamespace(public=top / "flight-deck",
+                                  history_paths=lambda rel: [f"flight-deck/{rel}", rel])
+
+            # Act
+            since = rules_split.split_at(ctx)
+
+        # Assert
+        self.assertEqual(since, 1_100_000_000)
+
 class FolderMoveTextTest(unittest.TestCase):
-    """0006's rewrites: paths into the repo's old layout, and the Air Boss's launch folder."""
+    """0007's rewrites: paths into the repo's old layout, and the Air Boss's launch folder."""
 
     HOME = Path("/u/someone")
     TOP = HOME / "code" / "dotfiles"

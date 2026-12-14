@@ -1419,9 +1419,9 @@ class MigrateTest(unittest.TestCase):
 
 
 class FolderMoveTest(unittest.TestCase):
-    """Migration 0006, on a machine whose platform just moved into a folder of its repo."""
+    """Migration 0007, on a machine whose platform just moved into a folder of its repo."""
 
-    MIGRATION = "0006-flight-deck-folder"
+    MIGRATION = "0007-flight-deck-folder"
 
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -1498,6 +1498,23 @@ class FolderMoveTest(unittest.TestCase):
         self.assertEqual(len(told), 1)
         self.assertIn("~/code/old-branch", told[0])
         self.assertNotIn("new-branch", told[0])
+
+    def test_what_the_move_left_at_the_top_goes_only_if_its_nothing_but_caches(self) -> None:
+        # Arrange
+        write(self.top, "bin/__pycache__/flight-deck.pyc", "x")
+        write(self.top, "skills/fd-own/__pycache__/own.pyc", "x")
+        write(self.top, "skills/notes.md", "mine\n")
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(stuck, [])
+        self.assertFalse((self.top / "bin").exists())
+        self.assertTrue((self.top / "skills/notes.md").is_file())
+        self.assertTrue((self.top / "skills/fd-own/__pycache__/own.pyc").is_file())
+        self.assertTrue((self.top / "flight-deck/bin/flight-deck").is_file())
 
     def test_a_platform_that_is_its_whole_repo_has_nothing_to_catch_up(self) -> None:
         # Arrange

@@ -11,7 +11,9 @@ On this machine it:
 - changes the paths into the old layout that your machine config, project skills, the roles' notes
   and inboxes, and the notes of sessions paused for the day name, after a backup;
 - names each worktree of the repo whose branch is from before the move: its commits get no leak
-  guard until it merges the move.
+  guard until it merges the move;
+- removes what the move left at the top of the repo that holds nothing but Python's caches, which
+  git doesn't track, so they stayed where the platform's scripts were.
 
 The installer then points every link, the leak guard and the `flight-deck` command at the folder.
 What it can't do: sessions already running know the old paths, so restart them; and a Devin plugin
@@ -104,6 +106,19 @@ def stale_worktrees(top: Path, folder: str) -> list[Path]:
     return found
 
 
+def caches_left(top: Path, names: list[str]) -> list[Path]:
+    """@returns the folders at the top of the repo, among the names that moved, holding nothing but
+    Python's caches. Git doesn't track those, so a pull leaves them where they were."""
+    found = []
+    for name in names:
+        path = top / name
+        if path.is_dir() and not path.is_symlink() and all(
+                "__pycache__" in inside.relative_to(path).parts
+                or (inside.is_dir() and not inside.is_symlink()) for inside in path.rglob("*")):
+            found.append(path)
+    return found
+
+
 def plugin_source(top: Path) -> str:
     """@returns the repo as `devin plugins install` names a GitHub one, owner/repo, from its origin."""
     url = git(top, "remote", "get-url", "origin")
@@ -131,7 +146,8 @@ def plan(ctx) -> list:
     top = Path(git(ctx.public, "rev-parse", "--show-toplevel") or ctx.public)
     if not folder:  # the platform is its repo's whole: nothing moved
         return []
-    move = path_mover(top, ctx.home.resolve(), folder, moved(top, folder))
+    names = moved(top, folder)
+    move = path_mover(top, ctx.home.resolve(), folder, names)
     steps = []
     config = ctx.local / "config.json"
     if config.is_file():
@@ -159,6 +175,15 @@ def plan(ctx) -> list:
             f"these sessions started before the move and know the platform's old paths: "
             f"{', '.join(sorted(live))}. Stop each (`claude stop <name>`) and run `flight-deck start`, "
             "which resumes the standing roles"))
+    caches = caches_left(top, names)
+    if caches:
+        def clear() -> None:
+            for path in caches:
+                shutil.rmtree(path)
+
+        steps.append(ctx.auto("removed the folders the move left at the top of the repo with only "
+                              f"Python's caches in them: {', '.join(f'{p.name}/' for p in caches)}",
+                              clear))
     stale = stale_worktrees(top, folder)
     if stale:
         steps.append(ctx.tell(

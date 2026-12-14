@@ -34,9 +34,11 @@ def times(repo: Path, *args: str) -> list[int]:
     return [int(when) for when in run.stdout.split()] if run.returncode == 0 else []
 
 
-def split_at(public: Path) -> Optional[int]:
-    """@returns when the platform's rules were split, or None if its history doesn't say."""
-    found = times(public, "-S", HEADING, "--", "AGENTS.md")
+def split_at(ctx) -> Optional[int]:
+    """@returns when the platform's rules were split, or None if its history doesn't say: from
+    wherever AGENTS.md was then, the platform having moved into a folder since."""
+    paths = [f":(top){path}" for path in ctx.history_paths("AGENTS.md")]
+    found = times(ctx.public, "-S", HEADING, "--", *paths)
     return found[-1] if found else None
 
 
@@ -75,8 +77,8 @@ def plan(ctx) -> list:
             "change to them doesn't reach you: they're renumbered, with merge rather than rebase "
             "as rule 3, and the others moved into the skills, so those reach you there now. Keep "
             "only your own rules, in AGENTS.yours.md numbered from 101, and delete AGENTS.md to "
-            f"take the platform's; `git -C {ctx.public} log -p -- AGENTS.md` shows the change."
-            f"{unread}"))
+            f"take the platform's; `git -C {ctx.public} log --follow -p -- AGENTS.md` shows the "
+            f"change.{unread}"))
     listed = subprocess.run(["git", "-C", str(private), "ls-files", "-z"], capture_output=True,
                             encoding="utf-8", errors="replace")
     if listed.returncode != 0:
@@ -84,7 +86,7 @@ def plan(ctx) -> list:
     citing = [rel for rel in listed.stdout.split("\0")
               if rel and rel != "AGENTS.md" and cites(private / rel)]
     if citing:
-        since = split_at(ctx.public)
+        since = split_at(ctx)
         citing = [rel for rel in citing if written_before(private, rel, since)]
     if citing:
         steps.append(ctx.tell(
