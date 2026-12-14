@@ -128,6 +128,20 @@ def out(repo: Path, *args: str) -> str:
     return git(repo, *args).stdout.strip()
 
 
+def commits_changing(repo: Path, *args: str) -> list[tuple[str, int]]:
+    """@returns each commit `git log` lists for the arguments that changed a file its pathspecs
+    name, newest first, with its commit time. A move that left the file as it was, such as the
+    platform's into its folder, isn't a change; a move that also edited it is."""
+    run = git(repo, "log", "-M", "--name-status", "--format=%x01%H %ct", *args)
+    found = []
+    for block in run.stdout.split("\x01")[1:] if run.returncode == 0 else []:
+        head, *entries = block.strip().splitlines()
+        if any(entry and not entry.startswith("R100\t") for entry in entries):
+            sha, when = head.split()
+            found.append((sha, int(when)))
+    return found
+
+
 def is_repo(repo: Path) -> bool:
     """@returns whether the folder is a git repo's own root; a plain folder inside one isn't."""
     if not repo.is_dir():
@@ -701,11 +715,10 @@ def uploads_behind(local: Path, now: Optional[datetime] = None) -> list[str]:
                 if not sha or repo is None or not (is_repo(repo) or is_checkout(repo)):
                     continue
                 # The skill's commits at its place now and at the repo's root, where the platform
-                # sat before it had a folder of its own; the move itself, a pure rename, isn't one.
-                run = git(repo, "log", "--format=%H", "-M", "--diff-filter=ACDMT", f"{sha}..HEAD", "--",
-                          *(f"{root}/{skill}" for root in SKILL_ROOTS),
-                          *(f":(top){root}/{skill}" for root in SKILL_ROOTS))
-                behind += len(run.stdout.split()) if run.returncode == 0 else 0
+                # sat before it had a folder of its own.
+                behind += len(commits_changing(repo, f"{sha}..HEAD", "--",
+                                               *(f"{root}/{skill}" for root in SKILL_ROOTS),
+                                               *(f":(top){root}/{skill}" for root in SKILL_ROOTS)))
             if behind:
                 uploader = conf.get("uploader")
                 how = f"`/{uploader}` uploads a new one" if uploader else "upload a new one"
@@ -822,10 +835,10 @@ def last_change(repo: Path, path: str, edits: list[str]) -> Optional[int]:
     return int(committed)
 
 
-def shadowed(public: Path, private: Path) -> list[tuple[str, int]]:
+def shadowed(public: Path, private: Path) -> list[tuple[str, list[str]]]:
     """Find private overrides that upstream changed the public file under since.
 
-    @returns each overridden path with the number of public commits that touched it since.
+    @returns each overridden path with the public commits that changed it since, newest first.
     """
     if not is_repo(private):
         return []
@@ -838,12 +851,11 @@ def shadowed(public: Path, private: Path) -> list[tuple[str, int]]:
         if since is None:
             continue
         # Its commits in the platform's folder and at the repo's root, where the platform sat
-        # before it had a folder of its own; the move itself, a pure rename, changed nothing.
-        commits = sum(1 for when in out(public, "log", "-M", "--diff-filter=ACDMT", "--format=%ct",
-                                        "--", path, f":(top){path}").split()
-                      if int(when) > since)
-        if commits:
-            found.append((path, commits))
+        # before it had a folder of its own.
+        newer = [sha for sha, when in commits_changing(public, "--", path, f":(top){path}")
+                 if when > since]
+        if newer:
+            found.append((path, newer))
     return found
 
 
@@ -998,12 +1010,12 @@ def drift(dry: bool, report: Report, detail: bool) -> None:
                                "(its fd-maintain watch) lands")
         else:
             drift_in_platform(platform_edits(), report)
-    for path, commits in shadowed(PUBLIC, private):
-        # Followed across moves, past the move itself, as `shadowed` counts them.
+    for path, newer in shadowed(PUBLIC, private):
+        shas = " ".join(sha[:12] for sha in newer)
         report.needs_you.append(
-            f"your override of {path} predates {commits} upstream commit(s) to it, which you don't "
-            f"get while it's there. Compare: `git -C {PUBLIC} log -p --follow --diff-filter=ACDMT "
-            f"-{commits} -- {path}`")
+            f"your override of {path} predates {len(newer)} upstream commit(s) to it, which you "
+            f"don't get while it's there. Compare: `git -C {PUBLIC} show {shas} -- {path} "
+            f"':(top){path}'`")
     keys = new_config_keys(local, dry)
     if keys:
         report.next_steps.append(f"new settings you haven't set (defaults apply until you do): "

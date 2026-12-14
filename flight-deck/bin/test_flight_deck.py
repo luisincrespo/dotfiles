@@ -128,21 +128,23 @@ class DriftTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def test_an_override_older_than_upstreams_change_is_reported_with_the_count(self) -> None:
+    def test_an_override_older_than_upstreams_change_is_reported_with_its_commits(self) -> None:
         # Arrange
         write(self.public, "skills/fd-pr-review/refs/style.md", "v1")
         commit(self.public, "v1", when=-300)
         write(self.private, "skills/fd-pr-review/refs/style.md", "mine")
         commit(self.private, "override", when=-200)
+        newer = []
         for n in (2, 3):
             write(self.public, "skills/fd-pr-review/refs/style.md", f"v{n}")
             commit(self.public, f"v{n}", when=-200 + n * 10)
+            newer.insert(0, sh(self.public, "rev-parse", "HEAD").strip())
 
         # Act
         found = fd.shadowed(self.public, self.private)
 
         # Assert
-        self.assertEqual(found, [("skills/fd-pr-review/refs/style.md", 2)])
+        self.assertEqual(found, [("skills/fd-pr-review/refs/style.md", newer)])
 
     def test_moving_the_platform_into_a_folder_is_no_change_to_an_override(self) -> None:
         # Arrange
@@ -151,20 +153,41 @@ class DriftTest(unittest.TestCase):
         commit(self.public, "v1", when=-300)
         write(self.private, style, "mine")
         commit(self.private, "override", when=-200)
+        newer = []
         for n in (2, 3):
             write(self.public, style, f"v{n}")
             commit(self.public, f"v{n}", when=-200 + n * 10)
+            newer.insert(0, sh(self.public, "rev-parse", "HEAD").strip())
         (self.public / "flight-deck").mkdir()
         sh(self.public, "mv", "skills", "flight-deck/")
         commit(self.public, "move", when=-100)
         write(self.public, f"flight-deck/{style}", "v4")
         commit(self.public, "v4", when=-50)
+        newer.insert(0, sh(self.public, "rev-parse", "HEAD").strip())
 
         # Act
         found = fd.shadowed(self.public / "flight-deck", self.private)
 
         # Assert
-        self.assertEqual(found, [(style, 3)])
+        self.assertEqual(found, [(style, newer)])
+
+    def test_a_move_that_also_edits_the_file_is_a_change_to_an_override(self) -> None:
+        # Arrange
+        style = "skills/fd-pr-review/refs/style.md"
+        write(self.public, style, "".join(f"line {n}\n" for n in range(20)))
+        commit(self.public, "v1", when=-300)
+        write(self.private, style, "mine")
+        commit(self.private, "override", when=-200)
+        (self.public / "flight-deck").mkdir()
+        sh(self.public, "mv", "skills", "flight-deck/")
+        write(self.public, f"flight-deck/{style}", "".join(f"line {n}\n" for n in range(21)))
+        commit(self.public, "move and edit", when=-100)
+
+        # Act
+        found = fd.shadowed(self.public / "flight-deck", self.private)
+
+        # Assert
+        self.assertEqual(found, [(style, [sh(self.public, "rev-parse", "HEAD").strip()])])
 
     def test_an_override_newer_than_upstream_is_quiet(self) -> None:
         # Arrange
@@ -1894,6 +1917,27 @@ class SyncTest(unittest.TestCase):
 
         # Assert
         self.assertEqual((moved, len(changed)), ([], 1))
+
+    def test_a_move_that_also_edits_the_skill_leaves_a_copy_behind(self) -> None:
+        # Arrange
+        voice = "skills/fd-my-voice/SKILL.md"
+        write(self.public, voice, "".join(f"line {n}\n" for n in range(20)))
+        commit(self.public, "longer")
+        self.uploaded = sh(self.public, "rev-parse", "HEAD").strip()
+        self.uploaded_days_ago(10)
+        (self.public / "flight-deck").mkdir()
+        sh(self.public, "mv", "skills", "flight-deck/")
+        write(self.public, f"flight-deck/{voice}", "".join(f"line {n}\n" for n in range(21)))
+        write(self.public, "flight-deck/bin/flight-deck", "")
+        commit(self.public, "move and edit")
+
+        # Act
+        with mock.patch.object(fd, "PUBLIC", self.public / "flight-deck"):
+            behind = fd.uploads_behind(self.local, self.now)
+
+        # Assert
+        self.assertEqual(len(behind), 1)
+        self.assertIn("is 1 commit(s) behind it", behind[0])
 
     def test_a_changed_rules_file_stands_for_the_rules_sessions_read(self) -> None:
         # Arrange
