@@ -68,7 +68,8 @@ each file from the top of its repo, so stage it from there (`git -C <top> add <p
 ever holds the other's files — that is deliberate, and Step 3 below is why.
 
 **Whose platform it is.** Local config `flight_deck.mode` says (`flight-deck start` sets it from
-whether the user can push to the public repo's origin; unset counts as `maintainer`). A
+whether the user can push to the public repo's origin; unset counts as `user`, except that changes
+in the public checkout stay where they are: the summary names them and says the mode isn't set). A
 `maintainer` lands in both repos, as below. A `user` runs someone else's public repo and owns only
 the companion, so this skill commits and pushes the companion alone, and nothing goes upstream. Any
 change found in their public checkout goes into the companion first: `bin/flight-deck reconcile`

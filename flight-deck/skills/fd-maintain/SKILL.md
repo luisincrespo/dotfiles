@@ -45,9 +45,9 @@ flight-deck`, local config `flight_deck.air_boss`), and it works in the dotfiles
 repo, flight deck or not, and which anyone can run alone; this skill runs it every round and does
 the rest.
 
-**Whose platform it is.** In `user` mode (local config `flight_deck.mode`) the platform isn't the
-user's to change: `fd-land` lands their companion alone, and Step 5 trims only what's
-theirs there, a skill's `refs/yours.md` or `AGENTS.yours.md`.
+**Whose platform it is.** In `user` mode (local config `flight_deck.mode`, which counts as `user`
+while it's unset) the platform isn't the user's to change: `fd-land` lands their companion alone,
+and Step 5 trims only what's theirs there, a skill's `refs/yours.md` or `AGENTS.yours.md`.
 
 ## Args
 
