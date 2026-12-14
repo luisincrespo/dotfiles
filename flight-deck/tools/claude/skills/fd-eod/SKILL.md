@@ -35,7 +35,9 @@ Code, say this skill drives Claude Code's loop, cron and messaging tools, and st
 2. **Write the resume note** to `$CLAUDE_JOB_DIR/tmp/eod-resume.md` (a session with no job folder
    keeps it in its summary instead): each thing step 3 stops, with what re-arms it exactly (a
    self-paced loop's `prompt`, a monitor's `command`, `description` and `timeout_ms`, a cron's
-   schedule and prompt, a workflow's run id and script path), and the next step.
+   schedule and prompt, a workflow's run id and script path), and the next step. A role's session
+   (`fd-own`) also writes what re-arms each duty, and what waits on the user, into the role's notes:
+   a restart onto a new session starts from the notes, and the job folder stays behind.
 3. **Stop everything this session has running:** a pending self-paced wakeup (`ScheduleWakeup`
    with `stop: true`), its cron jobs (`CronList`, then `CronDelete`), monitors, background commands
    and workflows (`TaskList`, then `TaskStop`), and background subagents. A dev server started
