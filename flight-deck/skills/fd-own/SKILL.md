@@ -78,7 +78,10 @@ notes.
 
 Except with `--list` or `--fresh`, name the session after the role's `name` with `fd-session-name`,
 and check its printed line says the name took. An adopted session keeps the name it has: the entry
-takes that name rather than renaming a session others already message.
+takes that name rather than renaming a session others already message. On Claude Code, pin it too,
+so a role stays at the top of the agents list rather than among the day's tasks: `python3 -I <skill
+folder>/../fd-session-name/pin.py pin <its job id>`, the job id being `$CLAUDE_JOB_DIR`'s basename,
+prints one `PIN:` line.
 
 ## Step 1 — Load the role
 
@@ -248,8 +251,8 @@ stops.
    couldn't load the notes → rename this session back, re-arm the duties from the notes, and tell
    the user the restart failed and why. Took over → carry the pin: `python3 -I
    <skill folder>/../fd-session-name/pin.py carry <this job id> <new id>`, which moves this
-   session's pin, if it has one, to the new session and prints one `PIN:` line. It failed → ask
-   the user, in step 7, to pin the new session (Ctrl+T).
+   session's pin, if it has one, to the new session, in this one's place, and prints one `PIN:`
+   line. It failed → the new session is still pinned, lower down: it pinned itself in Step 0.
 7. End with `needs input: stop <name>-retired with claude stop <id> once you've checked the new
    one`. `<id>` is this session's job id (its job folder's name), not the ref `ListAgents` prints,
    which `claude stop` doesn't take. Don't `claude rm` it: its conversation is the fallback if the

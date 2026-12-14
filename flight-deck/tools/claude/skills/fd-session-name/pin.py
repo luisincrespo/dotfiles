@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Carry a Claude Code background session's pin to the session that replaces it.
+"""Pin a Claude Code background session, or carry its pin to the session that replaces it.
 
 The user pins a session in the agents dashboard (Ctrl+T), which keeps the pins in
 `~/.claude/jobs/pins.json`: a JSON list of job ids, each a job folder's name (seen on 2.1.346).
@@ -9,6 +9,7 @@ the place to fix when its format changes.
 
 Usage:
     pin.py pinned                            print the pinned job ids, one per line
+    pin.py pin <job>                         pin <job>, at the end of the list
     pin.py carry <from> <to> [--was-pinned]  <to> takes <from>'s pin, at its place in the list;
                                              with --was-pinned, also when <from> has left the list
                                              since the caller read it pinned
@@ -68,6 +69,19 @@ def carry(pins: list[str], old: str, new: str, was_pinned: bool) -> list[str]:
     return pins + [new] if was_pinned and new not in pins else pins
 
 
+def pin(pins: list[str], job: str) -> list[str]:
+    """Pins a job.
+
+    Args:
+        pins: the pinned job ids, in order.
+        job: the job to pin.
+
+    Returns:
+        The new list, with `job` last; unchanged when it's pinned already.
+    """
+    return pins if job in pins else pins + [job]
+
+
 def write(path: Path, pins: list[str]) -> None:
     """Writes the pins the way Claude Code does, replacing the file in one step."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -78,7 +92,7 @@ def write(path: Path, pins: list[str]) -> None:
 
 
 def main(argv: list[str]) -> int:
-    """Prints the pins, or carries one, saying what it did in one `PIN:` line.
+    """Prints the pins, pins a job or carries a pin, saying what it did in one `PIN:` line.
 
     Args:
         argv: the arguments after the script name.
@@ -93,6 +107,15 @@ def main(argv: list[str]) -> int:
         if args == ["pinned"]:
             print("\n".join(pins))
             return 0
+        if len(args) == 2 and args[0] == "pin":
+            job = args[1]
+            pinned = pin(pins, job)
+            if pinned == pins:
+                print(f"PIN: {job} is pinned already")
+                return 0
+            write(path, pinned)
+            print(f"PIN: pinned {job}")
+            return 0
         if len(args) != 3 or args[0] != "carry":
             print(__doc__.strip().split("\n\n")[-1])
             return 1
@@ -104,7 +127,8 @@ def main(argv: list[str]) -> int:
             return 0
         write(path, moved)
     except (OSError, ValueError) as err:
-        print(f"PIN: couldn't carry it: {err}")
+        doing = {"pin": "pin it", "carry": "carry it"}.get(args[0] if args else "", "read the pins")
+        print(f"PIN: couldn't {doing}: {err}")
         return 1
     print(f"PIN: carried from {old} to {new}")
     return 0
