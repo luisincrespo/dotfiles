@@ -319,7 +319,7 @@ secret files, real addresses and internal hosts, is refused in both.
 
 The example check goes by path because no content check can catch an example: the corpus is
 anonymized by design, so an entry passes every rule above while still being someone's real message.
-The hooks are shared with the companion, so `install.sh` marks it with `git config dotfiles.role
+The hooks are shared with the companion, so `install.sh` marks it with `git config flight-deck.role
 private`. A repo without the mark counts as public, so a lost mark blocks a commit, never publishes one.
 
 ### Commit identity

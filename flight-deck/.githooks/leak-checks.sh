@@ -18,9 +18,12 @@
 
 DENYLIST="${HOME}/.agents/local/commit-denylist.txt"
 
-# install.sh marks the companion with `dotfiles.role = private`. Any repo without
-# the mark counts as public, so a lost mark refuses more, never publishes more.
-if [[ "$(git config --local --get dotfiles.role 2>/dev/null || true)" == "private" ]]; then
+# install.sh marks the companion with `flight-deck.role = private`. Any repo without
+# the mark counts as public, so a lost mark refuses more, never publishes more. Its
+# old name, `dotfiles.role`, still counts: a pull can bring these hooks to the
+# companion before the install that adds the new one.
+marked() { [[ "$(git config --local --get "$1" 2>/dev/null || true)" == "private" ]]; }
+if marked flight-deck.role || marked dotfiles.role; then
   ROLE=private
 else
   ROLE=public
