@@ -69,9 +69,9 @@ Claude Code after any of these to pick up the change.
 
 ### The private overlay
 
-A companion repo mirroring Flight Deck's folder (`skills/`, `tools/claude/` and `AGENTS.md` at its
-top) supplies content that can't be published — today, the `fd-my-voice` example corpus. It's
-found as a sibling of this repo's checkout, or at `DOTFILES_PRIVATE`.
+A companion repo mirroring Flight Deck's folder (`skills/` and `tools/claude/` at its top, and
+`AGENTS.yours.md`) supplies content that can't be published — today, the `fd-my-voice` example
+corpus. It's found as a sibling of this repo's checkout, or at `DOTFILES_PRIVATE`.
 
 A skill present in **both** trees is assembled in `~/.claude/skills/<name>/` as a real directory of
 symlinks, one per file, drawn from each. A skill in this repo alone stays a single directory
@@ -85,10 +85,10 @@ file only the companion has is linked in beside the public ones, which is how a 
 this repo's `AGENTS.md` into `~/.agents/AGENTS.md` and linked as `~/.claude/CLAUDE.md`. Unlike a
 link, that's a copy, rebuilt by each install: an edit to either reaches new sessions once
 `flight-deck sync` or `start` runs, which `fd-land` does after every landing. An `AGENTS.md` of its
-own is linked there instead, in place of this repo's. Its `tools/claude/settings.stable.json` and
-`global.stable.json` are merged on top of this repo's, key by key. A companion folder for a skill
-this repo doesn't ship is never installed, and the installer says so: most often an override left
-under a skill's old name.
+own isn't read, since the skills lean on these rules and cite some by number. Its
+`tools/claude/settings.stable.json` and `global.stable.json` are merged on top of this repo's, key
+by key. A companion folder for a skill this repo doesn't ship is never installed, and the installer
+says so: most often an override left under a skill's old name.
 
 The merge happens at install time and **never in a checkout**. Symlinking private files into this
 tree and relying on `.gitignore` would be simpler and wrong: one missed entry publishes them, and
