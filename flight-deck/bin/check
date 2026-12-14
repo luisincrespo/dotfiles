@@ -3,9 +3,10 @@
 
 What it checks is what breaks without a sound: a skill whose name no longer matches its folder, a
 reference to a file that moved, a script a skill runs or pre-approves that isn't there, a migration
-that won't load, a rule the skills cite by number that the rules file lost, a path that reaches out
-of Flight Deck's folder into the rest of the repo it sits in, and every test. It is the minimum
-worth running on each push, not a full suite: the pre-push hook and CI run it, and so can you.
+that won't load or that no changelog entry names, a rule the skills cite by number that the rules
+file lost, a path that reaches out of Flight Deck's folder into the rest of the repo it sits in, and
+every test. It is the minimum worth running on each push, not a full suite: the pre-push hook and CI
+run it, and so can you.
 
 Usage:
     bin/check           every check, the tests included
@@ -24,6 +25,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
+from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
@@ -37,6 +39,12 @@ HARNESS_SKILLS = {"claude-api", "code-review", "loop", "run", "security-review",
 SUPPLIED_ELSEWHERE = {"yours.md", "examples-slack.md", "examples-pr-comments.md",
                       "examples-pr-descriptions.md", "chat-copy.md"}
 """Files a skill reads that the private companion or a chat app's copy supplies, not this repo."""
+
+FIRST_LOGGED_MIGRATION = 10
+"""The first migration the changelog had to name: the ones before it came before the changelog."""
+
+ENTRY_SECTIONS = {"Breaking", "After pulling"}
+"""The `##` sections a changelog entry may have, which `changes/README.md` describes."""
 
 DESCRIPTION_LIMIT = 1024
 """The longest description the Agent Skills format allows."""
@@ -219,6 +227,37 @@ def check_migrations() -> list[str]:
     return failures
 
 
+def check_changes() -> list[str]:
+    """Each changelog entry is named for when it landed and opens with its title, and each
+    migration since the changelog began is named by an entry."""
+    failures, texts = [], []
+    for path in sorted((ROOT / "changes").glob("*")):
+        if path.name == "README.md":
+            continue
+        name = FLIGHT_DECK.ENTRY.fullmatch(path.name)
+        try:
+            if not name:
+                raise ValueError
+            datetime(*map(int, name.groups()))
+        except ValueError:
+            failures.append(f"{shown(path)}: not named for when it landed, in UTC: "
+                            "YYYY-MM-DD-HHMM.md")
+            continue
+        text = path.read_text(encoding="utf-8")
+        texts.append(text)
+        if not text.startswith("# "):
+            failures.append(f"{shown(path)}: doesn't open with its title, as `# <what changed>`")
+        failures += [f"{shown(path)}: a `## {heading}` section, where only "
+                     f"{' and '.join(sorted(ENTRY_SECTIONS))} go"
+                     for heading in re.findall(r"^## (.+?)\s*$", text, re.M)
+                     if heading not in ENTRY_SECTIONS]
+    for mid, path in FLIGHT_DECK.migrations():
+        if int(mid[:4]) >= FIRST_LOGGED_MIGRATION and not any(mid in text for text in texts):
+            failures.append(f"{shown(path)}: no entry in changes/ names it, so a session about to "
+                            "pull can't say what it does")
+    return failures
+
+
 def check_layout() -> list[str]:
     """The rules keep every number the skills cite, and the personal layer's files are where
     flight-deck looks for them."""
@@ -285,6 +324,7 @@ LINT: list[tuple[str, Callable[[], list[str]]]] = [
     ("installed paths", check_installed_paths),
     ("sources", check_sources),
     ("migrations", check_migrations),
+    ("changelog", check_changes),
     ("rules and layout", check_layout),
     ("folder boundary", check_boundary),
 ]
