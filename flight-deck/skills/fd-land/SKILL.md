@@ -96,6 +96,10 @@ Note each repo's `HEAD` first: Steps 6 and 7 act on what the round brought in or
 catches this machine's own files up with it, saying what it did. It stops on what needs the user;
 pass that on, and don't run Step 6 until it's done.
 
+A fetch that reports a `(forced update)` means upstream's history was rewritten: don't pull. Stop
+and ask the user, since a merge brings back the commits the rewrite replaced, and the next push
+publishes them again. `flight-deck start` refuses that pull too, even when an earlier fetch saw it.
+
 Clean, nothing to push, and nothing pulled → stop: nothing to land. That is the common outcome. A
 pull with nothing else → Step 6.
 

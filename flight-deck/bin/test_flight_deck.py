@@ -75,6 +75,17 @@ class PullTest(unittest.TestCase):
         commit(self.theirs, f"change {path}")
         sh(self.theirs, "push", "--quiet", "origin", "HEAD:main")
 
+    def rewrite(self, path: str, text: str) -> str:
+        """Replace upstream's last commit with one that writes `text` instead, by a force-push.
+
+        @returns the commit it replaced."""
+        replaced = sh(self.theirs, "rev-parse", "HEAD").strip()
+        sh(self.theirs, "reset", "--quiet", "--hard", "HEAD~1")
+        write(self.theirs, path, text)
+        commit(self.theirs, f"change {path}, rewritten")
+        sh(self.theirs, "push", "--quiet", "--force", "origin", "HEAD:main")
+        return replaced
+
     def test_a_local_edit_upstream_also_changed_stops_the_pull(self) -> None:
         # Arrange
         self.advance("AGENTS.md", "rules, upstream")
@@ -114,6 +125,72 @@ class PullTest(unittest.TestCase):
         # Assert
         self.assertIn("would pull 1", report.done[0])
         self.assertFalse((self.mine / "skills/b/SKILL.md").exists())
+
+    def test_a_force_pushed_upstream_isnt_merged_while_this_checkout_holds_what_it_replaced(self) -> None:
+        # Arrange: upstream drops a commit for another, which a merge would take without a conflict.
+        self.advance("skills/b/SKILL.md", "b, with a secret")
+        fd.pull(self.mine, "dotfiles", False, fd.Report())
+        replaced = self.rewrite("skills/c/SKILL.md", "c")
+        report = fd.Report()
+
+        # Act
+        fd.pull(self.mine, "dotfiles", False, report)
+
+        # Assert
+        self.assertIn("force-pushed", report.needs_you[0])
+        self.assertIn(f"--not @{{u}} {replaced[:12]}", report.needs_you[0])
+        self.assertEqual(sh(self.mine, "rev-parse", "HEAD").strip(), replaced)
+        self.assertFalse((self.mine / "skills/c/SKILL.md").exists())
+
+    def test_a_checkout_behind_the_commits_a_force_push_replaced_isnt_merged_either(self) -> None:
+        # Arrange: this checkout merged the first of two commits, and fetched the second.
+        self.advance("skills/b/SKILL.md", "b, with a secret")
+        fd.pull(self.mine, "dotfiles", False, fd.Report())
+        held = sh(self.mine, "rev-parse", "HEAD").strip()
+        self.advance("skills/c/SKILL.md", "c")
+        sh(self.mine, "fetch", "--quiet")
+        sh(self.theirs, "reset", "--quiet", "--hard", "HEAD~1")
+        self.rewrite("skills/b/SKILL.md", "b")
+        report = fd.Report()
+
+        # Act
+        fd.pull(self.mine, "dotfiles", False, report)
+
+        # Assert
+        self.assertIn("force-pushed", report.needs_you[0])
+        self.assertEqual(sh(self.mine, "rev-parse", "HEAD").strip(), held)
+
+    def test_a_force_push_over_commits_this_checkout_never_merged_is_pulled(self) -> None:
+        # Arrange: fetched, never merged, then replaced.
+        self.advance("skills/b/SKILL.md", "b, with a secret")
+        sh(self.mine, "fetch", "--quiet")
+        self.rewrite("skills/b/SKILL.md", "b")
+        report = fd.Report()
+
+        # Act
+        fd.pull(self.mine, "dotfiles", False, report)
+
+        # Assert
+        self.assertEqual(report.needs_you, [])
+        self.assertEqual((self.mine / "skills/b/SKILL.md").read_text(), "b")
+
+    def test_pulls_go_on_once_the_checkout_is_reset_to_the_rewritten_upstream(self) -> None:
+        # Arrange
+        self.advance("skills/b/SKILL.md", "b, with a secret")
+        fd.pull(self.mine, "dotfiles", False, fd.Report())
+        self.rewrite("skills/b/SKILL.md", "b")
+        fd.pull(self.mine, "dotfiles", False, fd.Report())
+        sh(self.mine, "reset", "--quiet", "--keep", "@{u}")
+        self.advance("skills/c/SKILL.md", "c")
+        report = fd.Report()
+
+        # Act
+        fd.pull(self.mine, "dotfiles", False, report)
+
+        # Assert
+        self.assertEqual(report.needs_you, [])
+        self.assertIn("pulled 1 commit(s)", report.done[0])
+        self.assertEqual((self.mine / "skills/b/SKILL.md").read_text(), "b")
 
 
 class DriftTest(unittest.TestCase):

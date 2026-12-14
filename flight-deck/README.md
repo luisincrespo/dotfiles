@@ -66,6 +66,9 @@ before the move that weren't pushed merge too: an edit follows its file into the
 folder they add, such as a skill, stays at the top of the repo, where nothing installs it from.
 `start` names it, with how to move it.
 
+**A rewritten upstream isn't merged.** When upstream was force-pushed and this checkout still holds
+commits it replaced, `start` pulls nothing: a merge would bring them back, and a push would publish
+them again. It says how to keep your own commits and reset to upstream.
 
 Drift is what the split can't prevent on its own. The split keeps your layer out of the way of
 the platform's (*Make it yours*, below), so a `git pull` here has nothing to merge. It holds as

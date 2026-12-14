@@ -5,7 +5,7 @@
 that needs a decision, listing it under "Needs you" instead. In order, it:
 
 1. pulls this repo and the private companion, merging, never rebasing, and leaves a repo alone when
-   upstream changed a file edited here;
+   upstream changed a file edited here, or was force-pushed past commits this checkout still holds;
 2. pulls the shared state, when the user chose a backend (the `fd-shared-state` skill);
 3. catches this machine up with the breaking changes it pulled (`migrate`): each one in
    `migrations/` that hasn't run here, so renames and moves upstream reach your companion, your
@@ -202,7 +202,8 @@ def platform_edits() -> list[str]:
 # --- 1. pull ---------------------------------------------------------------------------------------
 
 def pull(repo: Path, label: str, dry: bool, report: Report) -> None:
-    """Bring one repo up to its upstream branch, unless that would touch a file edited here."""
+    """Bring one repo up to its upstream branch, unless that would touch a file edited here, or
+    bring back commits a force-push took off upstream."""
     if not (is_repo(repo) or is_checkout(repo)):
         return
     if git(repo, "rev-parse", "--abbrev-ref", "@{u}").returncode != 0:
@@ -214,6 +215,16 @@ def pull(repo: Path, label: str, dry: bool, report: Report) -> None:
         fetched = None
     if fetched is None or fetched.returncode != 0:
         report.needs_you.append(f"{label}: couldn't reach its remote, so not pulled")
+        return
+    # Asked even when there's nothing new: a merge by hand may have brought the old history back.
+    old = replaced_upstream(repo)
+    if old:
+        report.needs_you.append(
+            f"{label}: upstream was force-pushed, and this checkout still holds commits it "
+            "replaced, so nothing was pulled: a merge would bring them back, and a push would "
+            "publish them again. Note your own commits that never reached upstream, if any "
+            f"(`git -C {repo} log --oneline HEAD --not @{{u}} {old[:12]}`), then "
+            f"`git -C {repo} reset --keep @{{u}}` and cherry-pick them back")
         return
     behind = int(out(repo, "rev-list", "--count", "HEAD..@{u}") or 0)
     if not behind:
@@ -242,6 +253,27 @@ def pull(repo: Path, label: str, dry: bool, report: Report) -> None:
     notes = [f"new skill(s): {', '.join(added)}"] if added else []
     notes += [f"removed: {', '.join(removed)}"] if removed else []
     report.done.append(f"{label}: pulled {behind} commit(s)" + (f" ({'; '.join(notes)})" if notes else ""))
+
+
+def replaced_upstream(repo: Path) -> str:
+    """@returns a commit a force-push took off the upstream branch that this checkout still holds,
+    or "" when there's none. The remote branch's reflog remembers each forced update a fetch saw,
+    as long as git keeps it: 90 days by default."""
+    branch = out(repo, "rev-parse", "--symbolic-full-name", "@{u}")
+    if not branch:
+        return ""
+    for line in out(repo, "log", "--walk-reflogs", "--format=%gD %gs", branch).splitlines():
+        entry = re.match(r"\S+@\{(\d+)\} .*\bforced-update$", line)
+        if not entry:
+            continue
+        # What an update replaced is the next older entry; past the oldest, that one's old value.
+        old = out(repo, "rev-parse", "--verify", "--quiet",
+                  f"{branch}@{{{int(entry[1]) + 1}}}^{{commit}}")
+        bases = out(repo, "merge-base", "--all", "HEAD", old).split() if old else []
+        if any(git(repo, "merge-base", "--is-ancestor", base, "@{u}").returncode == 1
+               for base in bases):
+            return old
+    return ""
 
 
 def skills_changed(repo: Path, kind: str) -> list[str]:
