@@ -53,8 +53,9 @@ job reaches the public repo happens in one place.
   it's consequential: it adds, removes or reorders a step; changes when a skill asks, publishes,
   merges, files or sends; or touches permissions, the leak guard, or what goes public.
 
-**When the platform isn't the user's** (local config `flight_deck.mode` is `user`: they run someone
-else's public repo and keep their own in a private companion), the public checkout only ever pulls.
+**When the platform isn't the user's** (local config `flight_deck.mode` is `user`, or unset: they
+run someone else's public repo and keep their own in a private companion), the public checkout only
+ever pulls.
 The same routes land in their layer instead, at the same paths in the companion:
 
 - a lesson for a skill → that skill's `refs/yours.md`, created if it's missing: the skill reads it
