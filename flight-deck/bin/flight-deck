@@ -1055,8 +1055,8 @@ def drift(dry: bool, report: Report, detail: bool) -> None:
         # Unset, and not told by GitHub either, counts as someone else's: nothing goes upstream
         # until the mode says it's yours.
         if who == "maintainer":
-            report.done.append(f"{len(edits)} local edit(s) in the dotfiles repo, which the Air Boss "
-                               "(its fd-maintain watch) lands")
+            report.done.append(f"{len(edits)} local edit(s) in the public checkout, which the Air "
+                               "Boss (its fd-maintain watch) lands")
         else:
             if who is None:
                 report.needs_you.append(
@@ -1353,7 +1353,7 @@ def main(argv: list[str]) -> int:
     if command == "start":
         if "--no-pull" not in flags:
             before = (PUBLIC / "bin" / "flight-deck").read_bytes()
-            pull(PUBLIC, "dotfiles", dry, report)
+            pull(PUBLIC, "Flight Deck", dry, report)
             pull(private_root(), "private companion", dry, report)
             pull_state(dry, report)
             if not dry and (PUBLIC / "bin" / "flight-deck").read_bytes() != before:

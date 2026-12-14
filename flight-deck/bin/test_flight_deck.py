@@ -101,7 +101,7 @@ class PullTest(unittest.TestCase):
         report = fd.Report()
 
         # Act
-        fd.pull(self.mine, "dotfiles", False, report)
+        fd.pull(self.mine, "Flight Deck", False, report)
 
         # Assert
         self.assertIn("AGENTS.md", report.needs_you[0])
@@ -114,7 +114,7 @@ class PullTest(unittest.TestCase):
         report = fd.Report()
 
         # Act
-        fd.pull(self.mine, "dotfiles", False, report)
+        fd.pull(self.mine, "Flight Deck", False, report)
 
         # Assert
         self.assertEqual(report.needs_you, [])
@@ -128,7 +128,7 @@ class PullTest(unittest.TestCase):
         report = fd.Report()
 
         # Act
-        fd.pull(self.mine, "dotfiles", True, report)
+        fd.pull(self.mine, "Flight Deck", True, report)
 
         # Assert
         self.assertIn("would pull 1", report.done[0])
@@ -137,12 +137,12 @@ class PullTest(unittest.TestCase):
     def test_a_force_pushed_upstream_isnt_merged_while_this_checkout_holds_what_it_replaced(self) -> None:
         # Arrange: upstream drops a commit for another, which a merge would take without a conflict.
         self.advance("skills/b/SKILL.md", "b, with a secret")
-        fd.pull(self.mine, "dotfiles", False, fd.Report())
+        fd.pull(self.mine, "Flight Deck", False, fd.Report())
         replaced = self.rewrite("skills/c/SKILL.md", "c")
         report = fd.Report()
 
         # Act
-        fd.pull(self.mine, "dotfiles", False, report)
+        fd.pull(self.mine, "Flight Deck", False, report)
 
         # Assert
         self.assertIn("force-pushed", report.needs_you[0])
@@ -153,7 +153,7 @@ class PullTest(unittest.TestCase):
     def test_a_checkout_behind_the_commits_a_force_push_replaced_isnt_merged_either(self) -> None:
         # Arrange: this checkout merged the first of two commits, and fetched the second.
         self.advance("skills/b/SKILL.md", "b, with a secret")
-        fd.pull(self.mine, "dotfiles", False, fd.Report())
+        fd.pull(self.mine, "Flight Deck", False, fd.Report())
         held = sh(self.mine, "rev-parse", "HEAD").strip()
         self.advance("skills/c/SKILL.md", "c")
         sh(self.mine, "fetch", "--quiet")
@@ -162,7 +162,7 @@ class PullTest(unittest.TestCase):
         report = fd.Report()
 
         # Act
-        fd.pull(self.mine, "dotfiles", False, report)
+        fd.pull(self.mine, "Flight Deck", False, report)
 
         # Assert
         self.assertIn("force-pushed", report.needs_you[0])
@@ -172,9 +172,9 @@ class PullTest(unittest.TestCase):
         # Arrange: a merge by hand brought the first rewrite in over the history it replaced, a
         # commit of this checkout's own followed, and then upstream was rewritten again.
         self.advance("skills/b/SKILL.md", "b, with a secret")
-        fd.pull(self.mine, "dotfiles", False, fd.Report())
+        fd.pull(self.mine, "Flight Deck", False, fd.Report())
         self.rewrite("skills/c/SKILL.md", "c")
-        fd.pull(self.mine, "dotfiles", False, fd.Report())
+        fd.pull(self.mine, "Flight Deck", False, fd.Report())
         sh(self.mine, "merge", "--quiet", "--no-edit", "@{u}")
         write(self.mine, "skills/d/SKILL.md", "d")
         commit(self.mine, "mine")
@@ -182,7 +182,7 @@ class PullTest(unittest.TestCase):
         report = fd.Report()
 
         # Act
-        fd.pull(self.mine, "dotfiles", False, report)
+        fd.pull(self.mine, "Flight Deck", False, report)
 
         # Assert
         self.assertIn("force-pushed", report.needs_you[0])
@@ -198,7 +198,7 @@ class PullTest(unittest.TestCase):
         report = fd.Report()
 
         # Act
-        fd.pull(self.mine, "dotfiles", False, report)
+        fd.pull(self.mine, "Flight Deck", False, report)
 
         # Assert
         self.assertEqual(report.needs_you, [])
@@ -207,15 +207,15 @@ class PullTest(unittest.TestCase):
     def test_pulls_go_on_once_the_checkout_is_reset_to_the_rewritten_upstream(self) -> None:
         # Arrange
         self.advance("skills/b/SKILL.md", "b, with a secret")
-        fd.pull(self.mine, "dotfiles", False, fd.Report())
+        fd.pull(self.mine, "Flight Deck", False, fd.Report())
         self.rewrite("skills/b/SKILL.md", "b")
-        fd.pull(self.mine, "dotfiles", False, fd.Report())
+        fd.pull(self.mine, "Flight Deck", False, fd.Report())
         sh(self.mine, "reset", "--quiet", "--keep", "@{u}")
         self.advance("skills/c/SKILL.md", "c")
         report = fd.Report()
 
         # Act
-        fd.pull(self.mine, "dotfiles", False, report)
+        fd.pull(self.mine, "Flight Deck", False, report)
 
         # Assert
         self.assertEqual(report.needs_you, [])

@@ -29,11 +29,11 @@ The skill's own folder is the base dir for the paths below.
 | `~/.agents/local/state/run-log.jsonl` | each skill, at the end of a run (`refs/run-log.md`) | the rules that changed what a run did, and what slipped past |
 | `~/.agents/local/state/review-passes.jsonl` | `fd-self-review` | which review passes applied, what each raised and kept |
 | Claude Code transcripts | the harness | how often each skill ran, in how many sessions, and the tokens spent under it |
-| the dotfiles history | `fd-land`, `fd-maintain` | lessons and trims landed per skill |
+| the history of Flight Deck and its companion | `fd-land`, `fd-maintain` | lessons and trims landed per skill |
 
 Transcripts and history are there anyway, so a log line records only what they can't show: a
 judgment made during the run. All of it stays on this machine. It names repos, PRs and what went
-wrong, so a report never goes into either dotfiles repo, a commit or a PR.
+wrong, so a report never goes into Flight Deck or its companion, a commit or a PR.
 
 ## Reporting
 

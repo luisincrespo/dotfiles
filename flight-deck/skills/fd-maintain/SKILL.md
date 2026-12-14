@@ -2,11 +2,11 @@
 name: fd-maintain
 description: >-
   The flight deck's upkeep, run by the Air Boss as a watch. Each round lands what's pending in
-  the dotfiles pair through fd-land, folds in the lessons and voice corrections waiting
-  in its inboxes, and offers to refresh chat-app copies that fell behind; on an idle round it
-  trims whichever skill has grown most, reading the week's usage first. Use to keep the flight
-  deck current and lean, or when the Air Boss takes up its duty. Watches by default (`--once` for
-  a single round). To land a change now without the upkeep, use fd-land.
+  Flight Deck and its companion through fd-land, folds in the lessons and voice corrections waiting
+  in its inboxes, and offers to refresh chat-app copies that fell behind; on an idle round it trims
+  whichever skill has grown most, reading the week's usage first. Use to keep the flight deck
+  current and lean, or when the Air Boss takes up its duty. Watches by default (`--once` for a
+  single round). To land a change now without the upkeep, use fd-land.
 allowed-tools:
   - Read
   - Grep
@@ -40,8 +40,8 @@ two disagree.
 
 Keeps the flight deck current and lean: what other sessions change lands, what reads the skills
 hears about it, and what grows gets trimmed. It's the Air Boss's standing duty (`/fd-own
-flight-deck`, local config `flight_deck.air_boss`), and it works in the dotfiles repo pair that
-`fd-land` describes. Landing itself is `fd-land`'s job, which covers the whole
+flight-deck`, local config `flight_deck.air_boss`), and it works in Flight Deck's repo and its
+companion, as `fd-land` describes them. Landing itself is `fd-land`'s job, which covers the whole
 repo, flight deck or not, and which anyone can run alone; this skill runs it every round and does
 the rest.
 
