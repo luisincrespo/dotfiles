@@ -151,6 +151,7 @@ class RulesSplitTest(unittest.TestCase):
         # Assert
         self.assertEqual(since, 1_100_000_000)
 
+
 class FolderMoveTextTest(unittest.TestCase):
     """0007's rewrites: paths into the repo's old layout, and the Air Boss's launch folder."""
 

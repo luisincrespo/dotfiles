@@ -612,22 +612,22 @@ def link_self(dry: bool, report: Report) -> None:
     """Put `flight-deck` on the PATH, as a link to this checkout's copy."""
     target = PUBLIC / "bin" / "flight-deck"
     linked = Path(os.readlink(BIN_LINK)) if BIN_LINK.is_symlink() else None
-    # Where it sat before it had a folder of its own in its repo; a link there is the one the move
-    # left dangling. Any other link, or a file, isn't ours to replace.
-    before = {(top / "bin" / "flight-deck").resolve()
-              for top in (Path(out(PUBLIC, "rev-parse", "--show-toplevel")), main_checkout(PUBLIC))}
-    ours = linked is None or (BIN_LINK.parent / linked).resolve() in before
     if linked == target:
         pass
-    elif BIN_LINK.exists() or not ours:
-        report.needs_you.append(f"{BIN_LINK} is something else; flight-deck didn't replace it")
+    # A file, a link to one that's there, or a broken link to anything but a flight-deck isn't ours
+    # to replace. A broken one to a flight-deck is: where it sat before it moved into a folder of its
+    # repo, or a checkout since moved or removed.
+    elif BIN_LINK.exists() or (linked is not None and linked.name != "flight-deck"):
+        report.needs_you.append(f"{BIN_LINK} is something else ({linked or 'a file'}); flight-deck "
+                                "didn't replace it")
         return
     elif not dry:
         if linked is not None:
             BIN_LINK.unlink()
         BIN_LINK.parent.mkdir(parents=True, exist_ok=True)
         BIN_LINK.symlink_to(target)
-        report.done.append(f"linked {BIN_LINK}")
+        report.done.append(f"linked {BIN_LINK}" + (f", in place of a link to {linked}, which is gone"
+                                                   if linked is not None else ""))
     if str(BIN_LINK.parent) not in os.environ.get("PATH", "").split(os.pathsep):
         report.next_steps.append(f"add {BIN_LINK.parent} to your PATH, so `flight-deck` runs from anywhere")
 
@@ -1028,12 +1028,22 @@ def drift(dry: bool, report: Report, detail: bool) -> None:
             report.done.append(f"{len(edits)} local edit(s) in the dotfiles repo, which the Air Boss "
                                "(its fd-maintain watch) lands")
         else:
-            drift_in_platform(platform_edits(), report)
+            prefix = out(PUBLIC, "rev-parse", "--show-prefix")
+            drift_in_platform([path[len(prefix):] for path in edits if path.startswith(prefix)],
+                              report)
+            # The rest of the repo the platform's folder sits in: a pull covers it too.
+            elsewhere = [path for path in edits if not path.startswith(prefix)]
+            if elsewhere:
+                report.needs_you.append(
+                    f"edits outside Flight Deck's folder: {', '.join(elsewhere)}. The checkout only "
+                    "pulls, and these would stop a pull that touches them: keep what you want "
+                    f"elsewhere, then `git -C {out(PUBLIC, 'rev-parse', '--show-toplevel')} "
+                    "checkout -- <path>` (or delete a new file)")
     for path, newer in shadowed(PUBLIC, private):
-        shas = " ".join(sha[:12] for sha in newer)
+        span = f"{newer[-1][:12]}^..{newer[0][:12]}"
         report.needs_you.append(
             f"your override of {path} predates {len(newer)} upstream commit(s) to it, which you "
-            f"don't get while it's there. Compare: `git -C {PUBLIC} show {shas} -- {path} "
+            f"don't get while it's there. Compare: `git -C {PUBLIC} log -p {span} -- {path} "
             f"':(top){path}'`")
     keys = new_config_keys(local, dry)
     if keys:
@@ -1091,7 +1101,8 @@ def first_run_steps(report: Report) -> None:
         if mine.exists() and seed.exists() and mine.read_bytes() == seed.read_bytes():
             report.next_steps.append(f"~/.agents/local/{name}: {why}")
     if not is_repo(private_root()):
-        report.next_steps.append("optional: make it yours with a private companion repo (README, *Make it yours*)")
+        report.next_steps.append("optional: make it yours with a private companion repo "
+                                 f"({PUBLIC / 'README.md'}, *Make it yours*)")
     if subprocess.run([sys.executable, str(PUBLIC / "skills/fd-shared-state/state.py"), "where"],
                       capture_output=True, text=True).stdout.strip() == "none":
         report.next_steps.append("optional: reach cloud sessions with shared state: `/fd-shared-state setup` in a session")
@@ -1188,9 +1199,13 @@ def adopt(paths: list[str]) -> int:
     """
     private = private_root()
     if not is_repo(private):
-        print(f"No private companion at {private}: create one (README, *Make it yours*) or set "
-              "DOTFILES_PRIVATE.", file=sys.stderr)
+        print(f"No private companion at {private}: create one ({PUBLIC / 'README.md'}, *Make it "
+              "yours*) or set DOTFILES_PRIVATE.", file=sys.stderr)
         return 1
+    # Named from Flight Deck's folder, as `reconcile` names them; `git status` names them from the
+    # top of the repo, with the folder in front.
+    prefix = out(PUBLIC, "rev-parse", "--show-prefix")
+    paths = [path.removeprefix(prefix) for path in paths]
     edited = set(platform_edits())
     for path in paths:
         if path not in edited or not (PUBLIC / path).exists():

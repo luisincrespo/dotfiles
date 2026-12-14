@@ -234,8 +234,9 @@ def check_boundary() -> list[str]:
     """Nothing in Flight Deck's folder points at the rest of the repo it sits in, so the folder can
     leave for a repo of its own: no relative path or link climbs out of it, and no path names a
     file or folder the repo has outside it, whether written from the repo's top, from a checkout of
-    it or in a link to it on GitHub. A bare top-level name passes, since `.github/` is every
-    repo's. Tests build such repos on purpose, and the leak audit's allowlist names files from the
+    it or in a link to it on GitHub. A bare top-level name passes, and so does a path in `.github/`:
+    every repo has one, so a skill naming a template or workflow there means the project it works
+    in. Tests build such repos on purpose, and the leak audit's allowlist names files from the
     repo's history."""
     top = Path(subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--show-toplevel"],
                               capture_output=True, text=True, check=True).stdout.strip()).resolve()
@@ -248,7 +249,7 @@ def check_boundary() -> list[str]:
     outside = set()
     for rel in subprocess.run(["git", "-C", str(top), "ls-files"], capture_output=True, text=True,
                               check=True).stdout.splitlines():
-        if not rel.startswith(f"{folder}/"):
+        if not rel.startswith((f"{folder}/", ".github/")):
             parts = rel.split("/")
             outside.update("/".join(parts[:n]) for n in range(2, len(parts) + 1))
     failures = []

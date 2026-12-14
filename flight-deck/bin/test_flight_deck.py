@@ -1725,6 +1725,42 @@ class FolderTest(unittest.TestCase):
         # Assert
         self.assertEqual(edits, ["skills/fd-own/SKILL.md"])
 
+    def test_a_users_edits_in_and_outside_the_folder_are_each_named_with_their_restore(self) -> None:
+        # Arrange
+        local = self.root / "local"
+        write(local, "config.json", json.dumps({"flight_deck": {"mode": "user"}}))
+        write(self.public, "skills/fd-own/SKILL.md", "v2")
+        write(self.repo, "zsh/zshrc", "v2")
+        report = fd.Report()
+
+        # Act
+        with mock.patch.dict(os.environ, {"AGENTS_LOCAL": str(local),
+                                          "DOTFILES_PRIVATE": str(self.root / "private")}):
+            fd.drift(True, report, detail=True)
+
+        # Assert
+        inside, outside = report.needs_you
+        self.assertIn("skills/fd-own/SKILL.md", inside)
+        self.assertNotIn("zsh", inside)
+        self.assertIn("zsh/zshrc", outside)
+        self.assertIn(f"git -C {self.repo} checkout", outside)
+
+    def test_adopt_takes_a_path_as_git_status_names_it_from_the_top_of_the_repo(self) -> None:
+        # Arrange
+        private = self.root / "private"
+        subprocess.run(["git", "init", "--quiet", str(private)], check=True)
+        write(self.public, "notes.md", "mine")
+        said = io.StringIO()
+
+        # Act
+        with mock.patch.dict(os.environ, {"DOTFILES_PRIVATE": str(private)}), \
+                contextlib.redirect_stderr(said):
+            code = fd.adopt(["flight-deck/notes.md"])
+
+        # Assert
+        self.assertEqual(code, 1)
+        self.assertIn("notes.md: not a taste file or part of a skill", said.getvalue())
+
     def test_the_folder_is_a_checkout_and_only_the_repo_is_a_repo_of_its_own(self) -> None:
         # Act
         found = (fd.is_checkout(self.public), fd.is_repo(self.public), fd.is_repo(self.repo))
@@ -1745,18 +1781,22 @@ class FolderTest(unittest.TestCase):
         self.assertEqual((Path(os.readlink(self.link)), report.needs_you),
                          (self.public / "bin" / "flight-deck", []))
 
-    def test_a_dangling_link_to_somewhere_else_is_left_alone(self) -> None:
-        # Arrange
-        gone = self.root / "gone" / "bin" / "flight-deck"
-        self.link.parent.mkdir(parents=True)
-        self.link.symlink_to(gone)
-        report = fd.Report()
+    def test_a_broken_link_is_replaced_only_when_it_was_to_a_flight_deck(self) -> None:
+        cases = {self.root / "moved" / "bin" / "flight-deck": self.public / "bin" / "flight-deck",
+                 self.root / "gone" / "bin" / "my-wrapper": self.root / "gone" / "bin" / "my-wrapper"}
+        for broken, expected in cases.items():
+            with self.subTest(broken=broken.name):
+                # Arrange
+                self.link.parent.mkdir(parents=True, exist_ok=True)
+                self.link.unlink(missing_ok=True)
+                self.link.symlink_to(broken)
+                report = fd.Report()
 
-        # Act
-        fd.link_self(False, report)
+                # Act
+                fd.link_self(False, report)
 
-        # Assert
-        self.assertEqual((Path(os.readlink(self.link)), len(report.needs_you)), (gone, 1))
+                # Assert
+                self.assertEqual(Path(os.readlink(self.link)), expected)
 
     def test_another_flight_deck_on_the_path_is_left_alone(self) -> None:
         # Arrange

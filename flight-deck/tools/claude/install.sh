@@ -33,6 +33,10 @@ MAIN_ROOT="$REPO_ROOT"
 if common="$(git -C "$REPO_ROOT" rev-parse --git-common-dir 2>/dev/null)"; then
   MAIN_ROOT="$(cd "$REPO_ROOT" && cd "${common}/.." && pwd)"
 fi
+# The platform's folder in the main checkout, where an install from there links: the same as
+# REPO_ROOT unless this runs from a worktree.
+MAIN_PLATFORM="${MAIN_ROOT}/$(git -C "$REPO_ROOT" rev-parse --show-prefix 2>/dev/null || true)"
+MAIN_PLATFORM="${MAIN_PLATFORM%/}"
 PRIVATE_ROOT="${DOTFILES_PRIVATE:-$(cd "${MAIN_ROOT}/.." && pwd)/dotfiles-private}"
 # Links are made from ~/.claude, so a relative DOTFILES_PRIVATE would resolve from there, not from
 # where install.sh ran: make it absolute when it exists.
@@ -87,7 +91,8 @@ link() {
 # The rest of that repo isn't the platform's.
 owned() {
   case "$1" in
-    "${REPO_ROOT}"/*|"${PRIVATE_ROOT}"/*|"${LOCAL_DIR}/skills"/*|"${JOINED_RULES}") return 0 ;;
+    "${REPO_ROOT}"/*|"${MAIN_PLATFORM}"/*|"${PRIVATE_ROOT}"/*|"${LOCAL_DIR}/skills"/*) return 0 ;;
+    "${JOINED_RULES}") return 0 ;;
     "${MAIN_ROOT}"/skills/*|"${MAIN_ROOT}"/tools/claude/skills/*|"${MAIN_ROOT}"/AGENTS.md) return 0 ;;
   esac
   return 1
@@ -204,7 +209,7 @@ if [[ -d "$PRIVATE_ROOT" ]]; then
 else
   log "private   none found — public content only"
   log "          to make it yours: a repo at ${PRIVATE_ROOT/#$HOME/$TILDE} (or DOTFILES_PRIVATE)"
-  log "          holding your own personal-layer files, at the paths README.md's \"Make it yours\" lists"
+  log "          holding your own personal-layer files, at the paths ${REPO_ROOT/#$HOME/$TILDE}/README.md's \"Make it yours\" lists"
 fi
 
 # Two skill roots, installed side by side. skills/ is portable: every harness reads it,
