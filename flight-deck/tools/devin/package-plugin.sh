@@ -14,7 +14,7 @@
 #   ./tools/devin/package-plugin.sh [output.zip]                 public content only
 #   ./tools/devin/package-plugin.sh --with-private [output.zip]  + the private overlay
 #
-# Default output: dist/dotfiles-plugin.zip
+# Default output: dist/flight-deck-plugin.zip
 
 set -euo pipefail
 # A CDPATH would turn the `cd` that finds this script's folder into a search that prints it.
@@ -36,7 +36,7 @@ if common="$(git -C "$REPO_ROOT" rev-parse --git-common-dir 2>/dev/null)"; then
 fi
 PRIVATE_ROOT="${DOTFILES_PRIVATE:-$(cd "${MAIN_ROOT}/.." && pwd)/dotfiles-private}"
 
-OUT="${1:-${REPO_ROOT}/dist/dotfiles-plugin.zip}"
+OUT="${1:-${REPO_ROOT}/dist/flight-deck-plugin.zip}"
 mkdir -p "$(dirname "$OUT")"
 rm -f "$OUT"
 

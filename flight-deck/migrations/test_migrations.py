@@ -23,6 +23,10 @@ _loader.exec_module(rules_split)
 _loader = SourceFileLoader("folder_move", str(Path(__file__).with_name("0007-flight-deck-folder.py")))
 folder_move = module_from_spec(spec_from_loader("folder_move", _loader))
 _loader.exec_module(folder_move)
+_loader = SourceFileLoader("plugin_rename",
+                           str(Path(__file__).with_name("0008-flight-deck-plugin.py")))
+plugin_rename = module_from_spec(spec_from_loader("plugin_rename", _loader))
+_loader.exec_module(plugin_rename)
 
 
 class RenameTextTest(unittest.TestCase):
@@ -219,6 +223,157 @@ class FolderMoveTextTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(pointed, cases)
+
+
+class FakeDevin:
+    """`devin plugins` over the plugins a machine has, each a name and a GitHub source. One
+    installed from a source arrives under the name its manifest there says."""
+
+    def __init__(self, *plugins: tuple[str, str], arrives_as: str = "flight-deck",
+                 replaces: bool = True) -> None:
+        self.plugins = list(plugins)
+        self.arrives_as = arrives_as
+        self.replaces = replaces
+        """Whether installing a source replaces a plugin installed from it, or adds another."""
+        self.calls: list[tuple[str, ...]] = []
+
+    def __call__(self, *args: str) -> str:
+        self.calls.append(args)
+        command, target = args[0], args[-1]
+        url = f"https://github.com/{target}"
+        if command == "install":
+            if self.replaces:
+                self.plugins = [p for p in self.plugins if p[1] != url]
+            self.plugins.append((self.arrives_as, url))
+        elif command == "remove":
+            named = [p for p in self.plugins if p[0] == target]
+            found = named if len(named) == 1 else [p for p in self.plugins if p[1] == url]
+            if len(found) != 1:
+                raise RuntimeError(f"`devin plugins remove` failed: no one plugin is {target}")
+            self.plugins.remove(found[0])
+        return self.listing() if command == "list" else ""
+
+    def listing(self) -> str:
+        names = [name for name, _ in self.plugins]
+        rows = [(f"{name} ({url.rsplit('/', 1)[1]})" if names.count(name) > 1 else name, url)
+                for name, url in self.plugins]
+        width = max((len(label) for label, _ in rows), default=0)
+        return f"Plugins  {len(rows)} installed\n\n" + "".join(
+            f"  {label:<{width}}  v1.0.0       {url}\n" for label, url in rows)
+
+    def changes(self) -> list[tuple[str, ...]]:
+        """@returns the installs and removals it ran, in order."""
+        return [call for call in self.calls if call[0] != "list"]
+
+
+class FlightDeckPluginTest(unittest.TestCase):
+    """0008's plan and its steps: this repo's Devin plugin moves from dotfiles to flight-deck."""
+
+    TOP = "https://github.com/someone/dotfiles"
+    FOLDER = TOP + "#flight-deck"
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        top = Path(self.tmp.name)
+        subprocess.run(["git", "init", "--quiet", str(top)], check=True)
+        subprocess.run(["git", "-C", str(top), "remote", "add", "origin", f"{self.TOP}.git"],
+                       check=True)
+        (top / "flight-deck").mkdir()
+        self.ctx = SimpleNamespace(public=top / "flight-deck",
+                                   auto=lambda says, apply: SimpleNamespace(says=says, apply=apply))
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def migrate(self, devin: FakeDevin, found: bool = True) -> tuple[list, list]:
+        """@returns the plan, each of its steps run, and the next plan after them."""
+        with mock.patch.object(plugin_rename, "devin", devin), \
+                mock.patch("shutil.which", return_value="/usr/bin/devin" if found else None):
+            steps = plugin_rename.plan(self.ctx)
+            for step in steps:
+                step.apply()
+            return steps, plugin_rename.plan(self.ctx)
+
+    def test_a_machine_without_devin_has_nothing_to_do(self) -> None:
+        # Arrange
+        devin = FakeDevin(("dotfiles", self.TOP))
+
+        # Act
+        steps, _ = self.migrate(devin, found=False)
+
+        # Assert
+        self.assertEqual((steps, devin.calls), ([], []))
+
+    def test_devin_without_this_repos_plugin_has_nothing_to_do(self) -> None:
+        # Arrange
+        devin = FakeDevin(("tools", "https://github.com/acme/market#plugins/tools"),
+                          ("dotfiles", "https://github.com/someone-else/dotfiles"))
+
+        # Act
+        steps, _ = self.migrate(devin)
+
+        # Assert
+        self.assertEqual((steps, devin.changes()), ([], []))
+
+    def test_the_old_plugin_from_the_top_is_installed_from_the_folder_then_removed(self) -> None:
+        # Arrange
+        devin = FakeDevin(("dotfiles", self.TOP))
+
+        # Act
+        _, after = self.migrate(devin)
+
+        # Assert
+        self.assertEqual(devin.changes(), [("install", "-y", "someone/dotfiles#flight-deck"),
+                                           ("remove", "-y", "dotfiles")])
+        self.assertEqual(devin.plugins, [("flight-deck", self.FOLDER)])
+        self.assertEqual(after, [])
+
+    def test_the_old_plugin_from_the_folder_ends_as_the_new_one_either_way(self) -> None:
+        for replaces in (True, False):  # whether devin reinstalls a source in place or beside it
+            with self.subTest(replaces=replaces):
+                # Arrange
+                devin = FakeDevin(("dotfiles", self.FOLDER), replaces=replaces)
+
+                # Act
+                _, after = self.migrate(devin)
+
+                # Assert
+                self.assertEqual(devin.plugins, [("flight-deck", self.FOLDER)])
+                self.assertEqual(after, [])
+
+    def test_a_machine_already_migrated_has_nothing_to_do(self) -> None:
+        # Arrange
+        devin = FakeDevin(("flight-deck", self.FOLDER))
+
+        # Act
+        steps, _ = self.migrate(devin)
+
+        # Assert
+        self.assertEqual((steps, devin.changes()), ([], []))
+
+    def test_another_repos_dotfiles_plugin_stays_and_ours_goes_by_its_source(self) -> None:
+        # Arrange
+        theirs = ("dotfiles", "https://github.com/someone-else/dotfiles")
+        devin = FakeDevin(("dotfiles", self.TOP), theirs)
+
+        # Act
+        self.migrate(devin)
+
+        # Assert
+        self.assertIn(("remove", "-y", "someone/dotfiles"), devin.changes())
+        self.assertEqual(devin.plugins, [theirs, ("flight-deck", self.FOLDER)])
+
+    def test_nothing_is_removed_when_the_new_one_arrives_under_the_old_name(self) -> None:
+        # Arrange: GitHub's manifest doesn't have the new name yet.
+        devin = FakeDevin(("dotfiles", self.FOLDER), arrives_as="dotfiles")
+
+        # Act
+        with self.assertRaisesRegex(RuntimeError, "arrived without the name flight-deck"):
+            self.migrate(devin)
+
+        # Assert
+        self.assertEqual(devin.changes(), [("install", "-y", "someone/dotfiles#flight-deck")])
+        self.assertEqual(devin.plugins, [("dotfiles", self.FOLDER)])
 
 
 if __name__ == "__main__":

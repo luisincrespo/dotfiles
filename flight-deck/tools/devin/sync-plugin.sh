@@ -9,7 +9,7 @@
 #   Devin, local   a cached COPY of the git source   — frozen until refreshed
 #
 # Only the last one needs a nudge, and these skills self-amend, so it goes stale
-# on its own. Left alone, `/fd-deliver` runs today's rules and `/dotfiles:fd-deliver`
+# on its own. Left alone, `/fd-deliver` runs today's rules and `/flight-deck:fd-deliver`
 # runs the ones from whenever you last fetched.
 #
 # Usage:

@@ -1,15 +1,16 @@
 {
-  "name": "dotfiles",
+  "name": "flight-deck",
   "version": "1.0.0",
-  "description": "Personal MR/PR lifecycle, review and voice skills, shared with Claude Code",
+  "description": "A flight deck of agent sessions: tasks to merge, standing roles and an Air Boss",
   "author": {
     "name": "Luis Crespo"
   },
   "repository": "https://github.com/luisincrespo/dotfiles",
   "keywords": [
+    "delivery",
     "pr",
     "review",
-    "fd-my-voice",
-    "delivery"
+    "roles",
+    "sessions"
   ]
 }

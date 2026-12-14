@@ -107,7 +107,7 @@ Two details make the packaging cost almost nothing:
   at the plugin root and that path *isn't* configurable. Rather than keep a copy, the rules
   live there and `tools/claude/install.sh` points `~/.claude/CLAUDE.md` at it.
 
-Skills arrive namespaced as `/dotfiles:<name>`.
+Skills arrive namespaced as `/flight-deck:<name>`.
 
 ### Installing it
 
@@ -130,7 +130,7 @@ themselves:
 | Devin, cloud | fetched per session from the git source | **next session** — nothing to do |
 | Devin, local | a cached **copy** under `~/.local/share/devin/cli/plugins/cache/` | **only after `devin plugins update`** |
 
-So on this machine `/<name>` (the Claude import, live) and `/dotfiles:<name>` (the plugin,
+So on this machine `/<name>` (the Claude import, live) and `/flight-deck:<name>` (the plugin,
 a snapshot) can be different versions of the same skill, and nothing warns you. Whichever
 the model reaches for is what runs.
 
@@ -201,8 +201,8 @@ in Devin's web editor — it's allowed, and it silently forks that copy from thi
 
 ```shell
 devin rules list      # expect: CLAUDE [Claude] and AGENTS [Standard], both always-on
-devin skills list     # expect: each skill under skills/ twice, bare and as /dotfiles:*
-devin plugins list    # expect: dotfiles, installed at Personal scope
+devin skills list     # expect: each skill under skills/ twice, bare and as /flight-deck:*
+devin plugins list    # expect: flight-deck, installed at Personal scope
 ```
 
 Two rules and doubled skills is the **correct** result here, not a fault — see *Why the

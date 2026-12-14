@@ -17,11 +17,10 @@ The installer then points every link at the folder, and `start` relinks the `fli
 The leak guard needs nothing: `.githooks` at the top of the repo is a link to the folder's now, so
 git finds the hooks where it always has, and a branch from before the move still has its own there.
 
-What it can't do: sessions already running know the old paths, so restart them; a Devin plugin
-installed from the repo has to be installed again from the folder; a cloud environment whose setup
-script runs the installer at its old path needs `flight-deck/` added to that path; and work from
-before the move that a merge kept at the top of the repo, such as a skill from commits that weren't
-pushed, has to be moved into the folder: it names what it finds there.
+What it can't do: sessions already running know the old paths, so restart them; a cloud environment
+whose setup script runs the installer at its old path needs `flight-deck/` added to that path; and
+work from before the move that a merge kept at the top of the repo, such as a skill from commits
+that weren't pushed, has to be moved into the folder: it names what it finds there.
 """
 
 import json
@@ -101,7 +100,7 @@ def set_up_before(home: Path, top: Path, folder: str) -> bool:
     a commit from before it, as the checkout's reflog remembers, or its `flight-deck` command or a
     skill links to where the platform sat at the top of the repo. The installer points the links at
     the folder, so after it runs, the reflog is what still says so. Only such a machine can have
-    sessions or a Devin plugin from before the move."""
+    sessions from before the move."""
     shas = dict.fromkeys(git(top, "log", "--walk-reflogs", "--format=%H", "HEAD").split())
     if shas:
         listed = subprocess.run(["git", "-C", str(top), "cat-file", "--batch-check"],
@@ -242,9 +241,4 @@ def plan(ctx) -> list:
             "with `claude stop <id>`, its sessionId in `claude agents --json`. `flight-deck start` "
             "brings back the standing roles, such as the Air Boss; `claude attach <id>` brings "
             "back any other, with its conversation"))
-    if shutil.which("devin"):
-        steps.append(ctx.tell(
-            f"if you installed the Devin plugin from the repo, install it again from the folder, "
-            f"where its manifest is now: `devin plugins install {plugin_source(top)}#{folder}`. "
-            "Until then Devin sessions find no plugin at the top of the repo"))
     return steps
