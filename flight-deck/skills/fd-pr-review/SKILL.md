@@ -406,8 +406,9 @@ that doesn't compile costs the author a CI round and the comment its credibility
   person on the PR, not the merge. That matters beyond attribution: in a bot-fix-bot loop each agent
   patch draws the next finding, so "every finding got fixed" is not convergence and a quiet bot is
   not a ready change. Once a shared module has several agent patches, recommend reading the whole
-  delta as one change, and name the mechanism the patches keep working around: asking to remove it
-  ends the loop, where reviewing the next patch only draws the next finding. An author who's away
+  delta as one change, and name the mechanism the patches keep working around: asking to remove it,
+  at every site the module uses it and not only the one the latest finding hit, ends the loop, where
+  reviewing the next patch only draws the next finding. An author who's away
   can still have an agent pushing under their account, so when the user takes over such a branch,
   fetch right before every push and fold in what landed rather than duplicating it.
 - Report what's done and what (if anything) was missed. Don't invent issues to seem thorough — but
