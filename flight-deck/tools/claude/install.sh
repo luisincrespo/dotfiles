@@ -390,7 +390,14 @@ fi
 echo
 echo "Leak guard:"
 # Git reads a relative hooks path from the top of the repo, and the platform may be a folder of it.
+# Then a `.githooks` at the top that leads to the platform's is the path to set: checked out there, a
+# commit from before the platform had a folder has its own hooks at that path.
 HOOKS_PATH="$(git -C "${REPO_ROOT}" rev-parse --show-prefix 2>/dev/null || true).githooks"
+HOOKS_TOP="$(git -C "${REPO_ROOT}" rev-parse --show-toplevel 2>/dev/null || true)"
+if [[ -n "$HOOKS_TOP" && "$(cd "${HOOKS_TOP}/.githooks" 2>/dev/null && pwd -P)" \
+      == "$(cd "${REPO_ROOT}/.githooks" && pwd -P)" ]]; then
+  HOOKS_PATH=".githooks"
+fi
 if [[ "$(git -C "${REPO_ROOT}" config --get core.hooksPath 2>/dev/null || true)" == "$HOOKS_PATH" ]]; then
   log "ok        core.hooksPath already set to ${HOOKS_PATH}"
 else

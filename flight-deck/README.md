@@ -217,8 +217,11 @@ employer would be the leak it prevents. Enabled by `./tools/claude/install.sh`, 
 top of the repo:
 
 ```shell
-git config core.hooksPath flight-deck/.githooks
+git config core.hooksPath .githooks
 ```
+
+That `.githooks` is a link to this folder's, at the path the hooks had before Flight Deck had a
+folder: a branch from before then, checked out, still finds its own hooks there.
 
 Override a false positive with `git commit --no-verify`.
 

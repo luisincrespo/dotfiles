@@ -225,6 +225,22 @@ class FolderTest(GuardTest):
                 # Assert
                 self.assertEqual(runs, [0, 1, 0])
 
+    def test_git_runs_the_folders_hooks_through_a_link_at_the_top_of_the_repo(self) -> None:
+        # Arrange
+        repo = self.repo("public", "flight-deck")
+        (repo.root / ".githooks").symlink_to("flight-deck/.githooks")
+        repo.git("config", "core.hooksPath", ".githooks")
+
+        # Act: the hooks' own files, then a token anywhere else.
+        passed = []
+        for path in ("flight-deck/.githooks/fixture.txt", "zsh/notes.md"):
+            repo.stage(path, f"token: {NPM_TOKEN}")
+            passed.append(subprocess.run(["git", "commit", "-q", "-m", f"Add {path}"], cwd=repo.root,
+                                         env=repo.env(), capture_output=True).returncode == 0)
+
+        # Assert
+        self.assertEqual(passed, [True, False])
+
     def test_the_hooks_own_files_are_passed_over_and_a_copy_elsewhere_is_not(self) -> None:
         for folder in self.FOLDERS:
             for where, expected in ((folder, True), ("copy", False), ("elsewhere/.githooks", False)):

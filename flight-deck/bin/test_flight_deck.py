@@ -1508,23 +1508,6 @@ class FolderMoveTest(unittest.TestCase):
         self.assertEqual(sorted(backups), ["SKILL.md", "config.json", "notes.md"])
         self.assertIn(self.MIGRATION, fd.machine_state(self.local)["migrations"])
 
-    def test_a_worktree_from_before_the_move_is_named_and_one_after_it_isnt(self) -> None:
-        # Arrange
-        old, new = self.home / "code" / "old-branch", self.home / "code" / "new-branch"
-        sh(self.top, "worktree", "add", "--quiet", str(old), "before")
-        sh(self.top, "worktree", "add", "--quiet", "--detach", str(new), "HEAD")
-        report = fd.Report()
-
-        # Act
-        stuck = fd.migrate(False, report)
-
-        # Assert
-        self.assertEqual(stuck, [])
-        told = [step for step in report.next_steps if "worktrees" in step]
-        self.assertEqual(len(told), 1)
-        self.assertIn("~/code/old-branch", told[0])
-        self.assertNotIn("new-branch", told[0])
-
     def test_what_the_move_left_at_the_top_goes_only_if_its_nothing_but_caches(self) -> None:
         # Arrange
         write(self.top, "bin/__pycache__/flight-deck.pyc", "x")
@@ -1542,12 +1525,11 @@ class FolderMoveTest(unittest.TestCase):
         self.assertTrue((self.top / "skills/fd-own/__pycache__/own.pyc").is_file())
         self.assertTrue((self.top / "flight-deck/bin/flight-deck").is_file())
 
-    def test_a_clone_made_since_the_move_hears_of_its_old_worktrees_but_not_of_sessions_or_devin(self) -> None:
+    def test_a_clone_made_since_the_move_hears_nothing_of_sessions_or_devin(self) -> None:
         # Arrange
         (self.home / ".local" / "bin" / "flight-deck").unlink()
-        fresh, old = self.home / "code" / "fresh", self.home / "code" / "old-branch"
+        fresh = self.home / "code" / "fresh"
         sh(self.home, "clone", "--quiet", str(self.top), str(fresh))
-        sh(fresh, "worktree", "add", "--quiet", "--detach", str(old), "origin/before")
         write(fresh, "bin/__pycache__/flight-deck.pyc", "x")
         report = fd.Report()
 
@@ -1558,9 +1540,7 @@ class FolderMoveTest(unittest.TestCase):
             stuck = fd.migrate(False, report)
 
         # Assert
-        self.assertEqual(stuck, [])
-        self.assertEqual(len(report.next_steps), 1)
-        self.assertIn("~/code/old-branch", report.next_steps[0])
+        self.assertEqual((stuck, report.next_steps), ([], []))
         self.assertFalse((fresh / "bin").exists())
 
     def test_a_checkout_from_before_the_move_counts_though_the_installer_moved_every_link(self) -> None:

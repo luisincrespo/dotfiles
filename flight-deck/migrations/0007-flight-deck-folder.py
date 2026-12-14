@@ -10,12 +10,12 @@ On this machine it:
   top of the repo, where the platform was;
 - points the old-layout paths in your machine config, project skills, the roles' notes and inboxes,
   and the notes of sessions paused for the day at the folder, after a backup;
-- names each worktree of the repo whose branch is from before the move: no hook checks its commits
-  or pushes until it merges the move;
 - removes the folders the move left at the top of the repo with only Python's caches in them: git
   doesn't track those, so the pull left them behind.
 
-The installer then points every link, the leak guard and the `flight-deck` command at the folder.
+The installer then points every link at the folder, and `start` the `flight-deck` command. The leak
+guard needs nothing: `.githooks` at the top of the repo is a link to the folder's now, so git finds
+the hooks where it always has, and a branch from before the move still has its own there.
 What it can't do: sessions already running know the old paths, so restart them; a Devin plugin
 installed from the repo has to be installed again from the folder; and a cloud environment whose
 setup script runs the installer at its old path needs `flight-deck/` added to that path.
@@ -93,17 +93,6 @@ def point_air_boss(text: str, top: Path, folder: str) -> str:
     return changed if air_boss_launch(changed) == new else text
 
 
-def stale_worktrees(top: Path, folder: str) -> list[Path]:
-    """@returns the repo's other worktrees on a branch from before the move. The leak guard's hooks
-    path names the folder, so git finds no hooks in them."""
-    trees = [Path(line[len("worktree "):])
-             for line in git(top, "worktree", "list", "--porcelain").splitlines()
-             if line.startswith("worktree ")]
-    # The first is the main checkout, the one this runs from.
-    return [path for path in trees[1:]
-            if path.is_dir() and not (path / folder / ".githooks").is_dir()]
-
-
 def set_up_before(home: Path, top: Path, folder: str) -> bool:
     """@returns whether this machine had the platform before the move: its checkout of the repo had
     a commit from before it, as the checkout's reflog remembers, or its `flight-deck` command or a
@@ -178,7 +167,7 @@ def plan(ctx) -> list:
                 steps += ctx.rewrite(path, move, what)
     for note in ctx.paused_sessions().values():
         steps += ctx.rewrite(note, move, "a paused session's resume note")
-    # What the repo kept from before the move shows itself, whenever this machine was set up.
+    # What the move left in the repo shows itself, whenever this machine was set up.
     caches = caches_left(top, MOVED)
     if caches:
         def clear() -> None:
@@ -188,15 +177,6 @@ def plan(ctx) -> list:
         steps.append(ctx.auto("removed the folders the move left at the top of the repo with only "
                               f"Python's caches in them: {', '.join(f'{p.name}/' for p in caches)}",
                               clear))
-    stale = stale_worktrees(top, folder)
-    if stale:
-        moved = (git(top, "symbolic-ref", "--short", "-q", "HEAD")
-                 or git(top, "rev-parse", "--short", "HEAD"))
-        steps.append(ctx.tell(
-            f"these worktrees of the repo are on a branch from before the move: "
-            f"{', '.join(ctx.shown(path) for path in stale)}. Until each merges {moved} "
-            f"(`git -C <worktree> merge {moved}`, or the session working there does it), no hook "
-            "checks its commits or pushes"))
     if ctx.check or not set_up_before(ctx.home, top, folder):
         return steps
     live = ctx.running_sessions()
