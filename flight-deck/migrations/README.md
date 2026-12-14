@@ -4,7 +4,7 @@ A change to the platform can break what lives outside it: a user's private compa
 `~/.agents/local/` config and project skills, and files elsewhere that name the platform's paths. A
 pull alone can't reach any of those. A migration does, on each machine, once.
 
-**Every breaking change ships with one, in the same commit**, and an entry in
+**Every breaking change ships with one, in the same commit**, and in the same push with an entry in
 [`changes/`](../changes/README.md) that names it by its id, which `bin/check` asks for. It's
 breaking when it renames or moves a skill or a file the personal layer overrides, renames or
 reshapes a config key, or changes a path that files outside the repos name.

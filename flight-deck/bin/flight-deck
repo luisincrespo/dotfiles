@@ -585,6 +585,9 @@ def load_module(path: Path, name: str):
 ENTRY = re.compile(r"(\d{4})-(\d{2})-(\d{2})-(\d{2})(\d{2})\.md")
 """A changelog entry's name: when its changes landed, in UTC, down to the minute."""
 
+FENCED = re.compile(r"^```.*?^```[^\n]*$", re.M | re.S)
+"""A fenced block in markdown, whose lines are quoted rather than the document's own."""
+
 
 @dataclass
 class Entry:
@@ -597,15 +600,19 @@ class Entry:
     @property
     def title(self) -> str:
         """@returns its first line, without the `# `."""
-        return (self.text.strip().splitlines() or [""])[0].lstrip("# ").strip()
+        return (self.text.strip().splitlines() or [""])[0].removeprefix("# ").strip()
 
     def section(self, heading: str) -> list[str]:
-        """@returns the items under one of its `##` headings, each on one line; none without it."""
-        found = re.search(rf"^## {re.escape(heading)}\s*$(.*?)(?=^## |\Z)", self.text, re.M | re.S)
+        """@returns the items of the list under one of its `##` headings, each on one line with
+        whatever is indented under it; none without the heading. Prose beside the list isn't an
+        item."""
+        text = FENCED.sub("", self.text)
+        found = re.search(rf"^## {re.escape(heading)}\s*$(.*?)(?=^## |\Z)", text, re.M | re.S)
         if not found:
             return []
-        items = re.split(r"^\s*[-*] ", found[1], flags=re.M)
-        return [" ".join(item.split()) for item in items if item.strip()]
+        items = re.split(r"^[-*] ", found[1], flags=re.M)[1:]
+        return [" ".join(re.split(r"\n(?! )", item.strip())[0].split()) for item in items
+                if item.strip()]
 
 
 def changes_dir() -> Path:

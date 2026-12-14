@@ -72,6 +72,29 @@ class ChangelogTest(unittest.TestCase):
         self.assertIn("doesn't open with its title", failures[0])
         self.assertIn("a `## Notes` section", failures[1])
 
+    def test_a_heading_quoted_in_a_fenced_block_isnt_a_section(self) -> None:
+        # Arrange
+        write(self.root, "changes/2026-12-14-2234.md", "# A change\n\n```markdown\n## Notes\n```\n")
+
+        # Act
+        failures = check.check_changes()
+
+        # Assert
+        self.assertEqual(failures, [])
+
+    def test_a_longer_id_doesnt_name_a_migration(self) -> None:
+        # Arrange
+        mid = f"{check.FIRST_LOGGED_MIGRATION:04d}-rules"
+        write(self.root, f"migrations/{mid}.py", '"""A migration."""\n')
+        write(self.root, "changes/2026-12-14-2234.md", f"# A change\n\nAbout `{mid}-v2`.\n")
+
+        # Act
+        failures = check.check_changes()
+
+        # Assert
+        self.assertEqual(len(failures), 1)
+        self.assertIn(f"{mid}.py: no entry in changes/ names it", failures[0])
+
     def test_a_migration_since_the_changelog_began_needs_an_entry_naming_it(self) -> None:
         # Arrange
         for mid in ("0009-before", f"{check.FIRST_LOGGED_MIGRATION:04d}-after"):

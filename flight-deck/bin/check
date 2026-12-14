@@ -249,10 +249,12 @@ def check_changes() -> list[str]:
             failures.append(f"{shown(path)}: doesn't open with its title, as `# <what changed>`")
         failures += [f"{shown(path)}: a `## {heading}` section, where only "
                      f"{' and '.join(sorted(ENTRY_SECTIONS))} go"
-                     for heading in re.findall(r"^## (.+?)\s*$", text, re.M)
+                     for heading in re.findall(r"^## (.+?)\s*$", FLIGHT_DECK.FENCED.sub("", text),
+                                               re.M)
                      if heading not in ENTRY_SECTIONS]
     for mid, path in FLIGHT_DECK.migrations():
-        if int(mid[:4]) >= FIRST_LOGGED_MIGRATION and not any(mid in text for text in texts):
+        named = re.compile(rf"(?<![\w-]){re.escape(mid)}(?![\w-])")
+        if int(mid[:4]) >= FIRST_LOGGED_MIGRATION and not any(named.search(text) for text in texts):
             failures.append(f"{shown(path)}: no entry in changes/ names it, so a session about to "
                             "pull can't say what it does")
     return failures

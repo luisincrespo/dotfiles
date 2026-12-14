@@ -147,6 +147,21 @@ class PullTest(unittest.TestCase):
         self.assertIn("0010-skill-lines: Skills end with a line now.", text)
         self.assertEqual(sh(self.mine, "rev-parse", "HEAD"), before)
 
+    def test_an_entry_reads_its_title_and_only_its_listed_steps(self) -> None:
+        # Arrange
+        entry = fd.Entry("2026-12-14-2234.md", (
+            "# #42: fd-land reads the changelog\n\n"
+            "## After pulling\n\nOnly if you use cmux:\n\n"
+            "- Restart it\n  - then its banner\n\nThat's all.\n\n"
+            "```markdown\n## After pulling\n- quoted, not a step\n```\n"))
+
+        # Act
+        steps = entry.section("After pulling")
+
+        # Assert
+        self.assertEqual(entry.title, "#42: fd-land reads the changelog")
+        self.assertEqual(steps, ["Restart it - then its banner"])
+
     def test_incoming_with_nothing_new_says_so(self) -> None:
         # Arrange
         said = io.StringIO()

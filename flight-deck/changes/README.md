@@ -11,7 +11,8 @@ oldest first.
 
 One file per entry, named for when it's written, in UTC, to the minute: `date -u +%Y-%m-%d-%H%M`
 gives the name, as in `2026-12-14-2234.md`. Sorted by name, the entries are in the order they were
-written. A file each, rather than one changelog, so two landings at once never edit the same lines.
+written. A file each, rather than one changelog, so two landings at once don't edit the same lines;
+two in the same minute would share a name, so give the second the next minute.
 
 Every set that changes what Flight Deck does gets one, in the same push: a PR, or a round of
 `fd-land`. A lesson folded into a skill is worth a line too, since it changes what the skill does. A
