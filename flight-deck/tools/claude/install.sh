@@ -448,11 +448,8 @@ if [[ -d "$PRIVATE_ROOT" ]] && private_repo; then
   # that doesn't carry this mark, so only the companion may hold them.
   run git -C "$PRIVATE_ROOT" config flight-deck.role private
   log "marked    as the private companion (flight-deck.role = private)"
-  # The mark's old name. The hooks copied above read both, so it can go.
-  if git -C "$PRIVATE_ROOT" config --local --get dotfiles.role >/dev/null 2>&1; then
-    run git -C "$PRIVATE_ROOT" config --local --unset dotfiles.role
-    log "removed   the mark's old name, dotfiles.role"
-  fi
+  # Its old name, dotfiles.role, stays where it's set: the hooks committed on an older branch of
+  # the companion, or checked out in another of its worktrees, read only that.
   if [[ -z "$(git -C "$PRIVATE_ROOT" config --local --get user.email 2>/dev/null || true)" ]]; then
     EMAIL="$(git -C "$REPO_ROOT" config --local --get user.email 2>/dev/null || true)"
     if [[ -n "$EMAIL" ]]; then

@@ -168,6 +168,20 @@ class PublicOnlyTest(GuardTest):
                     # Assert
                     self.assertEqual(passed, expected)
 
+    def test_a_voice_example_file_is_refused_outside_the_companion(self) -> None:
+        for role, expected in (("public", False), ("private", True),
+                               ("private, marked by the old name", True)):
+            with self.subTest(role=role):
+                # Arrange
+                repo = self.repo(role)
+                repo.stage("skills/fd-my-voice/refs/examples-slack.md", "Sam: shipped it, thanks all.")
+
+                # Act
+                passed = repo.pre_commit()
+
+                # Assert
+                self.assertEqual(passed, expected)
+
     def test_passes_a_date_with_its_year(self) -> None:
         # Arrange
         repo = self.repo("public")
