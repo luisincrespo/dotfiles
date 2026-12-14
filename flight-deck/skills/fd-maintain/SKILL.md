@@ -67,6 +67,15 @@ that the user or a scheduler runs the next.
 Don't arm a Monitor on the repo. A file watcher fires on every save, and the condition here is
 the opposite: `fd-land` wants the tree to have been **quiet** for ten minutes.
 
+**Watch upstream, though.** A commit that reaches either repo's remote (a merged PR, a push from a
+cloud session or another machine) is finished work, and every session here runs the old copy until
+a round pulls it, up to an hour later on an idle watch. Keep a background poll of each repo's
+remote branch, every few minutes and each call under a timeout: `git ls-remote <remote> <branch>`,
+compared with the local remote-tracking ref, so this session's own pushes don't set it off. When
+one moves, run a round then rather than at the wakeup: `fd-land` pulls what came in, catches this
+machine up, and tells the sessions. Say in the round's summary what came in. A harness with no
+background commands (`../fd-deliver/refs/harness.md`) only fetches at each round's start.
+
 **Re-arm on every turn, not just loop turns.** The wakeup is scheduled by the turn that ends a
 round, and an interactive exchange replaces that turn — so a conversation silently ends the
 watch, and the longer the conversation the likelier it is already off. While watching, end *any*
