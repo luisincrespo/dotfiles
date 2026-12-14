@@ -1533,6 +1533,36 @@ class MigrateTest(unittest.TestCase):
                 sh(self.private, "rm", "-q", "--cached", "--ignore-unmatch", "AGENTS.md")
                 (self.private / "AGENTS.md").unlink()
 
+    def test_rules_in_a_companion_folder_git_doesnt_track_wait_too(self) -> None:
+        # Arrange
+        self.ran_before(fd.RULES_MIGRATION)
+        folder = self.home / "rules-only"
+        write(folder, "AGENTS.md", "1. my rule\n")
+        report = fd.Report()
+
+        # Act
+        with mock.patch.dict(os.environ, {"DOTFILES_PRIVATE": str(folder)}):
+            stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(stuck, [fd.RULES_MIGRATION])
+        self.assertIn("move your own rules from it into AGENTS.yours.md", " ".join(report.needs_you))
+
+    def test_a_copy_of_the_platforms_rules_is_only_told_to_go(self) -> None:
+        # Arrange
+        self.ran_before(fd.RULES_MIGRATION)
+        write(self.private, "AGENTS.md", (fd.PUBLIC / "AGENTS.md").read_text() + "\n")
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        told = " ".join(line for line in report.next_steps if line.startswith("0009"))
+        self.assertEqual((stuck, report.needs_you), ([], []))
+        self.assertIn("a copy of the platform's rules, and isn't read now: delete it", told)
+        self.assertIn(fd.RULES_MIGRATION, self.ran())
+
     def test_rules_moved_out_of_the_companions_agents_md_let_it_run(self) -> None:
         # Arrange
         self.ran_before(fd.RULES_MIGRATION)

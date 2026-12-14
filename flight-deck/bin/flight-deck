@@ -344,6 +344,8 @@ class Context:
         self.public = PUBLIC
         private = private_root()
         self.private = private if is_repo(private) else None
+        self.private_folder = private
+        """Where the companion is looked for, as the installer does, whether or not it's a repo."""
         self.local = local_dir()
         self.home = HOME
         self.check = check
