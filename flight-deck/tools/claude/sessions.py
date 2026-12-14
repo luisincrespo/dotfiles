@@ -106,7 +106,9 @@ class Harness(Sessions):
                 version=versions.get(str(row.get("pid")))))
         return found
 
-    def versions(self, pids: list[str]) -> dict[str, str]:
+    # Quoted: in this class, `list` is the method above, and Python before 3.14 reads an
+    # annotation when it defines the method.
+    def versions(self, pids: "list[str]") -> dict[str, str]:
         """@returns the Claude Code version each process runs, by its id, from its binary's path;
         one whose binary isn't a Claude Code version is left out."""
         if not pids:
