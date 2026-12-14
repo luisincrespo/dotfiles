@@ -1542,12 +1542,32 @@ class FolderMoveTest(unittest.TestCase):
         self.assertTrue((self.top / "skills/fd-own/__pycache__/own.pyc").is_file())
         self.assertTrue((self.top / "flight-deck/bin/flight-deck").is_file())
 
-    def test_a_machine_set_up_since_the_move_hears_nothing_of_it(self) -> None:
+    def test_a_clone_made_since_the_move_hears_of_its_old_worktrees_but_not_of_sessions_or_devin(self) -> None:
         # Arrange
         (self.home / ".local" / "bin" / "flight-deck").unlink()
-        old = self.home / "code" / "old-branch"
-        sh(self.top, "worktree", "add", "--quiet", str(old), "before")
-        write(self.top, "bin/__pycache__/flight-deck.pyc", "x")
+        fresh, old = self.home / "code" / "fresh", self.home / "code" / "old-branch"
+        sh(self.home, "clone", "--quiet", str(self.top), str(fresh))
+        sh(fresh, "worktree", "add", "--quiet", "--detach", str(old), "origin/before")
+        write(fresh, "bin/__pycache__/flight-deck.pyc", "x")
+        report = fd.Report()
+
+        # Act
+        with mock.patch.object(fd, "PUBLIC", fresh / "flight-deck"), \
+                mock.patch.object(fd, "running_names", return_value={"area-a"}), \
+                mock.patch("shutil.which", return_value="/usr/local/bin/found"):
+            stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(stuck, [])
+        self.assertEqual(len(report.next_steps), 1)
+        self.assertIn("~/code/old-branch", report.next_steps[0])
+        self.assertFalse((fresh / "bin").exists())
+
+    def test_a_checkout_from_before_the_move_counts_though_the_installer_moved_every_link(self) -> None:
+        # Arrange: set up by the installer alone, which has pointed the links at the folder since.
+        (self.home / ".local" / "bin" / "flight-deck").unlink()
+        (self.home / ".claude" / "skills").mkdir(parents=True)
+        (self.home / ".claude" / "skills" / "fd-own").symlink_to(self.top / "flight-deck" / "skills" / "fd-own")
         report = fd.Report()
 
         # Act
@@ -1556,8 +1576,9 @@ class FolderMoveTest(unittest.TestCase):
             stuck = fd.migrate(False, report)
 
         # Assert
-        self.assertEqual((stuck, report.next_steps, report.done), ([], [], []))
-        self.assertTrue((self.top / "bin" / "__pycache__").is_dir())
+        self.assertEqual(stuck, [])
+        self.assertEqual([("area-a" in step, "devin plugins install" in step) for step in report.next_steps],
+                         [(True, False), (False, True)])
 
     def test_a_platform_that_is_its_whole_repo_has_nothing_to_catch_up(self) -> None:
         # Arrange

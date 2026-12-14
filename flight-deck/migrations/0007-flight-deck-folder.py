@@ -105,9 +105,18 @@ def stale_worktrees(top: Path, folder: str) -> list[Path]:
 
 
 def set_up_before(home: Path, top: Path, folder: str) -> bool:
-    """@returns whether this machine was set up before the move: its `flight-deck` command or a
-    skill links to where the platform sat at the top of the repo. A machine set up since has no
-    sessions, plugin or worktrees from before it."""
+    """@returns whether this machine had the platform before the move: its checkout of the repo had
+    a commit from before it, as the checkout's reflog remembers, or its `flight-deck` command or a
+    skill links to where the platform sat at the top of the repo. The installer points the links at
+    the folder, so after it runs, the reflog is what still says so. Only such a machine can have
+    sessions or a Devin plugin from before the move."""
+    shas = dict.fromkeys(git(top, "log", "--walk-reflogs", "--format=%H", "HEAD").split())
+    if shas:
+        listed = subprocess.run(["git", "-C", str(top), "cat-file", "--batch-check"],
+                                input="".join(f"{sha}:{folder}\n" for sha in shas),
+                                capture_output=True, text=True)
+        if any(line.endswith(" missing") for line in listed.stdout.splitlines()):
+            return True
     links = [home / ".local" / "bin" / "flight-deck",
              *sorted((home / ".claude" / "skills").glob("*"))]
     for link in links:
@@ -169,16 +178,7 @@ def plan(ctx) -> list:
                 steps += ctx.rewrite(path, move, what)
     for note in ctx.paused_sessions().values():
         steps += ctx.rewrite(note, move, "a paused session's resume note")
-    if ctx.check or not set_up_before(ctx.home, top, folder):
-        return steps
-    live = ctx.running_sessions()
-    if live:
-        steps.append(ctx.tell(
-            f"these sessions started before the move and know the platform's old paths: "
-            f"{', '.join(sorted(live))}. Restart each when it reaches a stopping point: stop it "
-            "with `claude stop <id>`, its sessionId in `claude agents --json`. `flight-deck start` "
-            "brings back the standing roles, such as the Air Boss; `claude attach <id>` brings "
-            "back any other, with its conversation"))
+    # What the repo kept from before the move shows itself, whenever this machine was set up.
     caches = caches_left(top, MOVED)
     if caches:
         def clear() -> None:
@@ -190,11 +190,23 @@ def plan(ctx) -> list:
                               clear))
     stale = stale_worktrees(top, folder)
     if stale:
+        moved = (git(top, "symbolic-ref", "--short", "-q", "HEAD")
+                 or git(top, "rev-parse", "--short", "HEAD"))
         steps.append(ctx.tell(
             f"these worktrees of the repo are on a branch from before the move: "
-            f"{', '.join(ctx.shown(path) for path in stale)}. Until each merges master "
-            "(`git -C <worktree> merge master`, or the session working there does it), no hook "
+            f"{', '.join(ctx.shown(path) for path in stale)}. Until each merges {moved} "
+            f"(`git -C <worktree> merge {moved}`, or the session working there does it), no hook "
             "checks its commits or pushes"))
+    if ctx.check or not set_up_before(ctx.home, top, folder):
+        return steps
+    live = ctx.running_sessions()
+    if live:
+        steps.append(ctx.tell(
+            f"these sessions started before the move and know the platform's old paths: "
+            f"{', '.join(sorted(live))}. Restart each when it reaches a stopping point: stop it "
+            "with `claude stop <id>`, its sessionId in `claude agents --json`. `flight-deck start` "
+            "brings back the standing roles, such as the Air Boss; `claude attach <id>` brings "
+            "back any other, with its conversation"))
     if shutil.which("devin"):
         steps.append(ctx.tell(
             f"if you installed the Devin plugin from the repo, install it again from the folder, "

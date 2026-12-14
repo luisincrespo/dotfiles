@@ -357,6 +357,27 @@ class FolderTest(GuardTest):
         # Assert
         self.assertEqual([code == 0 for code in pushes], [True, False])
 
+    def test_a_push_after_the_move_never_runs_a_check_left_at_the_top(self) -> None:
+        # Arrange
+        repo = self.repo("public", "flight-deck")
+        for place, status in (("", 1), ("flight-deck/", 0)):
+            check = repo.root / place / "bin" / "check"
+            check.parent.mkdir(parents=True, exist_ok=True)
+            check.write_text(f"#!/bin/sh\nexit {status}\n")
+            check.chmod(0o755)
+        repo.git("add", "bin", "flight-deck/.githooks")
+        repo.git("commit", "-q", "-m", "The folder, before its checks are committed")
+        repo.git("init", "-q", "--bare", str(repo.home / "remote.git"))
+        repo.git("remote", "add", "origin", str(repo.home / "remote.git"))
+        repo.git("config", "core.hooksPath", str(repo.hooks))
+
+        # Act
+        pushed = subprocess.run(["git", "push", "-q", "origin", "HEAD:refs/heads/main"], cwd=repo.root,
+                                env=repo.env(), capture_output=True, text=True)
+
+        # Assert
+        self.assertEqual(pushed.returncode, 0, pushed.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -132,27 +132,28 @@ def out(repo: Path, *args: str) -> str:
 
 def commits_changing(repo: Path, *args: str) -> list[tuple[str, int]]:
     """@returns each commit `git log` lists for the arguments that changed a file its pathspecs
-    name, newest first, with its commit time. A move that only took the file, as it was, into a
-    folder or out of one, such as the platform's into its own, isn't a change; a rename, or a move
+    name, newest first, with its commit time. A move that only took the file, as it was, into the
+    folder `repo` is in, such as the platform's into its own, isn't a change; a rename, or a move
     that also edited it, is."""
+    prefix = out(repo, "rev-parse", "--show-prefix")
     run = git(repo, "log", "-M", "--name-status", "--format=%x01%H %ct", *args)
     found = []
     for block in run.stdout.split("\x01")[1:] if run.returncode == 0 else []:
         head, *entries = block.strip().splitlines()
-        if any(entry and not folder_move(entry) for entry in entries):
+        if any(entry and not folder_move(entry, prefix) for entry in entries):
             sha, when = head.split()
             found.append((sha, int(when)))
     return found
 
 
-def folder_move(entry: str) -> bool:
-    """@returns whether a `--name-status` entry moved a file unchanged into a folder or out of one,
-    keeping its path below it."""
+def folder_move(entry: str, prefix: str) -> bool:
+    """@returns whether a `--name-status` entry moved a file unchanged into the folder `prefix`
+    names from the top of the repo, or out of it, keeping its path below it."""
     status, *paths = entry.split("\t")
-    if status != "R100" or len(paths) != 2:
+    if not prefix or status != "R100" or len(paths) != 2:
         return False
     old, new = paths
-    return new.endswith(f"/{old}") or old.endswith(f"/{new}")
+    return new == prefix + old or old == prefix + new
 
 
 def is_repo(repo: Path) -> bool:
@@ -1040,7 +1041,8 @@ def drift(dry: bool, report: Report, detail: bool) -> None:
                     f"elsewhere, then `git -C {out(PUBLIC, 'rev-parse', '--show-toplevel')} "
                     "checkout -- <path>` (or delete a new file)")
     for path, newer in shadowed(PUBLIC, private):
-        span = f"{newer[-1][:12]}^..{newer[0][:12]}"
+        # From just before the oldest: by date, the newest may not hold every one of them.
+        span = f"{newer[-1][:12]}^..HEAD"
         report.needs_you.append(
             f"your override of {path} predates {len(newer)} upstream commit(s) to it, which you "
             f"don't get while it's there. Compare: `git -C {PUBLIC} log -p {span} -- {path} "
