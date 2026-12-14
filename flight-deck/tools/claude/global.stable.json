@@ -14,9 +14,10 @@
     "                       `claude agents` dashboard) instead of a new conversation, so",
     "                       sessions start there as background sessions and stay listed.",
     "                       `claude \"<prompt>\"` still starts an ordinary session. Agent view",
-    "                       is a research preview, so its behaviour may change. Inside cmux",
-    "                       it never applies, since cmux's wrapper adds flags to every",
-    "                       launch; a zsh function covers that — see cmux/README.md."
+    "                       is a research preview, so its behaviour may change. Behind a",
+    "                       wrapper that adds flags to every launch, as cmux's does, it never",
+    "                       applies, since Claude Code never sees a bare `claude`; there,",
+    "                       `claude agents` opens the dashboard by name."
   ],
 
   "defaultToAgentsView": true

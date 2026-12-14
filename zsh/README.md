@@ -124,21 +124,8 @@ _claude_default_to_agents() {
 add-zsh-hook precmd _claude_default_to_agents
 ```
 
-and an alias that restarts the background sessions waiting for you to restart them: those
-launched in a folder Claude Code doesn't trust, which `claude respawn` refuses to restart from
-inside the session (the `fd-respawn` skill has them wait for it):
-
-```shell
-alias claude-catchup='python3 -I ~/.claude/skills/fd-respawn/catchup.py'
-```
-
-and one that lists the background sessions by what their own records say: waiting on you,
-working (and what will wake each one between turns), or done. The agents dashboard can file a
-session waiting on its own background command as completed; this reads past that:
-
-```shell
-alias claude-status='python3 -I ~/.claude/skills/fd-respawn/status.py'
-```
+and Flight Deck's two aliases, `claude-catchup` and `claude-status`, as
+[its Claude Code README](../flight-deck/tools/claude/README.md#two-shell-aliases) gives them.
 
 Nothing else is needed. The `autojump`, `pyenv` and `nvm` plugins all locate their own
 installs, so none of the `source` lines from the various install caveats belong here.

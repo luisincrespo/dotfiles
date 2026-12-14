@@ -103,7 +103,7 @@ links every directory there as a skill.
 | `AGENTS.md` | the rules | **portable** — the cross-tool standard for agent instructions |
 | `skills/` | the skills | **portable** — `SKILL.md` is the Agent Skills format, read by Claude Code, Codex, Gemini CLI, Cursor, Devin, Copilot and Windsurf |
 | `bin/flight-deck` | the command | set up, update and resume the deck, on any harness; catches up with breaking changes; reports drift |
-| `bin/check` | the checks | every test, and the structure skills rely on (names, references, the scripts they run); run before each push and by CI |
+| `bin/check` | the checks | every test, the structure skills rely on (names, references, the scripts they run), and that nothing here points outside this folder; run before each push and by CI |
 | `migrations/` | catch-up | one per breaking change: what it does to each machine's own files, once |
 | `tools/claude/` | adapter | installer, settings, machine-local schemas, and the skills only Claude Code can run |
 | `tools/agents/` | adapter | links the assembled skills into `~/.agents/skills/`, read by Codex, Gemini CLI and Cursor, and the rules where those look |

@@ -35,6 +35,22 @@ git reset -q leaktest.md && rm leaktest.md
 Plugins aren't linked — Claude Code owns its own cache, so install those separately (see
 [Plugins](#plugins)).
 
+### Two shell aliases
+
+`fd-respawn` ends by asking you to run `claude-catchup` in a terminal, so give your shell that
+alias, and the one beside it, wherever yours keeps them (`~/.zshrc`, `~/.bashrc`):
+
+```shell
+alias claude-catchup='python3 -I ~/.claude/skills/fd-respawn/catchup.py'
+alias claude-status='python3 -I ~/.claude/skills/fd-respawn/status.py'
+```
+
+`claude-catchup` restarts the background sessions waiting for you to restart them: those launched
+in a folder Claude Code doesn't trust, which `claude respawn` refuses to restart from inside the
+session. `claude-status` lists the background sessions by what their own records say: waiting on
+you, working (and what will wake each one between turns), or done. The agents dashboard can file a
+session waiting on its own background command as completed; this reads past that.
+
 ## Install, preview, roll back
 
 ```shell

@@ -114,11 +114,11 @@ itself"). Ask no peer session to send it: a peer in auto mode has its classifier
 the user didn't ask it for ("[Destructive or Unwanted Actions]", 2.1.341), and asking around that is
 working around a safety check.
 
-`claude-catchup` is `python3 -I <skill folder>/catchup.py` (the dotfiles repo's `zsh/README.md`
-aliases it): it restarts every waiting session from its launch folder in the user's terminal, the
-only place an untrusted session's restart is accepted. A trusted folder elsewhere doesn't do. It
-skips a session already on the installed version ("Nothing to restart"): for that one, the line
-names `cd <launch folder> && claude respawn <id>` in a terminal instead.
+`claude-catchup` is the user's alias for `python3 -I <skill folder>/catchup.py`, which Flight
+Deck's Claude Code README gives: it restarts every waiting session from its launch folder in the
+user's terminal, the only place an untrusted session's restart is accepted. A trusted folder
+elsewhere doesn't do. It skips a session already on the installed version ("Nothing to restart"):
+for that one, the line names `cd <launch folder> && claude respawn <id>` in a terminal instead.
 
 ## Step 3 — Pick up in the new process
 
