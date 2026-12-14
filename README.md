@@ -95,8 +95,9 @@ A skill that only makes sense on one project, because it names that employer's b
 tickets, belongs in neither repo: this one publishes, and the private one travels with you from job
 to job. It lives in `~/.agents/local/skills/<project>/<skill>/`, machine-local like the rest of
 `~/.agents/local/`, and `install.sh` links it in beside the others. Nobody plans these up front. One
-appears when a procedure on a project recurs and a session turns it into a skill rather than walking
-through it again, as [`self-educate.md`](./skills/fd-deliver/refs/self-educate.md) routes it.
+appears when a procedure on a project recurs and the reflection that ends a Flight Deck skill's run
+turns it into one rather than walking through it again, as
+[`self-educate.md`](./skills/fd-deliver/refs/self-educate.md) routes it.
 
 Skills share text the way code shares a module. A checklist two skills apply lives once, in the
 folder of the skill that owns it, and the other reads it from there. `skills/fd-self-review/passes/`

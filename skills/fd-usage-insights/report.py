@@ -43,6 +43,8 @@ COVERAGE_RUNS = 3
 """Runs since logging began, with none logged, that mean a skill isn't logging."""
 UNIT_LOGGERS = {"fd-maintain", "fd-land", "fd-own", "fd-pr-merge"}
 """Skills that skip logging the invocations where nothing happened, by design."""
+RENAMES = {"maintain-dotfiles": "fd-land"}
+"""Skills renamed outright, old name to new (flight-deck migration 0005)."""
 REPEATED_MISS = 2
 """Misses of one file that make a pattern, not an accident."""
 IDLE_PASS_RUNS = 5
@@ -139,10 +141,6 @@ def our_skills(repos: Iterable[Path]) -> dict[str, bool]:
         for folder in SKILL_FOLDERS
         for skill in (repo / folder).glob("*/SKILL.md")
     }
-
-
-RENAMES = {"maintain-dotfiles": "fd-land"}
-"""Skills renamed outright, old name to new (flight-deck migration 0005)."""
 
 
 def renamed(ours: dict[str, bool]) -> Callable[[str], str]:

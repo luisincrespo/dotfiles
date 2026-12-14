@@ -132,19 +132,24 @@ def is_repo(repo: Path) -> bool:
     return (repo / ".git").exists()
 
 
-def local_edits(repo: Path) -> list[str]:
-    """@returns the paths changed or added in the checkout and not committed."""
+def local_edits(repo: Path, sources: bool = False, strict: bool = False) -> list[str]:
+    """@returns the paths changed or added in the checkout and not committed.
+
+    @param sources: a renamed file's old path too, as well as its new one.
+    @param strict: raise when git can't read the checkout, rather than find no edits there.
+    """
     run = git(repo, "status", "--porcelain", "-z", "--untracked-files=all")
-    paths = []
-    entries = run.stdout.split("\0")
-    skip = False
-    for entry in entries:
-        if skip:
-            skip = False
-            continue
-        if len(entry) > 3:
+    if strict and run.returncode != 0:
+        raise RuntimeError(run.stderr.strip())
+    paths, source = [], None
+    for entry in run.stdout.split("\0"):
+        if source:  # the source of the rename or copy before it: a rename's changed too
+            if source == "R" and sources:
+                paths.append(entry)
+            source = None
+        elif len(entry) > 3:
             paths.append(entry[3:])
-            skip = entry[0] in "RC"  # a rename's source follows it
+            source = next((kind for kind in entry[:2] if kind in "RC"), None)
     return paths
 
 
@@ -281,8 +286,13 @@ class Context:
             return {}
 
     def local_edits(self, repo: Path) -> list[str]:
-        """@returns the paths changed or added in the repo and not committed."""
-        return local_edits(repo)
+        """@returns the paths changed or added in the repo and not committed, a renamed file's old
+        path as well as its new one.
+
+        @raises RuntimeError: when git can't read the repo, so the plan stops rather than finds
+            nothing to do.
+        """
+        return local_edits(repo, sources=True, strict=True)
 
     def running_sessions(self) -> set[str]:
         """@returns the names of Claude Code background sessions running; none during a check."""
@@ -356,30 +366,53 @@ class Context:
         return [self.auto(f"{self.shown(path)}: updated {what} (backup in {self.shown(self.backups)})",
                           apply)]
 
+    def text_files(self, folder: Path) -> list[Path]:
+        """@returns the UTF-8 text files under a folder, skipping git's own."""
+        found = []
+        for path in sorted(folder.rglob("*")):
+            if ".git" in path.relative_to(folder).parts or not path.is_file() or path.is_symlink():
+                continue
+            try:
+                path.read_text(encoding="utf-8")
+            except (UnicodeDecodeError, OSError):
+                continue
+            found.append(path)
+        return found
+
     def write(self, repo: Path, rel: str, text: str) -> None:
         """Write a file in a repo, its folder made if need be, for `commit` to commit."""
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
         (repo / rel).write_text(text, encoding="utf-8")
-        self.touched.setdefault(repo, set()).add(rel)
+        self.touch(repo, rel)
 
     def remove(self, repo: Path, rel: str) -> None:
         """Delete a file in a repo, if it's still there, for `commit` to commit."""
         (repo / rel).unlink(missing_ok=True)
-        self.touched.setdefault(repo, set()).add(rel)
+        self.touch(repo, rel)
 
     def git_mv(self, repo: Path, old: str, new: str) -> None:
         """Move a path in a repo with git, for `commit` to commit."""
         run = git(repo, "mv", old, new)
         if run.returncode != 0:
             raise RuntimeError(run.stderr.strip())
-        self.touched.setdefault(repo, set()).update({old, new})
+        self.touch(repo, old, new)
+
+    def touch(self, repo: Path, *rels: str) -> None:
+        """Have `commit` commit paths in a repo as they are now, such as a change an earlier run
+        made and couldn't commit."""
+        self.touched.setdefault(repo, set()).update(rels)
 
     def commit(self, repo: Path, message: str) -> None:
         """Commit what this migration changed in the repo, and nothing else staged there."""
         paths = sorted(self.touched.get(repo, set()))
         if not paths:
             return
-        git(repo, "add", "--all", "--", *paths)
+        # A new file needs adding; one gone from disk the commit itself records as deleted.
+        present = [path for path in paths if (repo / path).exists()]
+        if present:
+            run = git(repo, "add", "--all", "--", *present)
+            if run.returncode != 0:
+                raise RuntimeError(run.stderr.strip())
         # Through the repo's own hooks, the leak guard among them.
         run = git(repo, "commit", "--quiet", "-m", message, "--", *paths)
         if run.returncode != 0:
@@ -942,11 +975,24 @@ def drift(dry: bool, report: Report, detail: bool) -> None:
                                 "which the skills cite by number")
 
 
+def keep_your_rules() -> str:
+    """@returns how to keep rules the user added to the platform's AGENTS.md."""
+    hidden = " Your companion's AGENTS.md hides both the platform's rules and AGENTS.yours.md while " \
+        "it's there: move your own rules from it too, and delete it." \
+        if (private_root() / "AGENTS.md").is_file() else ""
+    return ("To keep yours, put the rules you added in AGENTS.yours.md in your companion, numbered "
+            "from 101, which the installer adds after the platform's; then restore this one: "
+            f"`git -C {PUBLIC} checkout -- AGENTS.md`.{hidden}")
+
+
 def drift_in_platform(edits: list[str], report: Report) -> None:
     """Report edits in a platform the user doesn't maintain, each with how it moves to their layer."""
     taste = [p for p in edits if is_taste(p)]
     skill = [p for p in edits if not is_taste(p) and skill_folder(p)]
-    other = [p for p in edits if p not in taste and p not in skill]
+    other = [p for p in edits if p not in taste and p not in skill and p != "AGENTS.md"]
+    if "AGENTS.md" in edits:
+        report.needs_you.append("an edit to AGENTS.md, the platform's rules, which stay the "
+                                f"platform's. {keep_your_rules()}")
     if taste:
         report.needs_you.append(
             f"your taste, edited in the platform's checkout: {', '.join(taste)}. "
@@ -1079,6 +1125,10 @@ def adopt(paths: list[str]) -> int:
     for path in paths:
         if path not in edited or not (PUBLIC / path).exists():
             print(f"{path}: no local edit in {PUBLIC} to adopt", file=sys.stderr)
+            return 1
+        if path == "AGENTS.md":
+            print(f"AGENTS.md: the platform's rules, which stay the platform's. {keep_your_rules()}",
+                  file=sys.stderr)
             return 1
         if not is_taste(path) and not skill_folder(path):
             print(f"{path}: not a taste file or part of a skill, so it has no place in your companion. "
