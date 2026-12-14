@@ -144,7 +144,8 @@ def companion(ctx) -> list:
              if any(p == t or p.startswith(t + "/") for t in touched)]
     if dirty:
         return [ctx.ask(f"your companion has uncommitted edits in {', '.join(sorted(dirty))}, which "
-                        "this renames: commit or stash them, then run `flight-deck migrate`")]
+                        "this renames: commit them, so the rename carries them, then run "
+                        "`flight-deck migrate`")]
     steps = [ctx.auto(f"companion: renamed {old}/ to {new}/", lambda o=old, n=new: ctx.git_mv(private, o, n))
              for old, new in moves]
     for rel in rewrites:
@@ -193,8 +194,8 @@ def left_uncommitted(ctx, private: Path) -> list:
             mine.append(rel)
     if mine:
         return [ctx.ask(f"your companion has an earlier run's renames uncommitted, and your own edits "
-                        f"in {', '.join(sorted(mine))}: commit or stash those, then run "
-                        "`flight-deck migrate`")]
+                        f"in {', '.join(sorted(mine))}: commit those, so the rename carries them, "
+                        "then run `flight-deck migrate`")]
     if not folders and not files:
         return []
 

@@ -222,27 +222,32 @@ def left_uncommitted(ctx, private) -> list:
 
     Without this, running `flight-deck migrate` again, as the failure says to, would find nothing to
     split and record the migration with the split still uncommitted. A split that kept no file,
-    every section being as shipped, is the deletion alone, and counts too. Only a file just as the
-    split writes it counts; any other edit in the folder is the user's, to commit first.
+    every section being as shipped, is the deletion alone, and counts too. Only a file that ends
+    with its section of the committed file, as the split writes it, counts, whatever head the
+    platform's file gave it: the platform may have changed since. Any other edit in the folder is
+    the user's, to commit first.
     """
     edits = ctx.local_edits(private)
     if OLD not in edits:
         return []
     before = subprocess.run(["git", "-C", str(private), "show", f"HEAD:{OLD}"], capture_output=True,
                             encoding="utf-8", errors="replace")
-    expected = split_of(ctx, sections(before.stdout)[1])[0] if before.returncode == 0 else {}
+    found = sections(before.stdout)[1] if before.returncode == 0 else []
+    bodies = {f"{FOLDER}/{name}.md": body for name, _, body in found}
     made, mine = [], []
     for rel in edits:
         if rel.startswith(FOLDER + "/"):
             try:
-                ours = (private / rel).read_text(encoding="utf-8") == expected.get(rel)
+                ours = rel in bodies and \
+                    (private / rel).read_text(encoding="utf-8").endswith(f"\n\n{bodies[rel]}\n")
             except (OSError, UnicodeDecodeError):
                 ours = False
             (made if ours else mine).append(rel)
     if mine:
-        return [ctx.ask(f"your companion has an earlier run's split uncommitted, and your own edits in "
-                        f"{', '.join(sorted(mine))}: commit them, then run `flight-deck migrate`")]
-    if sorted(made) != sorted(expected):
+        return [ctx.ask("your companion has an earlier run's split uncommitted, and your own edits "
+                        f"in {', '.join(sorted(mine))}: commit them, then run "
+                        "`flight-deck migrate`")]
+    if not made and split_of(ctx, found)[0]:
         return [ctx.ask(f"your companion's {OLD} is deleted, and not committed, without the files "
                         f"splitting it would keep: restore it (`git -C {private} checkout -- {OLD}`) "
                         "to have it split, or commit the deletion to take the platform's, then run "

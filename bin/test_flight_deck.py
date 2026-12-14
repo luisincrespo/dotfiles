@@ -1047,6 +1047,39 @@ class MigrateTest(unittest.TestCase):
         self.assertNotIn(CONVENTIONS, committed)
         self.assertEqual(sh(self.private, "status", "--short"), "")
 
+    def test_a_refused_split_is_finished_after_the_platforms_file_changes(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        public = Path(self.tmp.name) / "public"
+        subprocess.run(["git", "init", "--quiet", str(public)], check=True)
+        write(public, f"{CONVENTIONS_FOLDER}/go.md", "# Go\n\n> The note.\n\n- **Errors**: wrapped.\n")
+        commit(public, "split")
+        write(self.private, CONVENTIONS,
+              "## Go\n\n- **Errors**: wrapped with context.\n\n## Rust\n\n- **Errors**: typed.\n")
+        commit(self.private, "conventions")
+        sh(self.private, "config", "core.hooksPath", ".git/hooks")
+        hook = self.private / ".git/hooks/pre-commit"
+        hook.parent.mkdir(parents=True, exist_ok=True)
+        hook.write_text("#!/bin/sh\n[ -e .git/refused ] && exit 0\ntouch .git/refused\nexit 1\n")
+        hook.chmod(0o755)
+        with mock.patch.object(fd, "PUBLIC", public):
+            first = fd.migrate(False, fd.Report())
+        write(public, f"{CONVENTIONS_FOLDER}/go.md",
+              "# Go\n\n> A new note.\n\n- **Errors**: wrapped with context.\n")
+        commit(public, "the platform's Go conventions change")
+
+        # Act
+        with mock.patch.object(fd, "PUBLIC", public):
+            stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        committed = sh(self.private, "ls-tree", "-r", "--name-only", "HEAD").split()
+        self.assertEqual((first, stuck), (["0004-conventions-per-stack"], []))
+        self.assertIn(f"{CONVENTIONS_FOLDER}/go.md", committed)
+        self.assertIn(f"{CONVENTIONS_FOLDER}/rust.md", committed)
+        self.assertNotIn(CONVENTIONS, committed)
+        self.assertEqual(sh(self.private, "status", "--short"), "")
+
     def test_a_split_that_stopped_partway_is_finished_by_the_next_run(self) -> None:
         # Arrange
         self.past_the_skill_rename()
@@ -1256,13 +1289,13 @@ class MigrateTest(unittest.TestCase):
         self.assertEqual(stuck, [])
         self.assertIn("your companion's AGENTS.md replaces the platform's rules whole", told)
         self.assertIn("your AGENTS.yours.md isn't read either", told)
-        self.assertIn("skills/fd-write-code/refs/principles.md cite the platform's rules", told)
+        self.assertIn("skills/fd-write-code/refs/principles.md cites the platform's rules", told)
         self.assertIn("0006-rules-split", self.ran())
 
     def test_rules_written_after_the_split_hear_nothing_of_it(self) -> None:
         # Arrange
         self.ran_before("0006-rules-split")
-        write(self.private, "AGENTS.md", "1. my rule\n")
+        write(self.private, "AGENTS.md", "# Flight Deck rules\n\n1. my rule\n")
         write(self.private, "AGENTS.yours.md", "101. mine, after AGENTS.md rule 3\n")
         commit(self.private, "mine")
         report = fd.Report()
@@ -1273,6 +1306,37 @@ class MigrateTest(unittest.TestCase):
         # Assert
         self.assertEqual(stuck, [])
         self.assertEqual([line for line in report.next_steps if line.startswith("0006")], [])
+
+    def test_an_old_copy_of_the_rules_edited_since_the_split_is_still_told(self) -> None:
+        # Arrange
+        self.ran_before("0006-rules-split")
+        write(self.private, "AGENTS.md", "1. my rule\n")
+        commit(self.private, "the rules, copied before the split", when=-10**8)
+        write(self.private, "AGENTS.md", "1. my rule, edited since\n")
+        commit(self.private, "an edit since")
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        told = " ".join(line for line in report.next_steps if line.startswith("0006"))
+        self.assertEqual(stuck, [])
+        self.assertIn("your companion's AGENTS.md replaces the platform's rules whole", told)
+
+    def test_rules_the_companion_never_committed_are_told_too(self) -> None:
+        # Arrange
+        self.ran_before("0006-rules-split")
+        write(self.private, "AGENTS.md", "1. my rule\n")
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        told = " ".join(line for line in report.next_steps if line.startswith("0006"))
+        self.assertEqual(stuck, [])
+        self.assertIn("your companion's AGENTS.md replaces the platform's rules whole", told)
 
     def test_old_rules_a_migration_renamed_in_since_are_still_told_they_changed(self) -> None:
         # Arrange
