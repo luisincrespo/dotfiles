@@ -56,9 +56,11 @@ def last_shipped(ctx) -> dict[str, str]:
     Only that version: a section that matches an older one may hold what the platform has since
     taken out and the user kept, so it stays theirs.
     """
-    last = subprocess.run(["git", "-C", str(ctx.public), "log", "-1", "--format=%H", "--", OLD],
+    paths = ctx.history_paths(OLD)
+    last = subprocess.run(["git", "-C", str(ctx.public), "log", "-1", "--format=%H", "--",
+                           *(f":(top){path}" for path in paths)],
                           capture_output=True, text=True).stdout.strip()
-    for ref in (f"{last}:{OLD}", f"{last}^:{OLD}") if last else ():
+    for ref in (f"{rev}:{path}" for rev in (last, f"{last}^") for path in paths) if last else ():
         show = subprocess.run(["git", "-C", str(ctx.public), "show", ref], capture_output=True, text=True)
         if show.returncode == 0:
             return {name: body for name, (_, body) in sections(show.stdout).items()}

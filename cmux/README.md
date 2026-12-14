@@ -39,7 +39,7 @@ window; `ghostty` sends the desktop-notification sequence cmux understands, and 
 banner.
 
 So the setting that makes this work is `preferredNotifChannel: "ghostty"`, and it's carried by
-[`tools/claude/settings.stable.json`](../tools/claude/settings.stable.json): `install.sh` merges
+[`tools/claude/settings.stable.json`](../flight-deck/tools/claude/settings.stable.json): `install.sh` merges
 it in on every machine, with nothing to set by hand. Two consequences:
 
 - **A per-machine `/config` change to it doesn't stick.** The next `install.sh` merges the repo's
@@ -49,7 +49,7 @@ it in on every machine, with nothing to set by hand. Two consequences:
 
 ## A bare `claude` and the agents dashboard
 
-`defaultToAgentsView` (in [`tools/claude/global.stable.json`](../tools/claude/global.stable.json))
+`defaultToAgentsView` (in [`tools/claude/global.stable.json`](../flight-deck/tools/claude/global.stable.json))
 opens the agents dashboard when `claude` runs with no arguments. Inside cmux it never does:
 cmux puts a wrapper in front of `claude` that adds `--session-id` and `--settings` to every
 session so its hooks reach cmux, so Claude Code never sees a bare launch. Subcommands like

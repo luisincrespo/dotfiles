@@ -11,8 +11,13 @@
 set -uo pipefail
 # Git exports these to its hooks; left set, they'd point the checks' own git calls at this repo.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
-root="$(git rev-parse --show-toplevel)"
-[[ -x "${root}/bin/check" ]] || exit 0
+root="$(cd "$(git rev-parse --show-toplevel)" && pwd -P)"
+# The platform is the folder these hooks sit in: the repo itself, or a folder inside it. Each commit
+# pushed is checked with the checks at that same place in it.
+platform="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+[[ "$platform" == "$root" || "$platform" == "$root"/* ]] || exit 0
+folder="${platform#"$root"}"
+[[ -x "${platform}/bin/check" ]] || exit 0
 
 trees=()
 cleanup() {
@@ -40,9 +45,9 @@ while read -r _ sha _ _; do
       exit 1
     fi
   fi
-  [[ -x "${where}/bin/check" ]] || continue
+  [[ -x "${where}${folder}/bin/check" ]] || continue
   # stdin is the ref list this loop reads, so the checks get none of it.
-  if ! said="$("${where}/bin/check" 2>&1 </dev/null)"; then
+  if ! said="$("${where}${folder}/bin/check" 2>&1 </dev/null)"; then
     printf '%s\n' "$said" >&2
     echo "pre-push: bin/check failed on ${sha:0:12}, so nothing was pushed. Fix what it names, then push again." >&2
     exit 1

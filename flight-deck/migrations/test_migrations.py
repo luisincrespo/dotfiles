@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """Tests for the migrations' own logic. Run: `python3 <this file>`."""
 
+import os
 import unittest
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
+from unittest import mock
 
 _loader = SourceFileLoader("fd_prefix", str(Path(__file__).with_name("0001-fd-prefix.py")))
 fd_prefix = module_from_spec(spec_from_loader("fd_prefix", _loader))
 _loader.exec_module(fd_prefix)
+_loader = SourceFileLoader("folder_move", str(Path(__file__).with_name("0006-flight-deck-folder.py")))
+folder_move = module_from_spec(spec_from_loader("folder_move", _loader))
+_loader.exec_module(folder_move)
 
 
 class RenameTextTest(unittest.TestCase):
@@ -88,6 +93,75 @@ class RenameTextTest(unittest.TestCase):
         self.assertEqual(renamed, text)
         self.assertEqual(configured,
                          '"skills": ["fd-maintain", "fd-own"], "duties": ["the fd-maintain watch"]')
+
+class FolderMoveTextTest(unittest.TestCase):
+    """0006's rewrites: paths into the repo's old layout, and the Air Boss's launch folder."""
+
+    HOME = Path("/u/someone")
+    TOP = HOME / "code" / "dotfiles"
+
+    def move(self, text: str) -> str:
+        return folder_move.path_mover(self.TOP, self.HOME, "flight-deck", ["AGENTS.md", "bin", "skills", "tools"])(text)
+
+    def config(self, boss_launch: str, role_launch: str) -> str:
+        return ('{\n  "flight_deck": {\n    "air_boss": {\n      "name": "air-boss",\n'
+                f'      "launch_dir": "{boss_launch}"\n    }}\n  }},\n'
+                f'  "project_roles": {{"p": {{"lead": {{"launch_dir": "{role_launch}"}}}}}}\n}}\n')
+
+    def test_each_form_of_a_path_into_the_old_layout_moves_into_the_folder(self) -> None:
+        # Arrange
+        cases = {
+            "edit /u/someone/code/dotfiles/skills/fd-own/SKILL.md":
+                "edit /u/someone/code/dotfiles/flight-deck/skills/fd-own/SKILL.md",
+            "run `~/code/dotfiles/bin/flight-deck start`": "run `~/code/dotfiles/flight-deck/bin/flight-deck start`",
+            '"$HOME/code/dotfiles/tools/claude/install.sh"': '"$HOME/code/dotfiles/flight-deck/tools/claude/install.sh"',
+            "the rules, ${HOME}/code/dotfiles/AGENTS.md.": "the rules, ${HOME}/code/dotfiles/flight-deck/AGENTS.md.",
+            "(~/code/dotfiles/skills)": "(~/code/dotfiles/flight-deck/skills)",
+        }
+
+        # Act
+        moved = {text: self.move(text) for text in cases}
+
+        # Assert
+        self.assertEqual(moved, cases)
+
+    def test_what_didnt_move_and_what_only_looks_like_it_is_left_alone(self) -> None:
+        # Arrange
+        texts = [
+            "~/code/dotfiles/zsh/README.md",
+            "~/code/dotfiles/README.md",
+            "~/code/dotfiles/skills.md",
+            "~/code/dotfiles-private/skills/fd-own",
+            "~/code/dotfiles/flight-deck/skills/fd-own",
+            "/srv/u/someone/code/dotfiles/skills",
+            "skills/fd-own/SKILL.md",
+        ]
+
+        # Act
+        moved = [self.move(text) for text in texts]
+
+        # Assert
+        self.assertEqual(moved, texts)
+
+    def test_only_the_air_boss_launch_folder_moves_and_only_from_the_top(self) -> None:
+        # Arrange
+        top, inside = str(self.TOP), f"{self.TOP}/flight-deck"
+        cases = {
+            self.config(top, top): self.config(inside, top),
+            self.config("~/code/dotfiles", top): self.config("~/code/dotfiles/flight-deck", top),
+            self.config(inside, top): self.config(inside, top),
+            self.config("/elsewhere", top): self.config("/elsewhere", top),
+            '{"flight_deck": {"air_boss": {}}}': '{"flight_deck": {"air_boss": {}}}',
+            "not json": "not json",
+        }
+
+        # Act
+        with mock.patch.dict(os.environ, {"HOME": str(self.HOME)}):
+            pointed = {text: folder_move.point_air_boss(text, self.TOP, "flight-deck") for text in cases}
+
+        # Assert
+        self.assertEqual(pointed, cases)
+
 
 if __name__ == "__main__":
     unittest.main()

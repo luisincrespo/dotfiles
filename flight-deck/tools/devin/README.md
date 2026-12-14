@@ -85,20 +85,23 @@ unless the shipped docs say so. They enumerate what carries over, and this isn't
 
 ## This repo is a plugin
 
-`.devin-plugin/plugin.json` makes the repo installable as a plugin, which is how the
+`.devin-plugin/plugin.json` makes Flight Deck's folder installable as a plugin, which is how the
 skills reach a cloud session:
 
 ```shell
-devin plugins install luisincrespo/dotfiles      # git source — syncs to cloud
-devin plugins install --local .                  # this machine only, for authoring
+devin plugins install luisincrespo/dotfiles#flight-deck   # git source, from its folder — syncs to cloud
+devin plugins install --local .                           # from the folder: this machine only, for authoring
 ```
+
+The `#flight-deck` names the folder in the repo the plugin is in. Without it, Devin looks at the top
+of the repo and finds no plugin there.
 
 The CLI refuses a local-path install with "local path sources can't sync to Devin Cloud",
 which is also how you know a git-sourced one does.
 
 Two details make the packaging cost almost nothing:
 
-- **`skills/` at the repo root** is the plugin default, so the manifest declares no path at all.
+- **`skills/` at the plugin's root** is the plugin default, so the manifest declares no path at all.
   The `skills` field exists for a layout that needs one; ours doesn't.
 - **`AGENTS.md` is the rules file itself** — a plugin's always-on rule must be an `AGENTS.md`
   at the plugin root and that path *isn't* configurable. Rather than keep a copy, the rules
@@ -109,7 +112,7 @@ Skills arrive namespaced as `/dotfiles:<name>`.
 ### Installing it
 
 ```shell
-devin plugins install luisincrespo/dotfiles
+devin plugins install luisincrespo/dotfiles#flight-deck
 ```
 
 That's it. The source is public, so Devin Cloud clones it directly — no admin grant, no
@@ -206,4 +209,4 @@ Claude import stays on*. A cloud session shows each skill once, and one rule, si
 Run `devin skills list` from **outside this repo**. Inside it, the skills resolve as
 project files via `./skills/`, which proves nothing about the user-level wiring —
 that path exists here whether or not the flag works. From any other directory they must
-still appear, listed against `~/code/dotfiles/skills/`. That's the real check.
+still appear, listed against `~/code/dotfiles/flight-deck/skills/`. That's the real check.

@@ -106,7 +106,9 @@ def commits(skill):
     heads = {}
     for role, root in repos(skill).items():
         heads[role] = git(root, "rev-parse", "HEAD")
-        if git(root, "status", "--porcelain", "--", f"skills/{skill}"):
+        # Wherever its folder sits: a skill root may be in a folder of the repo, and the companion's
+        # isn't.
+        if git(root, "status", "--porcelain", "--", f":(glob)**/skills/{skill}/**"):
             print(f"warning: {skill} has uncommitted changes in the {role} repo; "
                   "the copy includes them, but the recorded commit doesn't", file=sys.stderr)
     return heads

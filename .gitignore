@@ -1,20 +1,5 @@
-# Machine-local skill overrides. Both filled-in copies belong in ~/.agents/local/
-# and must never be committed — the repo ships only the .example templates beside
-# them. Ignored here as a backstop: neither file is written to this path in normal
-# use, so an appearance means something went wrong, and the denylist in particular
-# would be the leak it exists to prevent.
-local/config.json
-local/commit-denylist.txt
-
-# Built plugin bundles. Reproducible from the tree by devin/package-plugin.sh,
-# so there is nothing to gain from committing one.
-dist/
-
 # Claude Code's per-repo directory. Only settings.json is shared config; everything
 # else here is runtime state for one machine or session: the scheduled-task lock,
 # worktrees created under .claude/worktrees/, and any settings.local.json.
 .claude/*
 !.claude/settings.json
-
-# Python bytecode, written beside a skill's scripts when one imports another.
-__pycache__/

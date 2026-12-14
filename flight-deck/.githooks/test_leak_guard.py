@@ -18,14 +18,16 @@ URL_WITH_PASSWORD = "https://deploy:" + "hunter2" + "@registry.example.com/simpl
 
 
 class Repo:
-    """A scratch repo with these hooks, in a home of its own so no real denylist is read."""
+    """A scratch repo with these hooks, in a home of its own so no real denylist is read. The hooks
+    sit at the top, or in `folder` when the platform is a folder of a larger repo."""
 
-    def __init__(self, root: Path, role: str) -> None:
+    def __init__(self, root: Path, role: str, folder: str = "") -> None:
         self.root = root / "repo"
         self.home = root / "home"
+        self.hooks = Path(folder, ".githooks")
         (self.home / ".agents/local").mkdir(parents=True)
         self.root.mkdir()
-        shutil.copytree(HOOKS, self.root / ".githooks", ignore=shutil.ignore_patterns("test_*", "__pycache__"))
+        shutil.copytree(HOOKS, self.root / self.hooks, ignore=shutil.ignore_patterns("test_*", "__pycache__"))
         self.git("init", "-q")
         self.git("config", "user.name", "Test")
         self.git("config", "user.email", "test@example.com")
@@ -44,26 +46,31 @@ class Repo:
         (self.home / ".agents/local/commit-denylist.txt").write_text("\n".join(terms) + "\n")
 
     def stage(self, path: str, text: str) -> None:
+        (self.root / path).parent.mkdir(parents=True, exist_ok=True)
         (self.root / path).write_text(text + "\n")
         self.git("add", path)
 
+    def hook(self, name: str, *args: str, cwd: Path | None = None) -> bool:
+        """@returns whether the hook lets the change through. Git runs hooks from the top of the repo."""
+        run = subprocess.run([str(self.root / self.hooks / name), *args], cwd=cwd or self.root, env=self.env(),
+                             capture_output=True)
+        return run.returncode == 0
+
     def pre_commit(self) -> bool:
         """@returns whether the hook lets the staged change through."""
-        run = subprocess.run([".githooks/pre-commit"], cwd=self.root, env=self.env(), capture_output=True)
-        return run.returncode == 0
+        return self.hook("pre-commit")
 
     def commit_msg(self, message: str) -> bool:
         """@returns whether the hook lets the message through."""
         (self.root / "MSG").write_text(message + "\n")
-        run = subprocess.run([".githooks/commit-msg", "MSG"], cwd=self.root, env=self.env(), capture_output=True)
-        return run.returncode == 0
+        return self.hook("commit-msg", "MSG")
 
 
 class GuardTest(unittest.TestCase):
-    def repo(self, role: str) -> Repo:
+    def repo(self, role: str, folder: str = "") -> Repo:
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
-        return Repo(Path(scratch.name), role)
+        return Repo(Path(scratch.name), role, folder)
 
 
 class BothReposTest(GuardTest):
@@ -179,6 +186,89 @@ class PublicOnlyTest(GuardTest):
 
                 # Assert
                 self.assertEqual(passed, expected)
+
+
+class FolderTest(GuardTest):
+    """The hooks in a folder of a larger repo, as when the platform sits in one: each finds what it
+    reads beside it, and passes over its own files there as it does at the top."""
+
+    FOLDERS = ("", "flight-deck")
+
+    def test_refuses_a_token_wherever_the_hooks_sit(self) -> None:
+        for folder in self.FOLDERS:
+            with self.subTest(folder=folder):
+                # Arrange
+                repo = self.repo("public", folder)
+                repo.stage("zsh/notes.md", f"token: {NPM_TOKEN}")
+
+                # Act
+                passed = repo.pre_commit() or repo.commit_msg(f"Add the token {NPM_TOKEN}")
+
+                # Assert
+                self.assertFalse(passed)
+
+    def test_the_hooks_own_files_are_passed_over_and_a_copy_elsewhere_is_not(self) -> None:
+        for folder in self.FOLDERS:
+            for where, expected in ((folder, True), ("copy", False)):
+                with self.subTest(folder=folder, where=where):
+                    # Arrange
+                    repo = self.repo("public", folder)
+                    if where != folder:
+                        shutil.copytree(repo.root / repo.hooks, repo.root / where)
+                    repo.git("add", "--", where or ".")
+
+                    # Act
+                    passed = repo.pre_commit()
+
+                    # Assert
+                    self.assertEqual(passed, expected)
+
+    def test_the_audit_covers_its_own_repo_from_anywhere_and_reads_the_allowlist_beside_it(self) -> None:
+        for folder in self.FOLDERS:
+            for allowed in (True, False):
+                with self.subTest(folder=folder, allowed=allowed):
+                    # Arrange
+                    repo = self.repo("public", folder)
+                    repo.stage("zsh/notes.md", f"token: {NPM_TOKEN}")
+                    repo.git("add", "--", str(repo.hooks))
+                    repo.git("commit", "-q", "-m", "Add the notes")
+                    if allowed:
+                        blob = subprocess.run(["git", "rev-parse", "HEAD:zsh/notes.md"], cwd=repo.root,
+                                              env=repo.env(), capture_output=True, text=True).stdout
+                        with (repo.root / repo.hooks / "leak-audit-allow.txt").open("a") as allow:
+                            allow.write(f"zsh/notes.md@{blob[:7]}\n")
+
+                    # Act
+                    passed = repo.hook("leak-audit", cwd=repo.home)
+
+                    # Assert
+                    self.assertEqual(passed, allowed)
+
+    def test_a_push_runs_the_checks_in_the_platforms_folder_of_the_commit_pushed(self) -> None:
+        for folder in self.FOLDERS:
+            for dirty in (False, True):
+                for status in (0, 1):
+                    with self.subTest(folder=folder, dirty=dirty, status=status):
+                        # Arrange
+                        repo = self.repo("public", folder)
+                        check = repo.root / folder / "bin" / "check"
+                        check.parent.mkdir(parents=True)
+                        check.write_text(f"#!/bin/sh\nexit {status}\n")
+                        check.chmod(0o755)
+                        repo.git("add", "-A")
+                        repo.git("commit", "-q", "-m", "Add the checks")
+                        repo.git("init", "-q", "--bare", str(repo.home / "remote.git"))
+                        repo.git("remote", "add", "origin", str(repo.home / "remote.git"))
+                        repo.git("config", "core.hooksPath", str(repo.hooks))
+                        if dirty:
+                            check.write_text("#!/bin/sh\nexit 0\n")
+
+                        # Act
+                        push = subprocess.run(["git", "push", "-q", "origin", "HEAD:refs/heads/main"],
+                                              cwd=repo.root, env=repo.env(), capture_output=True)
+
+                        # Assert
+                        self.assertEqual(push.returncode == 0, status == 0)
 
 
 if __name__ == "__main__":

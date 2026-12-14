@@ -79,9 +79,12 @@ link() {
 # Ownership is read from where a link points, never from what an entry looks like: a skill
 # another tool installed as a symlink, or as a folder of symlinks, is shaped like ours and
 # isn't ours to delete.
+#
+# The main checkout counts whole: a link made before the platform moved into a folder of its repo
+# points at where it sat then, and pruning one renamed since needs to know it.
 owned() {
   case "$1" in
-    "${REPO_ROOT}"/*|"${PRIVATE_ROOT}"/*|"${LOCAL_DIR}/skills"/*|"${JOINED_RULES}") return 0 ;;
+    "${REPO_ROOT}"/*|"${MAIN_ROOT}"/*|"${PRIVATE_ROOT}"/*|"${LOCAL_DIR}/skills"/*|"${JOINED_RULES}") return 0 ;;
   esac
   return 1
 }
@@ -375,11 +378,13 @@ fi
 
 echo
 echo "Leak guard:"
-if [[ "$(git -C "${REPO_ROOT}" config --get core.hooksPath 2>/dev/null || true)" == ".githooks" ]]; then
-  log "ok        core.hooksPath already set to .githooks"
+# Git reads a relative hooks path from the top of the repo, and the platform may be a folder of it.
+HOOKS_PATH="$(git -C "${REPO_ROOT}" rev-parse --show-prefix 2>/dev/null || true).githooks"
+if [[ "$(git -C "${REPO_ROOT}" config --get core.hooksPath 2>/dev/null || true)" == "$HOOKS_PATH" ]]; then
+  log "ok        core.hooksPath already set to ${HOOKS_PATH}"
 else
-  run git -C "${REPO_ROOT}" config core.hooksPath .githooks
-  log "enabled   pre-commit leak guard (core.hooksPath = .githooks)"
+  run git -C "${REPO_ROOT}" config core.hooksPath "$HOOKS_PATH"
+  log "enabled   pre-commit leak guard (core.hooksPath = ${HOOKS_PATH})"
 fi
 
 # Commits here travel, so the identity must too. A work address in a commit header

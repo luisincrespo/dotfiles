@@ -7,7 +7,7 @@ settings, kept portable so they can be installed on any machine.
 
 ```shell
 git clone git@github.com:luisincrespo/dotfiles.git ~/code/dotfiles
-cd ~/code/dotfiles
+cd ~/code/dotfiles/flight-deck
 ./tools/claude/install.sh
 ```
 
@@ -61,7 +61,7 @@ symlinks, one per file, drawn from each. A skill in this repo alone stays a sing
 symlink, as before. Editing through `~/.claude` still writes back to whichever repo owns the file.
 
 **A file at the same path in both trees comes from the private one.** That's how someone replaces
-the personal layer (the root README's *Make it yours*) without forking: their voice principles,
+the personal layer (Flight Deck's README, *Make it yours*) without forking: their voice principles,
 review style or conventions go at the public file's path in their companion. A file only the
 companion has is linked in beside the public ones, which is how a skill's `refs/yours.md` reaches
 it. Outside `skills/`: the companion's `AGENTS.yours.md` is joined after this repo's `AGENTS.md`
@@ -114,13 +114,13 @@ warning and you copy the values by hand.
 ## What's here
 
 This directory is the **Claude Code adapter**. The content it installs is portable and lives at the
-repo root — `AGENTS.md` and `skills/` — in formats other agents read natively. Only the wiring is
-here.
+top of Flight Deck's folder — `AGENTS.md` and `skills/` — in formats other agents read natively.
+Only the wiring is here.
 
 | Path | What |
 |---|---|
-| `install.sh` | Links the root `AGENTS.md` and `skills/`, plus `skills/` here, into `~/.claude`; `--dry-run` and `--uninstall` supported |
-| `skills/` | Skills only Claude Code can run, installed beside the portable ones (see the root README for which go where) |
+| `install.sh` | Links the folder's `AGENTS.md` and `skills/`, plus `skills/` here, into `~/.claude`; `--dry-run` and `--uninstall` supported |
+| `skills/` | Skills only Claude Code can run, installed beside the portable ones (see Flight Deck's README for which go where) |
 | `settings.stable.json` | Durable preferences, merged into `~/.claude/settings.json` on install (see below) |
 | `global.stable.json` | Durable global-config preferences, merged into `~/.claude.json` on install (see below) |
 | `merge-settings.py` | Does that merge, key-by-key |
@@ -192,7 +192,7 @@ A Claude Code cloud session (claude.ai/code) starts from the repos it's given: n
   ```shell
   git clone --depth 1 https://github.com/<you>/dotfiles ~/code/dotfiles
   [ -d dotfiles-private ] && export DOTFILES_PRIVATE="$PWD/dotfiles-private"
-  ~/code/dotfiles/tools/claude/install.sh
+  ~/code/dotfiles/flight-deck/tools/claude/install.sh
   ```
 
   The script can't use the environment's secrets or fetch a private repo, but a private repo

@@ -1,0 +1,21 @@
+# Machine-local skill overrides. Both filled-in copies belong in ~/.agents/local/
+# and must never be committed — the repo ships only the .example templates beside
+# them. Ignored here as a backstop: neither file is written to this path in normal
+# use, so an appearance means something went wrong, and the denylist in particular
+# would be the leak it exists to prevent.
+local/config.json
+local/commit-denylist.txt
+
+# Built plugin bundles. Reproducible from the tree by tools/devin/package-plugin.sh,
+# so there is nothing to gain from committing one.
+dist/
+
+# Python bytecode, written beside a skill's scripts when one imports another.
+__pycache__/
+
+# Claude Code's per-project directory, for sessions started in this folder, the Air Boss's among
+# them. Only settings.json is shared config: it lets background sessions edit this checkout in
+# place, where fd-land looks, since Claude Code reads it from the folder a session starts in. The
+# rest is one machine's or one session's runtime state.
+.claude/*
+!.claude/settings.json

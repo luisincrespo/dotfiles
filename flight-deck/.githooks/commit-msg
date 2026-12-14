@@ -11,7 +11,8 @@
 
 set -uo pipefail
 
-source "$(git rev-parse --show-toplevel)/.githooks/leak-checks.sh"
+# The shared checks sit beside this hook, wherever the platform's folder is in the repo.
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/leak-checks.sh"
 
 FOUND=0
 

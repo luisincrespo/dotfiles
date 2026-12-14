@@ -18,7 +18,8 @@
 
 set -euo pipefail
 
-REPO_ROOT="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
+# The platform's folder: the repo itself, or a folder inside one.
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_ROOT"
 
 # The upload is a personal-scope plugin, so the private overlay can safely ride
@@ -26,19 +27,24 @@ cd "$REPO_ROOT"
 # everyone in the org, so this is opt-in rather than the default.
 WITH_PRIVATE=0
 if [[ "${1:-}" == "--with-private" ]]; then WITH_PRIVATE=1; shift; fi
-PRIVATE_ROOT="${DOTFILES_PRIVATE:-$(cd "${REPO_ROOT}/.." && pwd)/dotfiles-private}"
+# The companion sits beside the main checkout, so a worktree finds the same one.
+MAIN_ROOT="$REPO_ROOT"
+if common="$(git -C "$REPO_ROOT" rev-parse --git-common-dir 2>/dev/null)"; then
+  MAIN_ROOT="$(cd "$REPO_ROOT" && cd "${common}/.." && pwd)"
+fi
+PRIVATE_ROOT="${DOTFILES_PRIVATE:-$(cd "${MAIN_ROOT}/.." && pwd)/dotfiles-private}"
 
 OUT="${1:-${REPO_ROOT}/dist/dotfiles-plugin.zip}"
 mkdir -p "$(dirname "$OUT")"
 rm -f "$OUT"
 
 # What the plugin actually needs: the manifest, the always-on rule, and the
-# skills the manifest points at. Everything else in this repo — the installer,
-# the hooks, the shell config — is machine setup and has no meaning in a session.
+# skills the manifest points at. Everything else here — the installer, the
+# hooks — is machine setup and has no meaning in a session.
 #
-# No -y, deliberately: zip follows AGENTS.md (a symlink to claude/CLAUDE.md) and
-# stores real content. Stored as a link it would dangle, since the zip carries no
-# claude/CLAUDE.md for it to point at.
+# No -y, deliberately: zip follows a symlink and stores what it points at. Stored
+# as a link it would dangle once unpacked, since the zip carries nothing for it
+# to point at.
 zip -rq "$OUT" .devin-plugin AGENTS.md skills \
   -x '*/.DS_Store' '*/.git/*'
 

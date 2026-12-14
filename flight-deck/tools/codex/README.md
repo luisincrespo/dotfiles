@@ -56,7 +56,7 @@ environment's setup script can install them, as on a machine:
 
 ```shell
 git clone --depth 1 https://github.com/<you>/dotfiles ~/code/dotfiles
-~/code/dotfiles/tools/claude/install.sh && ~/code/dotfiles/tools/agents/install.sh
+~/code/dotfiles/flight-deck/tools/claude/install.sh && ~/code/dotfiles/flight-deck/tools/agents/install.sh
 ```
 
 The container is cached between tasks and rebuilt when the script, variables or secrets change.

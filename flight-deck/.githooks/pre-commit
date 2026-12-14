@@ -16,10 +16,14 @@
 
 set -uo pipefail
 
-REPO_ROOT="$(git rev-parse --show-toplevel)"
-source "${REPO_ROOT}/.githooks/leak-checks.sh"
+# Everything the hooks read sits beside them, in the platform's folder: the repo itself, or a folder
+# inside one.
+HOOKS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+source "${HOOKS_DIR}/leak-checks.sh"
 
-ROSTER="${REPO_ROOT}/.githooks/placeholder-roster.txt"
+ROSTER="${HOOKS_DIR}/placeholder-roster.txt"
+# Named from the top of the repo, where git runs its hooks.
+SHOWN_ROSTER="${ROSTER#"$(cd "$(git rev-parse --show-toplevel)" && pwd -P)"/}"
 # The owner's own name is personal, so it lives in a machine-local roster, not the shared one.
 LOCAL_ROSTER="${HOME}/.agents/local/placeholder-roster.txt"
 # Both names: the voice skill was my-voice before the fd- prefix, and a checkout not yet migrated
@@ -28,13 +32,14 @@ VOICE_REFS="skills/(fd-)?my-voice/refs/"
 FOUND=0
 
 # The hook files carry these patterns as their own source, so scanning them
-# self-matches on every credential shape they know about. Excluded wholesale;
-# the roster beside them is a list of invented names and needs no scanning.
-HOOKS='.githooks/'
+# self-matches on every credential shape they know about. Excluded wholesale, at any depth, since
+# the platform may sit in a folder of the repo; the roster beside them is a list of invented names
+# and needs no scanning.
+HOOKS=':(exclude,glob)**/.githooks/**'
 
 # Added lines only, each prefixed with its file.
 added() {
-  git diff --cached --unified=0 --no-color -- . ":(exclude)${HOOKS}" \
+  git diff --cached --unified=0 --no-color -- . "$HOOKS" \
     | awk '
         /^\+\+\+ b\// { file = substr($0, 7); next }
         /^\+[^+]/        { print file ": " substr($0, 2) }
@@ -122,7 +127,7 @@ if [[ -r "$ROSTER" ]]; then
       printf '%s' "$unknown"
       printf '\n  %s\n  %s\n' \
         "Every person in skills/fd-my-voice/refs/ but you must be invented." \
-        "Replace with a placeholder, or add it to .githooks/placeholder-roster.txt if it is one (your own name goes in ~/.agents/local/placeholder-roster.txt)."
+        "Replace with a placeholder, or add it to ${SHOWN_ROSTER} if it is one (your own name goes in ~/.agents/local/placeholder-roster.txt)."
       FOUND=1
     fi
   fi

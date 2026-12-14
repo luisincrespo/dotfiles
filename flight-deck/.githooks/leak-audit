@@ -15,22 +15,25 @@
 #   .githooks/leak-audit           every commit message and every blob, all refs
 #   .githooks/leak-audit --tree    only the current working tree (fast)
 #
-# Exits 1 if anything is found, so it can gate a release or run in CI.
+# It audits the repo it sits in, from wherever it runs, and reads the checks and the allowlist
+# beside it. Exits 1 if anything is found, so it can gate a release or run in CI.
 
 set -uo pipefail
 
-REPO_ROOT="$(git rev-parse --show-toplevel)"
-source "${REPO_ROOT}/.githooks/leak-checks.sh"
+HOOKS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+source "${HOOKS_DIR}/leak-checks.sh"
+REPO_ROOT="$(git -C "$HOOKS_DIR" rev-parse --show-toplevel)"
 cd "$REPO_ROOT" || exit 2
 
 FOUND=0
 MODE="${1:-history}"
-ALLOW="${REPO_ROOT}/.githooks/leak-audit-allow.txt"
+ALLOW="${HOOKS_DIR}/leak-audit-allow.txt"
 BINARY='\.(png|jpe?g|gif|webp|ico|pdf|zip|gz|tgz|woff2?|ttf|otf|mp4|mov)$'
 
 # The hook files carry every credential shape as their own source, so scanning
-# them matches on all of them. Same exclusion the hooks apply to themselves.
-is_hook_path() { [[ "$1" == .githooks/* ]]; }
+# them matches on all of them. Same exclusion the hooks apply to themselves, at any depth: the
+# platform may sit in a folder of the repo, and history keeps the hooks wherever they once were.
+is_hook_path() { [[ "$1" == .githooks/* || "$1" == */.githooks/* ]]; }
 
 phase() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 
@@ -55,7 +58,7 @@ if [[ "$MODE" == "--tree" ]]; then
     text+="$(sed "s|^|${path}: |" "$path")"$'\n'
   done < <(git ls-files)
   scan_common "$(printf '%s' "$text" | normalize_ssh_remotes | apply_allowlist)"
-  n_files=$(git ls-files | grep -vc '^\.githooks/' || true)
+  n_files=$(git ls-files | grep -vcE '(^|/)\.githooks/' || true)
   printf '  scanned %s tracked files\n' "$n_files"
 else
   # 1. Every commit message on every ref.

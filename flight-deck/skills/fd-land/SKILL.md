@@ -50,14 +50,18 @@ Two repos, split by what can be published, not by what a thing is:
 
 | | | |
 |---|---|---|
-| this repo | **public** | `AGENTS.md`, `skills/`, `local/` schemas, `tools/<vendor>/` adapters |
-| its companion | **private** | mirrors the public layout; today the `fd-my-voice` example corpus |
+| this repo | **public** | Flight Deck's folder: `AGENTS.md`, `skills/`, `local/` schemas, `tools/<vendor>/` adapters |
+| its companion | **private** | mirrors that folder's layout; today the `fd-my-voice` example corpus |
 
-Find both the way `install.sh` does, since neither has a fixed location: this repo is the checkout
-this skill's folder resolves into (`git -C "$(dirname "$(readlink -f <skill folder>)")" rev-parse
---show-toplevel`), and the companion is `$DOTFILES_PRIVATE` when it's set, else `dotfiles-private`
-beside this repo's main checkout (the folder holding `git rev-parse --git-common-dir`, for a
-worktree). Run every command below in those two, not wherever the session started.
+Find both the way `install.sh` does, since neither has a fixed location. Flight Deck's folder is the
+one this skill's folder resolves into, two levels up (`readlink -f <skill folder>` gives
+`<it>/skills/fd-land`): it holds `bin/flight-deck`, and the Air Boss starts there. This repo is the
+one that folder is in (`git -C <it> rev-parse --show-toplevel`): the folder itself, or a larger repo
+around it. The companion is `$DOTFILES_PRIVATE` when it's set, else `dotfiles-private` beside this
+repo's main checkout (the folder holding `git rev-parse --git-common-dir`, for a worktree). Run git
+in those two repos, and Flight Deck's own commands (`./bin/flight-deck`, `./.githooks/leak-audit`,
+the usage scripts) from its folder, not wherever the session started. `git status --porcelain` names
+each file from the top of its repo, so stage it from there (`git -C <top> add <path>`).
 
 `tools/claude/install.sh` overlays them into `~/.claude` **at install time**. Neither checkout
 ever holds the other's files — that is deliberate, and Step 3 below is why.

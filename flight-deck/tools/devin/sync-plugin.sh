@@ -18,7 +18,8 @@
 
 set -euo pipefail
 
-REPO_ROOT="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
+# The platform's folder, where the plugin's manifest sits: the repo itself, or a folder inside one.
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_ROOT"
 
 if [[ "${1:-}" == "--no-push" ]]; then

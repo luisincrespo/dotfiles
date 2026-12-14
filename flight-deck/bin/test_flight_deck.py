@@ -144,6 +144,28 @@ class DriftTest(unittest.TestCase):
         # Assert
         self.assertEqual(found, [("skills/fd-pr-review/refs/style.md", 2)])
 
+    def test_moving_the_platform_into_a_folder_is_no_change_to_an_override(self) -> None:
+        # Arrange
+        style = "skills/fd-pr-review/refs/style.md"
+        write(self.public, style, "v1")
+        commit(self.public, "v1", when=-300)
+        write(self.private, style, "mine")
+        commit(self.private, "override", when=-200)
+        for n in (2, 3):
+            write(self.public, style, f"v{n}")
+            commit(self.public, f"v{n}", when=-200 + n * 10)
+        (self.public / "flight-deck").mkdir()
+        sh(self.public, "mv", "skills", "flight-deck/")
+        commit(self.public, "move", when=-100)
+        write(self.public, f"flight-deck/{style}", "v4")
+        commit(self.public, "v4", when=-50)
+
+        # Act
+        found = fd.shadowed(self.public / "flight-deck", self.private)
+
+        # Assert
+        self.assertEqual(found, [(style, 3)])
+
     def test_an_override_newer_than_upstream_is_quiet(self) -> None:
         # Arrange
         write(self.public, "AGENTS.md", "rules")
@@ -748,6 +770,33 @@ class MigrateTest(unittest.TestCase):
         self.assertEqual((self.private / CONVENTIONS_FOLDER / "go.md").read_text(),
                          "# Go\n\n> The note.\n\n- **Errors**: wrapped.\n- **Names**: short.\n")
 
+    def test_the_last_shipped_version_is_found_after_the_platform_moved_into_a_folder(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        public = Path(self.tmp.name) / "public"
+        subprocess.run(["git", "init", "--quiet", str(public)], check=True)
+        write(public, CONVENTIONS, "## Go\n\n- **Errors**: wrapped.\n- **Names**: short.\n")
+        commit(public, "first")
+        write(public, CONVENTIONS, "## Go\n\n- **Errors**: wrapped.\n")
+        commit(public, "a convention taken out")
+        (public / CONVENTIONS).unlink()
+        write(public, f"{CONVENTIONS_FOLDER}/go.md", "# Go\n\n> The note.\n\n- **Errors**: wrapped.\n")
+        commit(public, "split")
+        (public / "flight-deck").mkdir()
+        sh(public, "mv", "skills", "flight-deck/")
+        commit(public, "move")
+        write(self.private, CONVENTIONS, "## Go\n\n- **Errors**: wrapped.\n- **Names**: short.\n")
+        commit(self.private, "conventions")
+
+        # Act
+        with mock.patch.object(fd, "PUBLIC", public / "flight-deck"):
+            stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        self.assertEqual(stuck, [])
+        self.assertEqual((self.private / CONVENTIONS_FOLDER / "go.md").read_text(),
+                         "# Go\n\n> The note.\n\n- **Errors**: wrapped.\n- **Names**: short.\n")
+
     def test_conventions_with_uncommitted_edits_are_left_for_the_user(self) -> None:
         # Arrange
         self.past_the_skill_rename()
@@ -831,6 +880,101 @@ class MigrateTest(unittest.TestCase):
         self.assertIn("0005-fd-land", self.ran())
 
 
+class FolderMoveTest(unittest.TestCase):
+    """Migration 0006, on a machine whose platform just moved into a folder of its repo."""
+
+    MIGRATION = "0006-flight-deck-folder"
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name).resolve()
+        self.home = root / "home"
+        self.top = self.home / "code" / "dotfiles"
+        self.local = self.home / ".agents" / "local"
+        subprocess.run(["git", "init", "--quiet", str(self.top)], check=True)
+        for path in ("skills/fd-own/SKILL.md", "bin/flight-deck", "AGENTS.md", ".githooks/pre-commit",
+                     "README.md", "zsh/README.md"):
+            write(self.top, path, "x\n")
+        commit(self.top, "Before the move")
+        sh(self.top, "branch", "before")
+        (self.top / "flight-deck").mkdir()
+        sh(self.top, "mv", "skills", "bin", "AGENTS.md", ".githooks", "flight-deck/")
+        write(self.top, "flight-deck/README.md", "x\n")
+        commit(self.top, "Move the platform into a folder")
+        fd.save_machine_state(self.local, {"migrations": {mid: "2026-12-01T00:00:00+00:00"
+                                                          for mid, _ in fd.migrations() if mid < self.MIGRATION}})
+        self.patches = [mock.patch.object(fd, "PUBLIC", self.top / "flight-deck"),
+                        mock.patch.object(fd, "HOME", self.home),
+                        mock.patch.dict(os.environ, {"DOTFILES_PRIVATE": str(root / "private"),
+                                                     "AGENTS_LOCAL": str(self.local), **IDENTITY}),
+                        mock.patch.object(fd, "running_names", return_value=set()),
+                        mock.patch.object(fd.Context, "paused_sessions", return_value={}),
+                        mock.patch("builtins.print")]
+        for patch in self.patches:
+            patch.start()
+
+    def tearDown(self) -> None:
+        for patch in reversed(self.patches):
+            patch.stop()
+        self.tmp.cleanup()
+
+    def test_the_air_boss_and_the_paths_this_machine_names_follow_the_platform_into_its_folder(self) -> None:
+        # Arrange
+        config = {"flight_deck": {"air_boss": {"launch_dir": "~/code/dotfiles"}},
+                  "note": "see ~/code/dotfiles/skills/fd-own/SKILL.md, not ~/code/dotfiles/zsh/README.md"}
+        (self.local / "config.json").write_text(json.dumps(config, indent=2))
+        write(self.local, "state/roles/flight-deck/air-boss/notes.md", f"trimmed {self.top}/AGENTS.md.\n")
+        write(self.local, "skills/acme/deploy/SKILL.md", "then run `$HOME/code/dotfiles/bin/flight-deck sync`\n")
+
+        # Act
+        with mock.patch.dict(os.environ, {"HOME": str(self.home)}):
+            stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        self.assertEqual(stuck, [])
+        self.assertEqual(json.loads((self.local / "config.json").read_text()),
+                         {"flight_deck": {"air_boss": {"launch_dir": "~/code/dotfiles/flight-deck"}},
+                          "note": "see ~/code/dotfiles/flight-deck/skills/fd-own/SKILL.md, "
+                                  "not ~/code/dotfiles/zsh/README.md"})
+        self.assertEqual((self.local / "state/roles/flight-deck/air-boss/notes.md").read_text(),
+                         f"trimmed {self.top}/flight-deck/AGENTS.md.\n")
+        self.assertEqual((self.local / "skills/acme/deploy/SKILL.md").read_text(),
+                         "then run `$HOME/code/dotfiles/flight-deck/bin/flight-deck sync`\n")
+        backups = [path.name for path in (self.home / ".agents" / ".flight-deck-backup").rglob("*") if path.is_file()]
+        self.assertEqual(sorted(backups), ["SKILL.md", "config.json", "notes.md"])
+        self.assertIn(self.MIGRATION, fd.machine_state(self.local)["migrations"])
+
+    def test_a_worktree_from_before_the_move_is_named_and_one_after_it_isnt(self) -> None:
+        # Arrange
+        old, new = self.home / "code" / "old-branch", self.home / "code" / "new-branch"
+        sh(self.top, "worktree", "add", "--quiet", str(old), "before")
+        sh(self.top, "worktree", "add", "--quiet", "--detach", str(new), "HEAD")
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(stuck, [])
+        told = [step for step in report.next_steps if "worktrees" in step]
+        self.assertEqual(len(told), 1)
+        self.assertIn("~/code/old-branch", told[0])
+        self.assertNotIn("new-branch", told[0])
+
+    def test_a_platform_that_is_its_whole_repo_has_nothing_to_catch_up(self) -> None:
+        # Arrange
+        (self.local / "config.json").write_text(json.dumps({"note": f"{self.top}/skills/fd-own"}))
+        report = fd.Report()
+
+        # Act
+        with mock.patch.object(fd, "PUBLIC", self.top):
+            stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual((stuck, report.next_steps, report.done), ([], [], []))
+        self.assertEqual(json.loads((self.local / "config.json").read_text()), {"note": f"{self.top}/skills/fd-own"})
+
+
 class MainTest(unittest.TestCase):
     """Which runs main lets through to a command, and from where."""
 
@@ -840,6 +984,7 @@ class MainTest(unittest.TestCase):
         self.public, self.other = root / "public", root / "other"
         for repo in (self.public, self.other):
             subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
+            write(repo, "bin/flight-deck", "")
         self.claude = root / ".claude"
         (self.claude / "skills").mkdir(parents=True)
         self.patches = [mock.patch.object(fd, "PUBLIC", self.public),
@@ -916,6 +1061,21 @@ class MainTest(unittest.TestCase):
         self.assertEqual(code, 0)
         fd.sync.assert_called_once_with([], True, mock.ANY)
 
+    def test_links_to_where_the_platform_sat_before_it_moved_are_this_checkouts(self) -> None:
+        # Arrange
+        moved = self.public / "flight-deck"
+        write(moved, "bin/flight-deck", "")
+        (self.public / "bin" / "flight-deck").unlink()
+        self.install_from(self.public)
+
+        # Act
+        with mock.patch.object(fd, "PUBLIC", moved), mock.patch("builtins.print"):
+            code = fd.main(["sync", "--dry-run"])
+
+        # Assert
+        self.assertEqual(code, 0)
+        fd.sync.assert_called_once_with([], True, mock.ANY)
+
     def test_a_worktree_finds_the_companion_beside_its_main_checkout(self) -> None:
         # Arrange
         sh(self.public, "commit", "--quiet", "--allow-empty", "-m", "first")
@@ -929,6 +1089,77 @@ class MainTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(found, self.public.resolve().parent / "dotfiles-private")
+
+
+class FolderTest(unittest.TestCase):
+    """The platform as a folder in a larger repo, and the command on the PATH when it moves."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.repo = self.root / "repo"
+        subprocess.run(["git", "init", "--quiet", str(self.repo)], check=True)
+        self.public = self.repo / "flight-deck"
+        write(self.public, "bin/flight-deck", "")
+        write(self.public, "skills/fd-own/SKILL.md", "v1")
+        write(self.repo, "zsh/zshrc", "v1")
+        commit(self.repo, "first")
+        self.link = self.root / ".local" / "bin" / "flight-deck"
+        self.patches = [mock.patch.object(fd, "PUBLIC", self.public),
+                        mock.patch.object(fd, "BIN_LINK", self.link),
+                        mock.patch.dict(os.environ, {"PATH": os.pathsep.join(
+                            (str(self.link.parent), os.environ.get("PATH", "")))})]
+        for patch in self.patches:
+            patch.start()
+
+    def tearDown(self) -> None:
+        mock.patch.stopall()
+        self.tmp.cleanup()
+
+    def test_its_edits_are_named_from_its_folder_and_the_rest_of_the_repo_is_left_out(self) -> None:
+        # Arrange
+        write(self.public, "skills/fd-own/SKILL.md", "v2")
+        write(self.repo, "zsh/zshrc", "v2")
+
+        # Act
+        edits = fd.platform_edits()
+
+        # Assert
+        self.assertEqual(edits, ["skills/fd-own/SKILL.md"])
+
+    def test_the_folder_is_a_checkout_and_only_the_repo_is_a_repo_of_its_own(self) -> None:
+        # Act
+        found = (fd.is_checkout(self.public), fd.is_repo(self.public), fd.is_repo(self.repo))
+
+        # Assert
+        self.assertEqual(found, (True, False, True))
+
+    def test_a_link_to_where_flight_deck_was_before_it_moved_is_pointed_here(self) -> None:
+        # Arrange
+        self.link.parent.mkdir(parents=True)
+        self.link.symlink_to(self.repo / "bin" / "flight-deck")
+        report = fd.Report()
+
+        # Act
+        fd.link_self(False, report)
+
+        # Assert
+        self.assertEqual((Path(os.readlink(self.link)), report.needs_you),
+                         (self.public / "bin" / "flight-deck", []))
+
+    def test_another_flight_deck_on_the_path_is_left_alone(self) -> None:
+        # Arrange
+        other = self.root / "other" / "bin" / "flight-deck"
+        write(self.root, "other/bin/flight-deck", "")
+        self.link.parent.mkdir(parents=True)
+        self.link.symlink_to(other)
+        report = fd.Report()
+
+        # Act
+        fd.link_self(False, report)
+
+        # Assert
+        self.assertEqual((Path(os.readlink(self.link)), len(report.needs_you)), (other, 1))
 
 
 class TasksTest(unittest.TestCase):
@@ -1090,6 +1321,24 @@ class SyncTest(unittest.TestCase):
 
         # Assert
         self.assertEqual((current, recent), ([], []))
+
+    def test_moving_the_platform_into_a_folder_leaves_a_copy_current(self) -> None:
+        # Arrange
+        self.uploaded_days_ago(10)
+        (self.public / "flight-deck").mkdir()
+        sh(self.public, "mv", "skills", "flight-deck/")
+        write(self.public, "flight-deck/bin/flight-deck", "")
+        commit(self.public, "move")
+
+        # Act
+        with mock.patch.object(fd, "PUBLIC", self.public / "flight-deck"):
+            moved = fd.uploads_behind(self.local, self.now)
+            write(self.public, "flight-deck/skills/fd-my-voice/SKILL.md", "v2")
+            commit(self.public, "v2")
+            changed = fd.uploads_behind(self.local, self.now)
+
+        # Assert
+        self.assertEqual((moved, len(changed)), ([], 1))
 
     def test_a_changed_rules_file_stands_for_the_rules_sessions_read(self) -> None:
         # Arrange

@@ -129,7 +129,18 @@ def out(repo: Path, *args: str) -> str:
 
 
 def is_repo(repo: Path) -> bool:
-    return (repo / ".git").exists()
+    """@returns whether the folder is a git repo's own root; a plain folder inside one isn't."""
+    if not repo.is_dir():
+        return False
+    top = out(repo, "rev-parse", "--show-toplevel")
+    return bool(top) and Path(top).resolve() == repo.resolve()
+
+
+def is_checkout(folder: Path) -> bool:
+    """@returns whether the folder is a Flight Deck checked out with git: a repo of its own, or a
+    folder in a larger repo."""
+    return ((folder / "bin" / "flight-deck").is_file()
+            and out(folder, "rev-parse", "--is-inside-work-tree") == "true")
 
 
 def local_edits(repo: Path) -> list[str]:
@@ -148,11 +159,18 @@ def local_edits(repo: Path) -> list[str]:
     return paths
 
 
+def platform_edits() -> list[str]:
+    """@returns the platform's own files changed or added here and not committed, relative to its
+    folder. Git names them from the root of the repo, which may hold more than the platform."""
+    prefix = out(PUBLIC, "rev-parse", "--show-prefix")
+    return [path[len(prefix):] for path in local_edits(PUBLIC) if path.startswith(prefix)]
+
+
 # --- 1. pull ---------------------------------------------------------------------------------------
 
 def pull(repo: Path, label: str, dry: bool, report: Report) -> None:
     """Bring one repo up to its upstream branch, unless that would touch a file edited here."""
-    if not is_repo(repo):
+    if not (is_repo(repo) or is_checkout(repo)):
         return
     if git(repo, "rev-parse", "--abbrev-ref", "@{u}").returncode != 0:
         report.done.append(f"{label}: no upstream branch, so not pulled")
@@ -168,7 +186,9 @@ def pull(repo: Path, label: str, dry: bool, report: Report) -> None:
     if not behind:
         report.done.append(f"{label}: up to date")
         return
-    incoming = set(out(repo, "diff", "--name-only", "HEAD...@{u}").splitlines())
+    # A file upstream moves counts at both its old path and its new one, so an edit to it here is
+    # caught either way.
+    incoming = set(out(repo, "diff", "--name-only", "--no-renames", "HEAD...@{u}").splitlines())
     collide = sorted(incoming & set(local_edits(repo)))
     if collide:
         report.needs_you.append(
@@ -283,6 +303,13 @@ class Context:
     def local_edits(self, repo: Path) -> list[str]:
         """@returns the paths changed or added in the repo and not committed."""
         return local_edits(repo)
+
+    def history_paths(self, rel: str) -> list[str]:
+        """@returns the places a platform file has had in its repo, from the repo's root: in the
+        platform's folder, and at the root, where the platform sat before it had a folder of its own.
+        Git reads these as they are in a `<rev>:<path>`, and after `:(top)` in a pathspec."""
+        prefix = out(self.public, "rev-parse", "--show-prefix")
+        return [prefix + rel, rel] if prefix else [rel]
 
     def running_sessions(self) -> set[str]:
         """@returns the names of Claude Code background sessions running; none during a check."""
@@ -526,10 +553,12 @@ def link_self(dry: bool, report: Report) -> None:
     target = PUBLIC / "bin" / "flight-deck"
     if BIN_LINK.is_symlink() and Path(os.readlink(BIN_LINK)) == target:
         pass
-    elif BIN_LINK.exists() or BIN_LINK.is_symlink():
+    elif BIN_LINK.exists():  # a file, or a link to one that's there: not ours to replace
         report.needs_you.append(f"{BIN_LINK} is something else; flight-deck didn't replace it")
         return
     elif not dry:
+        if BIN_LINK.is_symlink():  # a link to where flight-deck was before it moved
+            BIN_LINK.unlink()
         BIN_LINK.parent.mkdir(parents=True, exist_ok=True)
         BIN_LINK.symlink_to(target)
         report.done.append(f"linked {BIN_LINK}")
@@ -556,7 +585,9 @@ def installed_checkout() -> Optional[Path]:
             if found:
                 counts[Path(found[1])] = counts.get(Path(found[1]), 0) + 1
     private, local = private_root().resolve(), local_dir().resolve()
-    roots = {root.resolve(): n for root, n in counts.items() if is_repo(root)}
+    # A root with no flight-deck in it any more is where the platform sat before it moved, within
+    # its repo: links still pointing there are this checkout's, waiting for `start` to relink them.
+    roots = {root.resolve(): n for root, n in counts.items() if is_checkout(root)}
     roots = {root: n for root, n in roots.items()
              if root != private and not root.is_relative_to(local)}
     return max(roots, key=roots.get) if roots else None
@@ -634,11 +665,14 @@ def uploads_behind(local: Path, now: Optional[datetime] = None) -> list[str]:
             behind = 0
             for role, sha in (entry.get("uploaded_commits") or {}).items():
                 repo = repos.get(role)
-                if not sha or repo is None or not is_repo(repo):
+                if not sha or repo is None or not (is_repo(repo) or is_checkout(repo)):
                     continue
-                run = git(repo, "rev-list", "--count", f"{sha}..HEAD", "--",
-                          *(f"{root}/{skill}" for root in SKILL_ROOTS))
-                behind += int(run.stdout.strip() or 0) if run.returncode == 0 else 0
+                # The skill's commits at its place now and at the repo's root, where the platform
+                # sat before it had a folder of its own; the move itself, a pure rename, isn't one.
+                run = git(repo, "log", "--format=%H", "-M", "--diff-filter=ACDMT", f"{sha}..HEAD", "--",
+                          *(f"{root}/{skill}" for root in SKILL_ROOTS),
+                          *(f":(top){root}/{skill}" for root in SKILL_ROOTS))
+                behind += len(run.stdout.split()) if run.returncode == 0 else 0
             if behind:
                 uploader = conf.get("uploader")
                 how = f"`/{uploader}` uploads a new one" if uploader else "upload a new one"
@@ -770,7 +804,10 @@ def shadowed(public: Path, private: Path) -> list[tuple[str, int]]:
         since = last_change(private, path, edits)
         if since is None:
             continue
-        commits = sum(1 for when in out(public, "log", "--format=%ct", "--", path).split()
+        # Its commits in the platform's folder and at the repo's root, where the platform sat
+        # before it had a folder of its own; the move itself, a pure rename, changed nothing.
+        commits = sum(1 for when in out(public, "log", "-M", "--diff-filter=ACDMT", "--format=%ct",
+                                        "--", path, f":(top){path}").split()
                       if int(when) > since)
         if commits:
             found.append((path, commits))
@@ -918,7 +955,7 @@ def skill_folder(path: str) -> Optional[str]:
 def drift(dry: bool, report: Report, detail: bool) -> None:
     """Report what has drifted between this machine and upstream, with the fix for each."""
     private, local = private_root(), local_dir()
-    edits = [p for p in local_edits(PUBLIC) if not p.startswith("dist/")]
+    edits = local_edits(PUBLIC)
     if edits:
         who = mode(local)
         if who is None and detail:
@@ -927,11 +964,13 @@ def drift(dry: bool, report: Report, detail: bool) -> None:
             report.done.append(f"{len(edits)} local edit(s) in the dotfiles repo, which the Air Boss "
                                "(its fd-maintain watch) lands")
         else:
-            drift_in_platform(edits, report)
+            drift_in_platform(platform_edits(), report)
     for path, commits in shadowed(PUBLIC, private):
+        # Followed across moves, past the move itself, as `shadowed` counts them.
         report.needs_you.append(
             f"your override of {path} predates {commits} upstream commit(s) to it, which you don't "
-            f"get while it's there. Compare: `git -C {PUBLIC} log -p -{commits} -- {path}`")
+            f"get while it's there. Compare: `git -C {PUBLIC} log -p --follow --diff-filter=ACDMT "
+            f"-{commits} -- {path}`")
     keys = new_config_keys(local, dry)
     if keys:
         report.next_steps.append(f"new settings you haven't set (defaults apply until you do): "
@@ -1075,7 +1114,7 @@ def adopt(paths: list[str]) -> int:
         print(f"No private companion at {private}: create one (README, *Make it yours*) or set "
               "DOTFILES_PRIVATE.", file=sys.stderr)
         return 1
-    edited = set(local_edits(PUBLIC))
+    edited = set(platform_edits())
     for path in paths:
         if path not in edited or not (PUBLIC / path).exists():
             print(f"{path}: no local edit in {PUBLIC} to adopt", file=sys.stderr)
