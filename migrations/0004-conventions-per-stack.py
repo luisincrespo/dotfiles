@@ -22,16 +22,53 @@ import subprocess
 OLD = "skills/fd-self-review/passes/personal-conventions.md"
 FOLDER = "skills/fd-self-review/passes/personal-conventions"
 COMMIT_MESSAGE = "Split the conventions into a file per stack (flight-deck migration 0004)"
+SHIPPED = """# Personal conventions
+
+> **Personal layer.** These are the user's own code conventions: the recurring ones not written in
+> the global rules or a repo's `CLAUDE.md`. The shared convention pass
+> ([`conventions.md`](conventions.md)) reads this file. To use your own, put your version at this
+> same path in your private companion repo (`install.sh` links it in place of this one), or edit
+> it in your fork. Self-educate steps add to it when you correct a convention a review missed.
+
+## Any language
+
+- **Doc comments**: every export and interface member has one, in the language's own doc-comment
+  format (`/** */` in TypeScript, not a `//` line), even when a `//` comment's text is already
+  good. Each is **shorter than the thing it documents**: coverage is the rule, length is the failure
+  mode. Keep only what a reader can't recover from the code.
+- **Naming**: use the design-system and domain vocabulary already in the codebase (prefer the UI
+  kit's existing noun), and watch for a new name colliding with a domain type name.
+
+## Product copy
+
+- **Say what happened**: "couldn't" for a failed action, not "can't" or "not available".
+- **The user's things are theirs**: "your", not "a" or "an", for what belongs to the user.
+- **Don't presume what the user gave you**: describe what's there, not what it probably is.
+
+## TypeScript
+
+- **Strict equality**: `!== undefined`, not `!= null`.
+- **No non-null assertions**, and no `void`-operator fire-and-forget.
+- **Interfaces and props**: required members before optional ones, and `readonly` props.
+
+## React
+
+- **Components are nouns**, not verb phrases.
+- **New components** in a package with Storybook (`.storybook/` or existing `*.stories.*`) are
+  expected to have a story, and **must** when the repo's `CLAUDE.md` requires one.
+"""
+"""The one file as the platform last shipped it, the version the new files were split from: the
+fallback for a clone without that history, such as a shallow one."""
 
 
-def sections(text: str) -> dict[str, tuple[str, str]]:
-    """@returns each `##` section of a conventions file by the name of its new file, with the
-    section's heading and body."""
-    found = {}
+def sections(text: str) -> list[tuple[str, str, str]]:
+    """@returns each `##` section of a conventions file: the name of its new file, its heading and
+    its body."""
+    found = []
     for part in re.split(r"^## ", text, flags=re.M)[1:]:
         heading, _, body = part.partition("\n")
         name = re.sub(r"[^a-z0-9]+", "-", heading.strip().lower()).strip("-")
-        found[name] = (heading.strip(), body.strip())
+        found.append((name, heading.strip(), body.strip()))
     return found
 
 
@@ -58,11 +95,13 @@ def last_shipped(ctx) -> dict[str, str]:
     """
     last = subprocess.run(["git", "-C", str(ctx.public), "log", "-1", "--format=%H", "--", OLD],
                           capture_output=True, text=True).stdout.strip()
+    text = SHIPPED
     for ref in (f"{last}:{OLD}", f"{last}^:{OLD}") if last else ():
         show = subprocess.run(["git", "-C", str(ctx.public), "show", ref], capture_output=True, text=True)
         if show.returncode == 0:
-            return {name: body for name, (_, body) in sections(show.stdout).items()}
-    return {}
+            text = show.stdout
+            break
+    return {name: body for name, _, body in sections(text)}
 
 
 def plan(ctx) -> list:
@@ -75,9 +114,22 @@ def plan(ctx) -> list:
     if OLD in ctx.local_edits(private):
         return [ctx.ask(f"your companion has uncommitted edits in {OLD}, which this splits: commit or "
                         "stash them, then run `flight-deck migrate`")]
+    text = (private / OLD).read_text(encoding="utf-8")
+    found = sections(text)
+    names = [name for name, _, _ in found]
+    clashing = list(dict.fromkeys(f"`## {heading}`" for name, heading, _ in found
+                                  if not name or names.count(name) > 1))
+    if clashing:
+        return [ctx.ask(f"in your companion's {OLD}, {', '.join(clashing)} would each need a file "
+                        "name of their own: rename them so they differ in plain letters, then run "
+                        "`flight-deck migrate`")]
+    if head_and_body(re.split(r"^## ", text, flags=re.M)[0])[1]:
+        return [ctx.ask(f"your companion's {OLD} has conventions above its first `##` heading, which "
+                        "belong to no stack: put them under one, such as `## Any language`, then run "
+                        "`flight-deck migrate`")]
     shipped = last_shipped(ctx)
     files = {}
-    for name, (heading, body) in sections((private / OLD).read_text(encoding="utf-8")).items():
+    for name, heading, body in found:
         platform = ctx.public / FOLDER / f"{name}.md"
         head, current = head_and_body(platform.read_text(encoding="utf-8")) if platform.is_file() \
             else (f"# {heading}", None)
@@ -95,9 +147,16 @@ def plan(ctx) -> list:
         ctx.remove(private, OLD)
 
     kept = ", ".join(rel.rsplit("/", 1)[1] for rel in files) or "no section: all are as shipped"
-    return [ctx.auto(f"companion: split {OLD} into {FOLDER}/, keeping {kept}", split),
-            ctx.auto("companion: committed the split (not pushed)",
-                     lambda: ctx.commit(private, COMMIT_MESSAGE))]
+    steps = [ctx.auto(f"companion: split {OLD} into {FOLDER}/, keeping {kept}", split),
+             ctx.auto("companion: committed the split (not pushed)",
+                      lambda: ctx.commit(private, COMMIT_MESSAGE))]
+    arriving = sorted(p.name for p in (ctx.public / FOLDER).glob("*.md") if p.stem not in names)
+    if arriving:
+        steps.append(ctx.tell(
+            f"your {OLD.rsplit('/', 1)[1]} had no section for {', '.join(arriving)}, so the platform's "
+            f"now reach you. To keep one out, put an empty file of that name in your companion's "
+            f"{FOLDER}/"))
+    return steps
 
 
 def left_uncommitted(ctx, private) -> list:
@@ -108,7 +167,7 @@ def left_uncommitted(ctx, private) -> list:
     """
     edits = ctx.local_edits(private)
     made = [rel for rel in edits if rel.startswith(FOLDER + "/")]
-    if OLD not in edits or not made:
+    if OLD not in edits:  # with nothing made too, when every section was as shipped
         return []
 
     def again() -> None:

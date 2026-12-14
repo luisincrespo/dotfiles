@@ -23,7 +23,7 @@ OLD, NEW = "maintain-dotfiles", "fd-land"
 COMMIT_MESSAGE = "Rename maintain-dotfiles to fd-land (flight-deck migration 0005)"
 
 _WATCH = re.compile(rf"(?<![\w-]){OLD} watch\b")
-_NAME = re.compile(rf"(?<![\w-]){OLD}(?![\w-])")
+_NAME = re.compile(rf"(?<![\w-]){OLD}(?![\w-]|\.[A-Za-z])")  # not a file named for it
 
 
 def rename_text(text: str) -> str:
@@ -83,8 +83,12 @@ def companion(ctx) -> list:
                         "then run `flight-deck migrate`")]
     move = (private / old).is_dir()
     rewrites = []
+    tracked = set(subprocess.run(["git", "-C", str(private), "ls-files", "-z"], capture_output=True,
+                                 text=True).stdout.split("\0"))
     for path in text_files(private):
         rel = path.relative_to(private).as_posix()
+        if rel not in tracked:
+            continue  # what git ignores, or hasn't been given, isn't the companion's to commit
         if rel.startswith(".githooks/"):
             continue  # the installer copies the platform's hooks over these
         if rename_text(path.read_text(encoding="utf-8")) != path.read_text(encoding="utf-8"):

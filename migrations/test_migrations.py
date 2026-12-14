@@ -9,6 +9,9 @@ from pathlib import Path
 _loader = SourceFileLoader("fd_prefix", str(Path(__file__).with_name("0001-fd-prefix.py")))
 fd_prefix = module_from_spec(spec_from_loader("fd_prefix", _loader))
 _loader.exec_module(fd_prefix)
+_loader = SourceFileLoader("fd_land", str(Path(__file__).with_name("0005-fd-land.py")))
+fd_land = module_from_spec(spec_from_loader("fd_land", _loader))
+_loader.exec_module(fd_land)
 
 
 class RenameTextTest(unittest.TestCase):
@@ -88,6 +91,20 @@ class RenameTextTest(unittest.TestCase):
         self.assertEqual(renamed, text)
         self.assertEqual(configured,
                          '"skills": ["fd-maintain", "fd-own"], "duties": ["the fd-maintain watch"]')
+
+class FdLandRenameTest(unittest.TestCase):
+    """0005's renamer: the landing skill's old name, and nothing named after it."""
+
+    def test_the_name_changes_but_a_file_named_for_it_doesnt(self) -> None:
+        # Arrange
+        text = "run /maintain-dotfiles. Its log is maintain-dotfiles.log; see skills/maintain-dotfiles/."
+
+        # Act
+        renamed = fd_land.rename_text(text)
+
+        # Assert
+        self.assertEqual(renamed, "run /fd-land. Its log is maintain-dotfiles.log; see skills/fd-land/.")
+
 
 if __name__ == "__main__":
     unittest.main()

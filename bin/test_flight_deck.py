@@ -782,6 +782,89 @@ class MigrateTest(unittest.TestCase):
         self.assertEqual(sh(self.private, "status", "--short"), "")
         self.assertIn("0004-conventions-per-stack", self.ran())
 
+    def test_a_split_that_kept_nothing_and_failed_to_commit_is_finished_by_the_next_run(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        write(self.private, CONVENTIONS, f"## TypeScript\n\n{SHIPPED_TYPESCRIPT}\n")
+        commit(self.private, "conventions")
+        with mock.patch.object(fd.Context, "commit", side_effect=RuntimeError("a hook refused it")):
+            first = fd.migrate(False, fd.Report())
+
+        # Act
+        stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        committed = sh(self.private, "ls-tree", "-r", "--name-only", "HEAD").split()
+        self.assertEqual((first, stuck), (["0004-conventions-per-stack"], []))
+        self.assertNotIn(CONVENTIONS, committed)
+        self.assertEqual(sh(self.private, "status", "--short"), "")
+
+    def test_conventions_above_the_first_heading_are_left_for_the_user(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        write(self.private, CONVENTIONS, "# Personal conventions\n\n- **Mine**: tabs.\n\n"
+              "## Go\n\n- **Errors**: wrapped.\n")
+        commit(self.private, "conventions")
+
+        # Act
+        stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        self.assertEqual(stuck, ["0004-conventions-per-stack"])
+        self.assertTrue((self.private / CONVENTIONS).exists())
+        self.assertFalse((self.private / CONVENTIONS_FOLDER).exists())
+
+    def test_two_headings_that_would_share_a_file_are_left_for_the_user(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        write(self.private, CONVENTIONS, "## C++\n\n- **Headers**: guarded.\n\n## C#\n\n- **Names**: Pascal.\n")
+        commit(self.private, "conventions")
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(stuck, ["0004-conventions-per-stack"])
+        self.assertIn("`## C++`, `## C#`", " ".join(report.needs_you))
+        self.assertTrue((self.private / CONVENTIONS).exists())
+
+    def test_the_stacks_a_copy_had_no_section_for_are_named_as_now_the_platforms(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        write(self.private, CONVENTIONS, "## TypeScript\n\n- **Mine**: a convention of my own.\n")
+        commit(self.private, "conventions")
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        told = " ".join(line for line in report.next_steps if line.startswith("0004"))
+        self.assertEqual(stuck, [])
+        for name in ("any-language.md", "product-copy.md", "react.md"):
+            self.assertIn(name, told)
+        self.assertNotIn("typescript.md", told)
+
+    def test_a_clone_without_the_one_files_history_still_knows_what_shipped(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        public = Path(self.tmp.name) / "public"
+        subprocess.run(["git", "init", "--quiet", str(public)], check=True)
+        write(public, f"{CONVENTIONS_FOLDER}/typescript.md",
+              f"# TypeScript\n\n> The note.\n\n{SHIPPED_TYPESCRIPT}\n- **Doc comments**: on exports.\n")
+        commit(public, "the folder alone, as a shallow clone has it")
+        write(self.private, CONVENTIONS, f"## TypeScript\n\n{SHIPPED_TYPESCRIPT}\n")
+        commit(self.private, "conventions")
+
+        # Act
+        with mock.patch.object(fd, "PUBLIC", public):
+            stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        self.assertEqual(stuck, [])
+        self.assertFalse((self.private / CONVENTIONS_FOLDER / "typescript.md").exists())
+
     def test_maintain_dotfiles_becomes_fd_land_across_the_machine(self) -> None:
         # Arrange
         self.past_the_skill_rename()
@@ -808,6 +891,23 @@ class MigrateTest(unittest.TestCase):
         self.assertEqual(json.loads((self.local / "config.json").read_text()),
                          {"note": "the fd-maintain watch, then fd-land"})
         self.assertIn("0005-fd-land", self.ran())
+
+    def test_files_git_ignores_in_the_companion_are_left_alone(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        write(self.private, ".gitignore", "scratch.md\n")
+        write(self.private, "notes.md", "land it with /maintain-dotfiles\n")
+        commit(self.private, "mine")
+        write(self.private, "scratch.md", "maintain-dotfiles, in a file git ignores\n")
+
+        # Act
+        stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        self.assertEqual(stuck, [])
+        self.assertEqual((self.private / "scratch.md").read_text(), "maintain-dotfiles, in a file git ignores\n")
+        self.assertEqual(sh(self.private, "show", "HEAD:notes.md"), "land it with /fd-land\n")
+        self.assertEqual(sh(self.private, "status", "--short"), "")
 
     def test_a_rename_whose_commit_failed_is_finished_by_the_next_run(self) -> None:
         # Arrange
