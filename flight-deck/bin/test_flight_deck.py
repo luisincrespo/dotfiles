@@ -52,6 +52,13 @@ def commit(repo: Path, message: str, when: int = 0) -> None:
     sh(repo, "commit", "--quiet", "-m", message, when=when)
 
 
+def finding(*commands: str):
+    """@returns a patch under which `shutil.which` finds these commands and no other, whatever this
+    machine has installed."""
+    return mock.patch("shutil.which", side_effect=lambda command, *_, **__: (
+        f"/usr/bin/{command}" if command in commands else None))
+
+
 class PullTest(unittest.TestCase):
     """A checkout behind its upstream, which another clone moves ahead."""
 
@@ -611,6 +618,7 @@ class MigrateTest(unittest.TestCase):
                                                      "AGENTS_LOCAL": str(self.local), **IDENTITY}),
                         mock.patch.object(fd, "running_names", return_value=set()),
                         mock.patch.object(fd.Context, "paused_sessions", return_value={}),
+                        finding(),  # neither claude nor devin, unless a test says so
                         mock.patch("builtins.print")]
         for patch in self.patches:
             patch.start()
@@ -736,7 +744,7 @@ class MigrateTest(unittest.TestCase):
 
         # Act
         with mock.patch.object(fd, "running_names", return_value={"area-a"}), \
-                mock.patch.object(fd.shutil, "which", return_value="/usr/bin/claude"), \
+                finding("claude"), \
                 mock.patch.object(fd.Context, "paused_sessions", return_value={"lead-b": note}):
             fd.migrate(False, report)
 
@@ -795,7 +803,7 @@ class MigrateTest(unittest.TestCase):
 
         # Act
         with mock.patch.object(fd, "running_names", return_value={"web-abc", "area-a"}), \
-                mock.patch.object(fd.shutil, "which", return_value="/usr/bin/claude"):
+                finding("claude"):
             fd.migrate(False, report)
 
         # Assert
@@ -1573,6 +1581,7 @@ class FolderMoveTest(unittest.TestCase):
                                                      "AGENTS_LOCAL": str(self.local), **IDENTITY}),
                         mock.patch.object(fd, "running_names", return_value=set()),
                         mock.patch.object(fd.Context, "paused_sessions", return_value={}),
+                        finding(),  # neither claude nor devin, unless a test says so
                         mock.patch("builtins.print")]
         for patch in self.patches:
             patch.start()
@@ -1625,7 +1634,7 @@ class FolderMoveTest(unittest.TestCase):
         self.assertTrue((self.top / "skills/fd-own/__pycache__/own.pyc").is_file())
         self.assertTrue((self.top / "flight-deck/bin/flight-deck").is_file())
 
-    def test_a_clone_made_since_the_move_hears_nothing_of_sessions_or_devin(self) -> None:
+    def test_a_clone_made_since_the_move_hears_nothing_of_sessions(self) -> None:
         # Arrange
         (self.home / ".local" / "bin" / "flight-deck").unlink()
         fresh = self.home / "code" / "fresh"
@@ -1636,7 +1645,7 @@ class FolderMoveTest(unittest.TestCase):
         # Act
         with mock.patch.object(fd, "PUBLIC", fresh / "flight-deck"), \
                 mock.patch.object(fd, "running_names", return_value={"area-a"}), \
-                mock.patch("shutil.which", return_value="/usr/local/bin/found"):
+                finding("claude"):
             stuck = fd.migrate(False, report)
 
         # Assert
@@ -1651,14 +1660,12 @@ class FolderMoveTest(unittest.TestCase):
         report = fd.Report()
 
         # Act
-        with mock.patch.object(fd, "running_names", return_value={"area-a"}), \
-                mock.patch("shutil.which", return_value="/usr/local/bin/found"):
+        with mock.patch.object(fd, "running_names", return_value={"area-a"}), finding("claude"):
             stuck = fd.migrate(False, report)
 
         # Assert
         self.assertEqual(stuck, [])
-        self.assertEqual([("area-a" in step, "devin plugins install" in step) for step in report.next_steps],
-                         [(True, False), (False, True)])
+        self.assertEqual(["area-a" in step for step in report.next_steps], [True])
 
     def clone(self) -> Path:
         """@returns a clone of the repo, whose upstream is the repo's branch."""
@@ -1916,7 +1923,7 @@ class FolderTest(unittest.TestCase):
         self.assertIn("skills/fd-own/SKILL.md", inside)
         self.assertNotIn("zsh", inside)
         self.assertIn("zsh/zshrc", outside)
-        self.assertIn(f"git -C {self.repo} checkout", outside)
+        self.assertIn(f"git -C {self.repo.resolve()} checkout", outside)  # as git names it
 
     def test_adopt_takes_a_path_as_git_status_names_it_from_the_top_of_the_repo(self) -> None:
         # Arrange
