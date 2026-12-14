@@ -406,8 +406,9 @@ that doesn't compile costs the author a CI round and the comment its credibility
   person on the PR, not the merge. That matters beyond attribution: in a bot-fix-bot loop each agent
   patch draws the next finding, so "every finding got fixed" is not convergence and a quiet bot is
   not a ready change. Once a shared module has several agent patches, recommend reading the whole
-  delta as one change, and name the mechanism the patches keep working around: asking to remove it
-  ends the loop, where reviewing the next patch only draws the next finding. An author who's away
+  delta as one change, and name the mechanism the patches keep working around: asking to remove it,
+  at every site the module uses it and not only the one the latest finding hit, ends the loop, where
+  reviewing the next patch only draws the next finding. An author who's away
   can still have an agent pushing under their account, so when the user takes over such a branch,
   fetch right before every push and fold in what landed rather than duplicating it.
 - Report what's done and what (if anything) was missed. Don't invent issues to seem thorough — but
@@ -442,7 +443,9 @@ that doesn't compile costs the author a CI round and the comment its credibility
   verdict as a check rather than a comment (a bot review that blocks merge): its pass or fail
   is a reviewer's answer, so it goes in the signature. When an API call fails, skip that poll
   instead of emitting a placeholder, which would fire twice (piped into `sort` or `awk`, a failed
-  call's error body passes as data unless the script sets `pipefail`). A Monitor expires after 30
+  call's error body passes as data unless the script sets `pipefail`). Give each call a timeout of
+  its own, so one that hangs skips the poll too: a hung call freezes the watch with no error and no
+  wake (`fd-pr-babysit`'s *Monitor signature* says how for `gh`). A Monitor expires after 30
   minutes at most, so re-arm it on each expiry — waiting on an answer included, rather than
   swapping it for a slow timer — and end any interactive turn about this PR by re-arming too: a
   conversation replaces the turn that would have done it. A Monitor also dies with the session.

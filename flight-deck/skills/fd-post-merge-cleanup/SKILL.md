@@ -125,7 +125,7 @@ Killing a Bazel server loses nothing — the disk cache lives in `~/Library/Cach
 **Enough open file descriptors will make removal fail partway.** `git worktree remove` reports `Too many open files in system` and leaves the directory behind, deregistered but intact — and `rm -rf` then also fails. That is a *system-wide* limit, so the cause is usually not this repo: check `lsof | awk '{print $1}' | sort | uniq -c | sort -rn | head` before blaming the worktree. Fix the hog, then retry — do not force-delete around it.
 
 ## Step 4: Delete the local branch
-**Still checked out in a worktree you kept** (Step 3)? Leave it: `branch -D` refuses a checked-out branch, and moving that checkout isn't this skill's job. With `--task-slug`, mark the unit `branch_left: true` in the ledger and say so. The **last** unit's cleanup deletes every `branch_left` branch the same way, once the worktree is gone or they're no longer checked out: each is confirmed merged already.
+**Still checked out in a worktree you kept** (Step 3)? Leave it: `branch -D` refuses a checked-out branch, and moving that checkout isn't this skill's job. With `--task-slug`, mark it left in the ledger (`../fd-deliver/ledger.py unit <ledger> <source_branch> merged --branch-left`) and say so. The **last** unit's cleanup deletes every `branch_left` branch the same way, once the worktree is gone or they're no longer checked out: each is confirmed merged already.
 
 If it still exists (`git -C <main_root> show-ref --verify --quiet refs/heads/<source_branch>`): `git -C <main_root> branch -D <source_branch>` (the merge is confirmed on the server, so `-D` is correct even if `<main_root>` hasn't pulled the merge commit).
 

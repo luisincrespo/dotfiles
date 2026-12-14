@@ -350,6 +350,22 @@ class UnitTest(LedgerTestCase):
         self.assertIn("already", said)
         self.assertEqual(path.stat().st_mtime_ns, before)
 
+    def test_only_a_merged_units_branch_is_left_for_the_last_cleanup(self) -> None:
+        # Arrange
+        path = self.seed("t", units=[unit(1, "merged", pr_number=12), unit(2, "open", pr_number=13)])
+
+        # Act
+        left = ledger.move_unit(path, "1", "merged", None, branch_left=True)
+        again = ledger.move_unit(path, "1", "merged", None, branch_left=True)
+        unmerged = ledger.move_unit(path, "2", "open", None, branch_left=True)
+
+        # Assert
+        self.assertEqual([code for code, _ in (left, again, unmerged)], [0, 0, 1])
+        self.assertIn("already", again[1])
+        self.assertEqual(json.loads(path.read_text())["units"],
+                         [unit(1, "merged", pr_number=12, branch_left=True),
+                          unit(2, "open", pr_number=13)])
+
     def test_a_new_units_branch_is_recorded_then_finds_it(self) -> None:
         # Arrange
         path = self.seed("t", units=[{"id": 1, "branch": None, "status": "pending"}])

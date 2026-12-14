@@ -10,9 +10,10 @@ a comment, applying a fix, or repeating it in a commit message or PR description
   saying so, including the other branches of a stack. A claim that every reader ignores a value is
   one too: enumerate every query of that data, not just the shared builders, since a direct lookup
   bypasses the filter; and when the filter needs a new input, check each caller passes it.
-- **Covered elsewhere** (by a follow-up or the base branch): check the order things ship in, since a
-  fix landing after the risky window doesn't close it, and whether this change removed an invariant
-  the base-branch logic relied on.
+- **Covered elsewhere** (by a follow-up, a ticket or the base branch): open the ticket and confirm
+  it names this gap, since one for nearby work reads like coverage and isn't. Then check the order
+  things ship in, since a fix landing after the risky window doesn't close it, and whether this
+  change removed an invariant the base-branch logic relied on.
 - **Equivalence** (that nothing observable changes): check side-effect ordering separately from
   rendered output. When a change alters how many rows stand for one thing, check every reader that
   iterates them, inside the diff or not: work fanned out per row shrinks with it. Offering an
@@ -62,9 +63,11 @@ a comment, applying a fix, or repeating it in a commit message or PR description
   and trace the whole path rather than stopping at the one suspect it names. Ruling that suspect out
   is not the same as finding the cause, and a misattributed cause ships as documentation and
   invalidates the test plan built on it.
-- **Rarity** (that a case needs the same input to repeat): walk the recovery path after a failure
-  the change already admits. A retry is how the same input comes back, so the case that looks rare
-  is often the recovery path.
+- **Rarity or unreachability** (that a case is rare, or that an input can't happen): list what can
+  produce the input, each option a control offers and each shape the schema accepts, rather than
+  the one flow you pictured: it's the claim a second opinion's findings get wrongly cut on.
+  Then walk the recovery path after a failure the change already admits. A retry is how the same
+  input comes back, so the case that looks rare is often the recovery path.
 - **Protection** (that a test guards a fix): check that it would fail if the bug came back, by
   walking the fixture through the broken version of the code. A bot saying a test proves something
   is a claim, not evidence. A bug fix with no test that would fail without it is a finding too. A

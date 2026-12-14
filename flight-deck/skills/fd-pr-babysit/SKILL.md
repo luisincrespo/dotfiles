@@ -156,10 +156,13 @@ running *count*: both flap on their own (GitHub recomputes merge state unprompte
 permanently `BLOCKED`), each flip burning a wakeup on nothing. Resist widening any of these "so
 nothing is missed": every false wake is churn, and the skipped/neutral check states are the usual
 way in. When any API call in the loop fails, **skip the cycle** rather than substituting a
-placeholder: it changes the signature and fires twice, once out and once back. A re-armed Monitor
-compares with the last signature the previous one saw, kept in a file beside the PR's state file,
-not with its own first poll: taking that poll as a silent baseline sleeps through whatever changed
-between the two.
+placeholder: it changes the signature and fires twice, once out and once back. Give each call a
+timeout of its own, so one that hangs skips the cycle too: a hung call freezes the watch with no
+error and no wake. `gh` has none and ignores `SIGALRM`, so an `alarm` wrapper won't stop it: run it
+in the background beside a sleeper that sends it `TERM`, with the sleeper's output sent to
+`/dev/null` so it doesn't hold a `$(…)` open. A re-armed Monitor compares with the last signature
+the previous one saw, kept in a file beside the PR's state file, not with its own first poll: taking
+that poll as a silent baseline sleeps through whatever changed between the two.
 
 **Re-arm on every turn, not just loop turns.** An interactive exchange replaces the turn that would
 have called `ScheduleWakeup`, so a conversation silently ends the watch, and the longer the

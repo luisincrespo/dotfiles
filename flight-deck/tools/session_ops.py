@@ -1,8 +1,9 @@
 """What Flight Deck does with a harness's sessions, whatever the harness.
 
 `flight-deck catch-up` brings sessions started before a breaking change up to date: it lists them,
-and stops, starts, resumes, renames and carries the pin of the ones it catches up. Those are the
-operations here. Each harness that has sessions outliving a turn implements them in
+and stops, starts, resumes, renames and carries the pin of the ones it catches up. `flight-deck
+status` names the ones running an older version of the harness than the one installed. Those are
+the operations here. Each harness that has sessions outliving a turn implements them in
 `tools/<harness>/sessions.py`, as a `Harness` class with the `COMMAND` that tells it's installed.
 It implements what the harness has; an operation it lacks keeps the version below, which does
 nothing and says so, so a procedure built on them still runs and reports what it couldn't do.
@@ -32,11 +33,14 @@ class Session:
     running: bool
     """Whether a process runs it now."""
     busy: bool
-    """Whether it's in the middle of a turn."""
+    """Whether it isn't idle: in the middle of a turn, or busy by its harness's own account."""
     pinned: bool
     """Whether the user pinned it in the harness's list of sessions."""
     note: Optional[Path] = None
     """Its end-of-day note (`fd-eod`), while it's paused for the day."""
+    version: Optional[str] = None
+    """The version of the harness its process runs; None when no process runs it, or the harness
+    can't tell."""
 
     @property
     def paused(self) -> bool:
@@ -70,6 +74,14 @@ class Sessions:
     def this_session(self) -> str:
         """@returns the id of the session running this code; "" outside one."""
         return ""
+
+    def installed_version(self) -> Optional[str]:
+        """@returns the version of the harness installed here, which a session started now runs;
+        None when the harness can't tell.
+
+        @raises RuntimeError: when it can, but asking failed.
+        """
+        return None
 
     def stop(self, session: Session, dry: bool = False) -> Outcome:
         """Stop a session, keeping what it needs to be resumed."""

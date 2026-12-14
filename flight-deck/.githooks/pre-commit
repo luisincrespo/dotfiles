@@ -99,7 +99,7 @@ VERBS='asked|approved|flagged|replied|said|wanted|proposed|corrected|noticed|poi
 # Capitalized words that open a sentence and are not people. Without these, "Also cut
 # the preamble" reads as a person named Also. A real name will never be on this list,
 # so it narrows nothing that matters — extend it as new ones turn up.
-NOT_NAMES='Also|And|But|For|Not|Now|Here|There|Then|This|That|These|Those|They|Their|We|You|She|Both|Each|Every|Everyone|Someone|Nobody|One|First|Second|Later|Again|Still|Even|Only|Just|What|When|Where|Which|Who|Why|How|Most|Some|Any|All|Before|After|Once|Instead|Rather|Better|Worse|Same|Note|Keep|Drop|Same'
+NOT_NAMES='Also|And|But|Fix|For|Not|Now|Here|There|Then|This|That|These|Those|They|Their|We|You|She|Both|Each|Every|Everyone|Someone|Nobody|One|First|Second|Later|Again|Still|Even|Only|Just|What|When|Where|Which|Who|Why|How|Most|Some|Any|All|Before|After|Once|Instead|Rather|Better|Worse|Same|Note|Keep|Drop|Same'
 if [[ -r "$ROSTER" ]]; then
   KNOWN="$(cat "$ROSTER" "$LOCAL_ROSTER" 2>/dev/null | grep -vE '^[[:space:]]*(#|$)' | sed 's/[[:space:]]*$//' | tr 'A-Z' 'a-z')"
   known() { printf '%s\n' "$KNOWN" | grep -qxF "$(printf '%s' "$1" | tr 'A-Z' 'a-z')"; }

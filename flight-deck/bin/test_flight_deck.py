@@ -70,10 +70,11 @@ def tearDownModule() -> None:
 
 
 def session(name: str, job: str = "", running: bool = True, busy: bool = False,
-            pinned: bool = False, note: Optional[Path] = None, cwd: Path = Path("/work")):
+            pinned: bool = False, note: Optional[Path] = None, cwd: Path = Path("/work"),
+            version: Optional[str] = None):
     """@returns a session as a harness lists it."""
     return ops.Session(name=name, job=job or f"job-{name}", session_id=f"sid-{name}", cwd=cwd,
-                       running=running, busy=busy, pinned=pinned, note=note)
+                       running=running, busy=busy, pinned=pinned, note=note, version=version)
 
 
 def finding(*commands: str):
@@ -1661,8 +1662,9 @@ class FakeSessions(ops.Sessions):
 
     harness = "the fake harness"
 
-    def __init__(self, listed: Optional[list], me: str = "", refuse: tuple = ()) -> None:
-        self.listed, self.me, self.refuse = listed, me, refuse
+    def __init__(self, listed: Optional[list], me: str = "", refuse: tuple = (),
+                 installed: Optional[str] = None) -> None:
+        self.listed, self.me, self.refuse, self.installed = listed, me, refuse, installed
         self.calls: list[tuple] = []
 
     def list(self) -> Optional[list]:
@@ -1670,6 +1672,9 @@ class FakeSessions(ops.Sessions):
 
     def this_session(self) -> str:
         return self.me
+
+    def installed_version(self) -> Optional[str]:
+        return self.installed
 
     def did(self, what: str, dry: bool, *args) -> ops.Outcome:
         self.calls.append((what, *args, dry))
@@ -1887,6 +1892,67 @@ class CatchUpTest(unittest.TestCase):
         # Assert
         self.assertTrue(note.exists())
         self.assertIn("the fake harness can't list its sessions", "\n".join(report.needs_you))
+
+
+class SessionsBehindTest(unittest.TestCase):
+    """The sessions on an older harness than the one installed, which `status` names."""
+
+    def test_only_busy_sessions_on_an_older_version_are_named_not_idle_current_or_this_one(
+            self) -> None:
+        # Arrange
+        harness = FakeSessions([session("shop-billing", busy=True, version="2.1.340"),
+                                session("air-boss", busy=True, version="2.1.346"),
+                                session("idle-task", version="2.1.340"),
+                                session("current", busy=True, version="2.1.347"),
+                                session("unknown", busy=True),
+                                session("stopped", running=False, busy=True, version="2.1.340"),
+                                session("me", busy=True, version="2.1.340")],
+                               me="job-me", installed="2.1.347")
+
+        # Act
+        lines = fd.sessions_behind(harness)
+
+        # Assert
+        self.assertEqual(lines, ["session(s) on an older the fake harness than the installed "
+                                 "2.1.347: air-boss (2.1.346), shop-billing (2.1.340). Once you "
+                                 "say go, the Air Boss moves them onto it with `/fd-respawn "
+                                 "--all`: a restart cuts off what each is doing"])
+
+    def test_versions_compare_as_numbers_not_as_text(self) -> None:
+        # Arrange
+        behind = FakeSessions([session("task", busy=True, version="2.1.99")], installed="2.1.100")
+        ahead = FakeSessions([session("task", busy=True, version="2.1.100")], installed="2.1.99")
+
+        # Act
+        lines = (fd.sessions_behind(behind), fd.sessions_behind(ahead))
+
+        # Assert
+        self.assertEqual(len(lines[0]), 1)
+        self.assertIn("task (2.1.99)", lines[0][0])
+        self.assertEqual(lines[1], [])
+
+    def test_a_harness_that_cant_tell_the_installed_version_gets_no_line(self) -> None:
+        # Arrange
+        harness = FakeSessions([session("task", busy=True, version="2.1.340")])
+
+        # Act
+        lines = fd.sessions_behind(harness)
+
+        # Assert
+        self.assertEqual(lines, [])
+
+    def test_a_version_check_that_fails_says_so(self) -> None:
+        # Arrange
+        class Failing(FakeSessions):
+            def installed_version(self) -> Optional[str]:
+                raise RuntimeError("`claude --version` failed: exit code 1")
+
+        # Act
+        lines = fd.sessions_behind(Failing([session("task", busy=True, version="2.1.340")]))
+
+        # Assert
+        self.assertEqual(lines, ["couldn't tell which sessions run an older the fake harness than "
+                                 "the one installed: `claude --version` failed: exit code 1"])
 
 
 class FolderMoveTest(unittest.TestCase):

@@ -20,7 +20,8 @@ that needs a decision, listing it under "Needs you" instead. In order, it:
    private rules file dropped;
 6. resumes the standing roles that ran on this machine before (the Air Boss among them), each
    only when no session already holds it: Claude Code only, since the others have no background
-   sessions.
+   sessions; and names the running ones on an older Claude Code than the one installed, for the Air
+   Boss to restart once you say.
 
 Usage:
     flight-deck start [--no-pull] [--dry-run]   set up or resume (`flight-deck --start` too)
@@ -922,6 +923,48 @@ def undriven_tasks(paused_sessions: Optional[set[str]] = None,
             "and how to pick it up"]
 
 
+def sessions_behind(ops=None) -> list[str]:
+    """Name the running sessions on an older version of their harness than the one installed.
+
+    Only a restart moves one onto the new version, and it cuts off what the session is doing, so
+    the user says when. An idle one is left out: Claude Code moves those by itself. So is the
+    session running this, which `/fd-respawn --all` leaves out too.
+
+    @param ops: the harness's session operations; this machine's when None.
+    @returns one line naming them, or saying why it couldn't tell; none when none are behind,
+        or the harness can't tell the version installed.
+    """
+    ops = ops or session_ops()
+    try:
+        installed = ops.installed_version()
+        found = ops.list() if installed else None
+    except RuntimeError as error:
+        return [f"couldn't tell which sessions run an older {ops.harness} than the one installed: "
+                f"{error}"]
+    newest = version_numbers(installed)
+    if newest is None or not found:
+        return []
+    me = ops.this_session()
+    working = [(s, version_numbers(s.version)) for s in found
+               if s.running and s.busy and s.job != me]
+    behind = sorted((s for s, numbers in working if numbers is not None and numbers < newest),
+                    key=lambda s: s.name)
+    if not behind:
+        return []
+    return [f"session(s) on an older {ops.harness} than the installed {installed}: "
+            f"{', '.join(f'{s.name} ({s.version})' for s in behind)}. Once you say go, the Air "
+            "Boss moves them onto it with `/fd-respawn --all`: a restart cuts off what each is "
+            "doing"]
+
+
+def version_numbers(version: Optional[str]) -> Optional[tuple[int, ...]]:
+    """@returns a version's numbers, which order versions as numbers do, so 2.1.99 comes before
+    2.1.100; None when it's missing or isn't numbers between dots."""
+    if not version or not re.fullmatch(r"\d+(?:\.\d+)*", version):
+        return None
+    return tuple(map(int, version.split(".")))
+
+
 def rules_files() -> set[Path]:
     """@returns the files the rules sessions start with are built from, in both repos."""
     return {(PUBLIC / "AGENTS.md").resolve(), (private_root() / "AGENTS.yours.md").resolve()}
@@ -1784,6 +1827,7 @@ def main(argv: list[str]) -> int:
         report.next_steps += uploads_behind(local_dir()) + undriven_tasks() + lessons_waiting(local_dir())
     if command in {"start", "status"}:
         resume(dry, report, start=command == "start")
+        report.next_steps += sessions_behind()
         found = [name for name, has in harnesses().items() if has]
         report.done.append(f"harnesses here: {', '.join(found) or 'none found'}")
     if command == "start":

@@ -16,9 +16,10 @@ Usage:
     ledger.py list [--all] [--project <url>] [--json]
                                         the open tasks (--all: finished ones too), each with who
                                         holds it and how to resume it
-    ledger.py unit <ledger> <unit> <status> [--pr <number>] [--branch <branch>]
+    ledger.py unit <ledger> <unit> <status> [--pr <number>] [--branch <branch>] [--branch-left]
                                         move a unit, named by its id or branch, to a status,
-                                        recording its PR and branch
+                                        recording its PR and branch; --branch-left marks a merged
+                                        unit's branch as left for the last unit's cleanup to delete
     ledger.py landed <ledger>           whether this is the end of the task's merges: no unit in
                                         flight, and at least one merged
     ledger.py close <ledger>            finish the task: `phase` done, and the ledger deleted
@@ -356,10 +357,13 @@ def find_unit(ledger: dict, name: str, pr: Optional[int]) -> Optional[dict]:
 
 @changing()
 def move_unit(path: Path, name: str, status: str, pr: Optional[int],
-              branch: Optional[str] = None) -> tuple[int, str]:
+              branch: Optional[str] = None, branch_left: bool = False) -> tuple[int, str]:
     """Move a unit to `status`, as `MOVES` allows, recording its PR and branch when given.
 
     @param name: the unit's id, or its branch.
+    @param branch_left: mark the unit `branch_left`, its merged branch still checked out in a kept
+        worktree, for the last unit's cleanup to delete. Only a merged unit takes it, since that
+        cleanup deletes the branch without checking it again.
     @returns the exit code, and what to say.
     """
     ledger = read(path)
@@ -374,7 +378,10 @@ def move_unit(path: Path, name: str, status: str, pr: Optional[int],
         return 1, f"{label} is PR {number}, not {pr}"
     if status in ("open", "merged") and pr is None and number is None:
         return 1, f"{label} has no PR to be {status}: pass --pr"
-    if status == was and (pr is None or pr == number) and branch in (None, unit.get("branch")):
+    if branch_left and status != "merged":
+        return 1, f"{label} would be {status}: only a merged unit's branch is left for the last cleanup"
+    if status == was and (pr is None or pr == number) and branch in (None, unit.get("branch")) \
+            and (not branch_left or unit.get("branch_left")):
         return 0, f"{label} is already {status}"
     if status != was and status not in MOVES.get(was, SETTLED):
         return 1, f"{label} can't go from {was} to {status}"
@@ -383,8 +390,11 @@ def move_unit(path: Path, name: str, status: str, pr: Optional[int],
         unit["pr_number"] = pr
     if branch is not None:
         unit["branch"] = branch
+    if branch_left:
+        unit["branch_left"] = True
     write(path, ledger)
-    return 0, f"{label}: {was} -> {status}" + (f" (PR {pr})" if pr is not None and pr != number else "")
+    return 0, (f"{label}: {was} -> {status}" + (f" (PR {pr})" if pr is not None and pr != number else "")
+               + ("; its branch is left for the last unit's cleanup" if branch_left else ""))
 
 
 def in_flight(ledger: dict) -> list[str]:
@@ -606,6 +616,7 @@ def main(argv: list[str]) -> int:
     unit_.add_argument("status", choices=sorted(MOVES))
     unit_.add_argument("--pr", type=int)
     unit_.add_argument("--branch")
+    unit_.add_argument("--branch-left", action="store_true")
     for name in ("landed", "close"):
         commands.add_parser(name).add_argument("ledger")
     args = parser.parse_args(argv)
@@ -638,7 +649,7 @@ def main(argv: list[str]) -> int:
             return 0
         path = resolve(args.ledger)
         if args.command == "unit":
-            code, said = move_unit(path, args.unit, args.status, args.pr, args.branch)
+            code, said = move_unit(path, args.unit, args.status, args.pr, args.branch, args.branch_left)
             share = False
         elif args.command == "landed":
             (code, said), share = landed(read(path)), False

@@ -1,11 +1,13 @@
-"""Claude Code's session operations: all six that `tools/session_ops.py` describes.
+"""Claude Code's session operations: all those `tools/session_ops.py` describes.
 
 Its sessions are the rows of `claude agents --json --all` with `kind` "background"; a stopped or
 finished one has `state` "done". Each has a job folder, `~/.claude/jobs/<id>/`, whose `state.json`
 records the folder it was launched in (`cwd`). The listing's `cwd` follows an `EnterWorktree`, so a
 resume runs from the job's. Paused for the day means the job folder holds `fd-eod`'s note,
 `tmp/eod-resume.md`. A session starts or resumes in the background only in a folder the user
-trusted, as `~/.claude.json` records it, keyed on a repo's top for a folder inside one.
+trusted, as `~/.claude.json` records it, keyed on a repo's top for a folder inside one. The
+version a session runs is its process's binary, `…/claude/versions/<version>`, which `lsof` names:
+the job's `state.json` keeps the one it started on (`cliVersion`), which a respawn doesn't rewrite.
 
 The records Claude Code doesn't document are each written by one script, which this runs: the
 session's name by `fd-session-name`'s `name.py`, the pins by its `pin.py`. Seen on 2.1.346.
@@ -33,8 +35,15 @@ SCRIPTS = Path(__file__).resolve().parent / "skills" / "fd-session-name"
 _STARTED = re.compile(r"backgrounded\W+([0-9a-f]{6,})\b")
 """What `claude --bg` prints as it starts or resumes a session: `backgrounded · <id> · <name>`."""
 
+_VERSION = re.compile(r"/claude/versions/([^/\s]+)")
+"""Where a Claude Code binary's path says its version."""
+
 Runner = Callable[[list[str], Optional[Path]], subprocess.CompletedProcess]
 """Runs `claude` with the arguments, in the folder when one's given."""
+
+ProgramFiles = Callable[[list[str]], str]
+"""Says which program files the processes with these ids run, as `lsof -Fn` does: a `p<id>` line
+for each, then an `n<path>` line per file."""
 
 
 def run_claude(args: list[str], cwd: Optional[Path]) -> subprocess.CompletedProcess:
@@ -43,16 +52,28 @@ def run_claude(args: list[str], cwd: Optional[Path]) -> subprocess.CompletedProc
                           timeout=120)
 
 
+def lsof_program_files(pids: list[str]) -> str:
+    """Ask `lsof` which program files the processes run: the `ProgramFiles` outside tests. "" when
+    it isn't installed or doesn't answer, so no session's version is known."""
+    try:
+        return subprocess.run(["lsof", "-p", ",".join(pids), "-a", "-d", "txt", "-Fn"],
+                              capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
 class Harness(Sessions):
     """Claude Code's background sessions."""
 
     harness = "Claude Code"
 
-    def __init__(self, home: Optional[Path] = None, claude: Runner = run_claude) -> None:
+    def __init__(self, home: Optional[Path] = None, claude: Runner = run_claude,
+                 program_files: ProgramFiles = lsof_program_files) -> None:
         self.home = home or Path.home()
         self.config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or self.home / ".claude")
         self.jobs = self.config / "jobs"
         self.claude = claude
+        self.program_files = program_files
 
     def list(self) -> Optional[list[Session]]:
         run = self.claude(["agents", "--json", "--all"], None)
@@ -63,12 +84,13 @@ class Harness(Sessions):
         if not isinstance(rows, list):
             raise RuntimeError(f"`claude agents` failed: {said(run)}")
         pins = self.pinned()
+        rows = [row for row in rows if row.get("kind") == "background"
+                and (row.get("state") or row.get("status")) != "done"
+                and re.fullmatch(r"[\w-]+", row.get("id") or "")]
+        versions = self.versions([str(row["pid"]) for row in rows if row.get("pid")])
         found = []
         for row in rows:
-            job = row.get("id") or ""
-            if (row.get("kind") != "background" or (row.get("state") or row.get("status")) == "done"
-                    or not re.fullmatch(r"[\w-]+", job)):
-                continue
+            job = row["id"]
             try:
                 state = json.loads((self.jobs / job / "state.json").read_text(encoding="utf-8"))
             except (OSError, ValueError):
@@ -80,12 +102,36 @@ class Harness(Sessions):
                 cwd=Path(state.get("cwd") or row.get("cwd") or self.home),
                 running=bool(row.get("pid")),
                 busy=row.get("state") == "working" or row.get("status") == "busy",
-                pinned=job in pins, note=note if note.is_file() else None))
+                pinned=job in pins, note=note if note.is_file() else None,
+                version=versions.get(str(row.get("pid")))))
+        return found
+
+    def versions(self, pids: list[str]) -> dict[str, str]:
+        """@returns the Claude Code version each process runs, by its id, from its binary's path;
+        one whose binary isn't a Claude Code version is left out."""
+        if not pids:
+            return {}
+        found: dict[str, str] = {}
+        pid = ""
+        for line in self.program_files(pids).splitlines():
+            if line.startswith("p"):
+                pid = line[1:]
+                continue
+            version = _VERSION.search(line) if line.startswith("n") else None
+            if version:
+                found.setdefault(pid, version[1])
         return found
 
     def this_session(self) -> str:
         job_dir = os.environ.get("CLAUDE_JOB_DIR")
         return Path(job_dir).name if job_dir else ""
+
+    def installed_version(self) -> Optional[str]:
+        run = self.claude(["--version"], None)
+        words = run.stdout.split() if run.returncode == 0 else []
+        if not words:
+            raise RuntimeError(f"`claude --version` failed: {said(run)}")
+        return words[0]
 
     def stop(self, session: Session, dry: bool = False) -> Outcome:
         what = f"{session.name} ({session.job})"

@@ -3,10 +3,10 @@ name: fd-maintain
 description: >-
   The flight deck's upkeep, run by the Air Boss as a watch. Each round lands what's pending in
   Flight Deck and its companion through fd-land, folds in the lessons and voice corrections waiting
-  in its inboxes, and offers to refresh chat-app copies that fell behind; on an idle round it trims
-  whichever skill has grown most, reading the week's usage first. Use to keep the flight deck
-  current and lean, or when the Air Boss takes up its duty. Watches by default (`--once` for a
-  single round). To land a change now without the upkeep, use fd-land.
+  in its inboxes, and offers to refresh chat-app copies and restart sessions that fell behind; on
+  an idle round it trims whichever skill has grown most, reading the week's usage first. Use to
+  keep the flight deck current and lean, or when the Air Boss takes up its duty. Watches by default
+  (`--once` for a single round). To land a change now without the upkeep, use fd-land.
 allowed-tools:
   - Read
   - Grep
@@ -108,13 +108,17 @@ copy.
 
 It found nothing to land and held nothing → the round is idle: Step 5.
 
-## Step 3 — Check the uploaded copies
+## Step 3 — Check what fell behind
 
 One goes stale silently. `bin/flight-deck status` lists, under *Next*, each copy in a chat app
 (`~/.agents/local/state/chat-uploads.json`) uploaded more than its `refresh_after_days` ago whose
 skill has changed since. Say so in one line of the round's summary and offer to run its surface's
 `uploader`, at most once a day: record `reminded_on` in that entry. Only the user's go-ahead starts
 an upload.
+
+It also names the busy sessions on an older Claude Code than the installed one. Offer to run
+`/fd-respawn --all` once per installed version, recording the version offered in the role's notes
+so a later round asks only for a newer one. Only the user's go-ahead starts it.
 
 ## Step 4 — Capture learnings (self-educate)
 

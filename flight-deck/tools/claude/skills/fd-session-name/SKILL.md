@@ -24,5 +24,6 @@ applies to Claude Code, and stop.
 The name lives in a record Claude Code doesn't document, so the dashboard can stop showing it after
 an update. When the printed line says it was set but the dashboard shows the old name, fix
 `name.py`, the one place that writes it. The pins (`~/.claude/jobs/pins.json`) are the same kind of
-record: `pin.py` is the one place that writes them, carrying a session's pin to the one that
-replaces it (`fd-own` Step 6, `flight-deck catch-up`).
+record: `pin.py` is the one place that writes them, pinning a role's session when it takes the role
+(`fd-own` Step 0) and carrying a session's pin to the one that replaces it (`fd-own` Step 6,
+`flight-deck catch-up`).
