@@ -1064,6 +1064,11 @@ def drift(dry: bool, report: Report, detail: bool) -> None:
             report.done.append(f"{len(edits)} local edit(s) in the dotfiles repo, which the Air Boss "
                                "(its fd-maintain watch) lands")
         else:
+            if who is None:
+                report.needs_you.append(
+                    "`flight_deck.mode` isn't set, so these edits count as made to someone else's "
+                    "platform, which only ever pulls. If this public repo is yours, set it to "
+                    "`maintainer` in ~/.agents/local/config.json, and the Air Boss lands them")
             prefix = out(PUBLIC, "rev-parse", "--show-prefix")
             drift_in_platform([path[len(prefix):] for path in edits if path.startswith(prefix)],
                               report)
