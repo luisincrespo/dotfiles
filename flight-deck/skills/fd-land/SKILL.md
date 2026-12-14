@@ -96,6 +96,13 @@ Note each repo's `HEAD` first: Steps 6 and 7 act on what the round brought in or
 catches this machine's own files up with it, saying what it did. It stops on what needs the user;
 pass that on, and don't run Step 6 until it's done.
 
+A rewritten upstream can bring back what the rewrite took out. The fetch reports a force-push as
+`(forced update)`, and `git reflog @{u}` keeps one an earlier fetch saw, as `forced-update`. After
+one, `git log --oneline @{u}..HEAD` lists what a merge would keep from here. If that holds more than
+this machine's own unpushed work, the rest is the history the rewrite replaced: don't pull, since a
+merge brings it back and the next push publishes it again. Stop and ask the user.
+`flight-deck start` refuses that pull too.
+
 Clean, nothing to push, and nothing pulled → stop: nothing to land. That is the common outcome. A
 pull with nothing else → Step 6.
 

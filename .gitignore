@@ -10,3 +10,8 @@ __pycache__/
 # Where the platform built its plugin bundle before it had a folder of its own: a machine that
 # built one then still has it here.
 /dist/
+
+# Where the platform's backstop ignored its machine-local files before it had a folder of its own:
+# neither is written here in normal use, and the denylist would be the leak it exists to prevent.
+/local/config.json
+/local/commit-denylist.txt
