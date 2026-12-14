@@ -74,7 +74,7 @@ if [[ "$ROLE" != "private" ]]; then
     printf '\n  %s\n  %s\n  %s\n\n' \
       "Voice examples are real messages, so they live only in the private companion repo." \
       "Move the entry into the companion's copy of the file, then unstage and delete this one." \
-      "If this repo IS the companion, re-run Flight Deck's tools/claude/install.sh: it sets dotfiles.role=private."
+      "If this repo IS the companion, re-run Flight Deck's tools/claude/install.sh: it sets flight-deck.role=private."
     exit 1
   fi
 fi

@@ -32,6 +32,8 @@ class Repo:
         self.git("config", "user.name", "Test")
         self.git("config", "user.email", "test@example.com")
         if role == "private":
+            self.git("config", "flight-deck.role", "private")
+        elif role == "private, marked by the old name":
             self.git("config", "dotfiles.role", "private")
 
     def env(self) -> dict[str, str]:
@@ -136,7 +138,8 @@ class PublicOnlyTest(GuardTest):
         lines = {"home path": "see /Users/someone/code", "ticket id": "Part of PAY-4521.",
                  "date without a year": "Seen on Dec 8 when the bot posted twice."}
         for what, line in lines.items():
-            for role, expected in (("public", False), ("private", True)):
+            for role, expected in (("public", False), ("private", True),
+                                   ("private, marked by the old name", True)):
                 with self.subTest(what=what, role=role):
                     # Arrange
                     repo = self.repo(role)
