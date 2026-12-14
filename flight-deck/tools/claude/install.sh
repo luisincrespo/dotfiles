@@ -394,8 +394,9 @@ echo "Leak guard:"
 # commit from before the platform had a folder has its own hooks at that path.
 HOOKS_PATH="$(git -C "${REPO_ROOT}" rev-parse --show-prefix 2>/dev/null || true).githooks"
 HOOKS_TOP="$(git -C "${REPO_ROOT}" rev-parse --show-toplevel 2>/dev/null || true)"
-if [[ -n "$HOOKS_TOP" && "$(cd "${HOOKS_TOP}/.githooks" 2>/dev/null && pwd -P)" \
-      == "$(cd "${REPO_ROOT}/.githooks" && pwd -P)" ]]; then
+OWN_HOOKS="$(cd "${REPO_ROOT}/.githooks" 2>/dev/null && pwd -P || true)"
+if [[ -n "$HOOKS_TOP" && -n "$OWN_HOOKS" \
+      && "$(cd "${HOOKS_TOP}/.githooks" 2>/dev/null && pwd -P)" == "$OWN_HOOKS" ]]; then
   HOOKS_PATH=".githooks"
 fi
 if [[ "$(git -C "${REPO_ROOT}" config --get core.hooksPath 2>/dev/null || true)" == "$HOOKS_PATH" ]]; then

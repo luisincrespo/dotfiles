@@ -241,6 +241,30 @@ class FolderTest(GuardTest):
         # Assert
         self.assertEqual(passed, [True, False])
 
+    def test_a_branch_from_before_the_folder_runs_its_own_hooks_at_the_same_path(self) -> None:
+        # Arrange: the hooks at the top, then moved into a folder, with a link where they were.
+        repo = self.repo("public")
+        repo.git("add", ".githooks")
+        repo.git("commit", "-q", "-m", "Before the folder")
+        repo.git("branch", "before")
+        (repo.root / "flight-deck").mkdir()
+        repo.git("mv", ".githooks", "flight-deck/.githooks")
+        (repo.root / ".githooks").symlink_to("flight-deck/.githooks")
+        repo.git("add", ".githooks")
+        repo.git("commit", "-q", "-m", "Move the hooks into the folder")
+        repo.git("config", "core.hooksPath", ".githooks")
+        old = repo.home / "old"
+        repo.git("worktree", "add", "-q", str(old), "before")
+        (old / "notes.md").write_text(f"token: {NPM_TOKEN}\n")
+        subprocess.run(["git", "add", "notes.md"], cwd=old, env=repo.env(), check=True)
+
+        # Act
+        committed = subprocess.run(["git", "commit", "-q", "-m", "Add notes"], cwd=old, env=repo.env(),
+                                   capture_output=True)
+
+        # Assert
+        self.assertNotEqual(committed.returncode, 0)
+
     def test_the_hooks_own_files_are_passed_over_and_a_copy_elsewhere_is_not(self) -> None:
         for folder in self.FOLDERS:
             for where, expected in ((folder, True), ("copy", False), ("elsewhere/.githooks", False)):

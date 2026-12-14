@@ -13,8 +13,8 @@ On this machine it:
 - removes the folders the move left at the top of the repo with only Python's caches in them: git
   doesn't track those, so the pull left them behind.
 
-The installer then points every link at the folder, and `start` the `flight-deck` command. The leak
-guard needs nothing: `.githooks` at the top of the repo is a link to the folder's now, so git finds
+The installer then points every link at the folder, and `start` relinks the `flight-deck` command.
+The leak guard needs nothing: `.githooks` at the top of the repo is a link to the folder's now, so git finds
 the hooks where it always has, and a branch from before the move still has its own there.
 What it can't do: sessions already running know the old paths, so restart them; a Devin plugin
 installed from the repo has to be installed again from the folder; and a cloud environment whose
