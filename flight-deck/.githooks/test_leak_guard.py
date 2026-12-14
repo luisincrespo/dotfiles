@@ -32,6 +32,8 @@ class Repo:
         self.git("config", "user.name", "Test")
         self.git("config", "user.email", "test@example.com")
         if role == "private":
+            self.git("config", "flight-deck.role", "private")
+        elif role == "private, marked by the old name":
             self.git("config", "dotfiles.role", "private")
 
     def env(self) -> dict[str, str]:
@@ -153,7 +155,8 @@ class PublicOnlyTest(GuardTest):
         lines = {"home path": "see /Users/someone/code", "ticket id": "Part of PAY-4521.",
                  "date without a year": "Seen on Dec 8 when the bot posted twice."}
         for what, line in lines.items():
-            for role, expected in (("public", False), ("private", True)):
+            for role, expected in (("public", False), ("private", True),
+                                   ("private, marked by the old name", True)):
                 with self.subTest(what=what, role=role):
                     # Arrange
                     repo = self.repo(role)
@@ -164,6 +167,20 @@ class PublicOnlyTest(GuardTest):
 
                     # Assert
                     self.assertEqual(passed, expected)
+
+    def test_a_voice_example_file_is_refused_outside_the_companion(self) -> None:
+        for role, expected in (("public", False), ("private", True),
+                               ("private, marked by the old name", True)):
+            with self.subTest(role=role):
+                # Arrange
+                repo = self.repo(role)
+                repo.stage("skills/fd-my-voice/refs/examples-slack.md", "Sam: shipped it, thanks all.")
+
+                # Act
+                passed = repo.pre_commit()
+
+                # Assert
+                self.assertEqual(passed, expected)
 
     def test_passes_a_date_with_its_year(self) -> None:
         # Arrange
