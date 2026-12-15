@@ -1,0 +1,332 @@
+#!/usr/bin/env python3
+"""Tests for Codex's session operations. Run: `python3 <this file>`.
+
+The daemon is a fake: a stand-in for the connection where the tests are about what the board
+shows, and a small WebSocket server on a Unix socket where they're about the connection itself.
+"""
+
+import json
+import os
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+TOOLS = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(TOOLS))
+import session_ops  # noqa: E402
+
+codex_sessions = session_ops.load(Path(__file__).with_name("sessions.py"))
+
+
+def thread(tid: str, status: dict, **extra) -> dict:
+    """@returns a thread as the daemon lists it."""
+    return {"id": tid, "name": None, "preview": "", "cwd": "/work/app", "ephemeral": False,
+            "parentThreadId": None, "updatedAt": 1797242400, "status": status, **extra}
+
+
+class FakeDaemon:
+    """Stands in for a connection to the daemon: answers each method from what it holds, and
+    records every call."""
+
+    def __init__(self, threads: list[dict], loaded: list[str] = (), reads: dict = None) -> None:
+        self.threads = threads
+        self.loaded = list(loaded)
+        self.reads = reads or {}
+        self.calls: list[tuple[str, dict]] = []
+        self.refuse = ""
+
+    def __call__(self, path: Path) -> "FakeDaemon":
+        return self
+
+    def __enter__(self) -> "FakeDaemon":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        pass
+
+    def call(self, method: str, params: dict) -> dict:
+        self.calls.append((method, params))
+        if method == self.refuse:
+            raise codex_sessions.DaemonError(f"Codex's daemon refused {method}: no")
+        return {"thread/list": {"data": self.threads}, "thread/loaded/list": {"data": self.loaded},
+                "thread/read": {"thread": self.reads.get(params.get("threadId"))},
+                "thread/start": {"thread": {"id": "new-thread"}}}.get(method, {})
+
+
+class HarnessTest(unittest.TestCase):
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self.tmp.name)
+        self.env = mock.patch.dict(os.environ)
+        self.env.start()
+        os.environ.pop("CODEX_HOME", None)
+        self.socket = self.home / ".codex" / "app-server-control" / "app-server-control.sock"
+
+    def tearDown(self) -> None:
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def harness(self, daemon: FakeDaemon, codex=None, running: bool = True):
+        if running:
+            self.socket.parent.mkdir(parents=True, exist_ok=True)
+            self.socket.touch()
+        harness = codex_sessions.Harness(home=self.home, connect=daemon,
+                                         codex=codex or (lambda args: subprocess.CompletedProcess(args, 0, "", "")))
+        harness.key = "codex"
+        return harness
+
+    def test_each_thread_shows_what_its_status_says_it_is_doing(self) -> None:
+        # Arrange
+        daemon = FakeDaemon([
+            thread("t1", {"type": "active", "activeFlags": ["waitingOnApproval"]}, name="asks"),
+            thread("t2", {"type": "active", "activeFlags": []}, name="turning"),
+            thread("t3", {"type": "idle"}, name="between"),
+            thread("t4", {"type": "notLoaded"}, name="finished"),
+            thread("t5", {"type": "systemError"}, name="broken")])
+
+        # Act
+        found = self.harness(daemon).strips()
+
+        # Assert
+        self.assertEqual([(s.harness, s.name, s.status, s.asks) for s in found],
+                         [("codex", "asks", "needs you", "waiting for an approval"),
+                          ("codex", "turning", "working", ""),
+                          ("codex", "between", "idle", ""),
+                          ("codex", "finished", "done", ""),
+                          ("codex", "broken", "needs you", "stopped on an error")])
+        self.assertEqual((found[0].cwd, found[0].updated), (Path("/work/app"), 1797242400))
+
+    def test_a_thread_in_memory_without_a_turn_yet_is_read_and_shown(self) -> None:
+        # Arrange
+        fresh = thread("t9", {"type": "idle"}, name="fresh")
+        daemon = FakeDaemon([thread("t1", {"type": "idle"})], loaded=["t1", "t9"], reads={"t9": fresh})
+
+        # Act
+        found = self.harness(daemon).strips()
+
+        # Assert
+        self.assertEqual([s.id for s in found], ["t1", "t9"])
+        self.assertIn(("thread/read", {"threadId": "t9"}), daemon.calls)
+        self.assertNotIn(("thread/read", {"threadId": "t1"}), daemon.calls)
+
+    def test_an_unnamed_thread_goes_by_its_first_message(self) -> None:
+        # Arrange
+        daemon = FakeDaemon([thread("0123456789", {"type": "idle"}, preview="fix the\nretry"),
+                             thread("abcdef0123", {"type": "idle"})])
+
+        # Act
+        found = self.harness(daemon).strips()
+
+        # Assert
+        self.assertEqual([(s.name, s.asks) for s in found],
+                         [("fix the retry", "fix the retry"), ("abcdef01", "")])
+
+    def test_subagents_and_threads_never_saved_are_left_out(self) -> None:
+        # Arrange
+        daemon = FakeDaemon([thread("t1", {"type": "idle"}),
+                             thread("t2", {"type": "idle"}, parentThreadId="t1"),
+                             thread("t3", {"type": "idle"}, ephemeral=True)])
+
+        # Act
+        found = self.harness(daemon).strips()
+
+        # Assert
+        self.assertEqual([s.id for s in found], ["t1"])
+
+    def test_without_a_daemon_nothing_runs_and_nothing_is_asked(self) -> None:
+        # Arrange
+        daemon = FakeDaemon([thread("t1", {"type": "idle"})])
+
+        # Act
+        found = self.harness(daemon, running=False).strips()
+
+        # Assert
+        self.assertEqual((found, daemon.calls), ([], []))
+
+    def test_a_daemon_that_fails_says_why_rather_than_showing_nothing(self) -> None:
+        # Arrange
+        daemon = FakeDaemon([])
+        daemon.refuse = "thread/list"
+
+        # Act / Assert
+        with self.assertRaisesRegex(RuntimeError, "refused thread/list"):
+            self.harness(daemon).strips()
+
+    def test_a_start_names_the_thread_then_sends_its_first_message(self) -> None:
+        # Arrange
+        daemon = FakeDaemon([])
+        folder = self.home / "app"
+        folder.mkdir()
+
+        # Act
+        outcome = self.harness(daemon).start("app-fix-retry", folder, "$fd-deliver fix the retry")
+
+        # Assert
+        self.assertEqual((outcome.done, outcome.job), (True, "new-thread"))
+        self.assertEqual(daemon.calls, [
+            ("thread/start", {"cwd": str(folder)}),
+            ("thread/name/set", {"threadId": "new-thread", "name": "app-fix-retry"}),
+            ("turn/start", {"threadId": "new-thread",
+                            "input": [{"type": "text", "text": "$fd-deliver fix the retry"}]})])
+
+    def test_a_start_with_no_daemon_starts_it_first(self) -> None:
+        # Arrange
+        daemon = FakeDaemon([])
+        ran = []
+
+        def codex(args):
+            ran.append(args)
+            self.socket.parent.mkdir(parents=True, exist_ok=True)
+            self.socket.touch()
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        # Act
+        outcome = self.harness(daemon, codex=codex, running=False).start("x", self.home, "hi")
+
+        # Assert
+        self.assertTrue(outcome.done)
+        self.assertEqual(ran, [["app-server", "daemon", "start"]])
+
+    def test_a_start_in_a_missing_folder_is_refused_before_anything_starts(self) -> None:
+        # Arrange
+        daemon = FakeDaemon([])
+
+        # Act
+        outcome = self.harness(daemon).start("x", self.home / "gone", "hi")
+
+        # Assert
+        self.assertFalse(outcome.done)
+        self.assertIn("isn't there", outcome.says)
+        self.assertEqual(daemon.calls, [])
+
+    def test_a_thread_opens_with_codex_resume(self) -> None:
+        # Arrange
+        harness = self.harness(FakeDaemon([thread("t1", {"type": "idle"})]))
+
+        # Act
+        command = harness.open_command(harness.strips()[0])
+
+        # Assert
+        self.assertEqual(command, ["codex", "resume", "t1"])
+
+    def test_codex_lists_nothing_for_catch_up(self) -> None:
+        # Arrange
+        harness = self.harness(FakeDaemon([thread("t1", {"type": "idle"})]))
+
+        # Act
+        found = harness.list()
+
+        # Assert
+        self.assertIsNone(found)
+
+
+class FakeServer:
+    """A WebSocket server on a Unix socket that answers JSON-RPC like the daemon: each request's
+    result is its method and params, sent after a notification, a ping, and in two fragments."""
+
+    def __init__(self, path: Path) -> None:
+        self.listener = socket.socket(socket.AF_UNIX)
+        self.listener.bind(str(path))
+        self.listener.listen(1)
+        self.pongs = 0
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+
+    def serve(self) -> None:
+        conn, _ = self.listener.accept()
+        with conn:
+            data = b""
+            while b"\r\n\r\n" not in data:
+                data += conn.recv(4096)
+            conn.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+                         b"Connection: Upgrade\r\n\r\n")
+            data = data.partition(b"\r\n\r\n")[2]
+            while True:
+                try:
+                    opcode, payload, data = self.read(conn, data)
+                except ConnectionError:
+                    return
+                if opcode == 0xA:
+                    self.pongs += 1
+                    continue
+                message = json.loads(payload)
+                if "id" not in message:
+                    continue
+                conn.sendall(self.frame(0x1, json.dumps({"method": "note", "params": {}}).encode()))
+                conn.sendall(self.frame(0x9, b"hi"))
+                reply = json.dumps({"id": message["id"], "result": {
+                    "method": message["method"], "params": message["params"]}}).encode()
+                half = len(reply) // 2
+                conn.sendall(self.frame(0x1, reply[:half], final=False) + self.frame(0x0, reply[half:]))
+
+    @staticmethod
+    def frame(opcode: int, data: bytes, final: bool = True) -> bytes:
+        size = len(data)
+        length = bytes([size]) if size < 126 else bytes([126]) + struct.pack(">H", size)
+        return bytes([(0x80 if final else 0) | opcode]) + length + data
+
+    @staticmethod
+    def read(conn: socket.socket, data: bytes) -> tuple[int, bytes, bytes]:
+        def take(count: int) -> bytes:
+            nonlocal data
+            while len(data) < count:
+                more = conn.recv(65536)
+                if not more:
+                    raise ConnectionError
+                data += more
+            taken, data = data[:count], data[count:]
+            return taken
+
+        first, second = take(2)
+        size = second & 0x7F
+        if size == 126:
+            size = struct.unpack(">H", take(2))[0]
+        elif size == 127:
+            size = struct.unpack(">Q", take(8))[0]
+        mask = take(4)
+        payload = bytes(byte ^ mask[i % 4] for i, byte in enumerate(take(size)))
+        return first & 0x0F, payload, data
+
+
+class DaemonTest(unittest.TestCase):
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "control.sock"
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_a_request_gets_its_own_answer_past_notifications_pings_and_fragments(self) -> None:
+        # Arrange
+        server = FakeServer(self.path)
+
+        # Act
+        with codex_sessions.Daemon(self.path, timeout=5) as daemon:
+            result = daemon.call("thread/list", {"limit": 3, "note": "é" * 200})
+
+        # Assert
+        self.assertEqual(result, {"method": "thread/list", "params": {"limit": 3, "note": "é" * 200}})
+        server.thread.join(timeout=5)
+        server.listener.close()
+        self.assertEqual(server.pongs, 2)
+
+    def test_no_daemon_on_the_socket_says_it_didnt_answer(self) -> None:
+        # Arrange
+        self.path.touch()
+
+        # Act / Assert
+        with self.assertRaisesRegex(codex_sessions.DaemonError, "didn't answer"):
+            with codex_sessions.Daemon(self.path, timeout=5):
+                pass
+
+
+if __name__ == "__main__":
+    unittest.main()

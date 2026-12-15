@@ -7,6 +7,9 @@ the operations here. Each harness that has sessions outliving a turn implements 
 `tools/<harness>/sessions.py`, as a `Harness` class with the `COMMAND` that tells it's installed.
 It implements what the harness has; an operation it lacks keeps the version below, which does
 nothing and says so, so a procedure built on them still runs and reports what it couldn't do.
+
+Flight Control (`flight-deck control`) shows every installed harness's sessions on one board, as
+`Strip`s, and opens and starts them; it uses `every_harness`, the rest `on_this_machine`.
 """
 
 import shutil
@@ -58,10 +61,37 @@ class Outcome:
     """For a start, the new session's id, when the harness says it."""
 
 
+NEEDS_YOU, WORKING, IDLE, DONE = "needs you", "working", "idle", "done"
+"""What a session is doing, the same on every harness: Flight Control groups its board by these.
+Idle means between turns, neither finished nor asking anything."""
+
+
+@dataclass(frozen=True)
+class Strip:
+    """One session as Flight Control's board shows it, whatever harness runs it."""
+
+    harness: str
+    """The harness's folder under `tools/`, such as "claude"."""
+    id: str
+    """The harness's id for it, which opening it takes."""
+    name: str
+    status: str
+    """One of NEEDS_YOU, WORKING, IDLE and DONE."""
+    cwd: Optional[Path] = None
+    asks: str = ""
+    """What it asks of the user when it needs them; else what it's doing, when it says."""
+    updated: Optional[float] = None
+    """When it last changed, in seconds since the epoch."""
+    openable: bool = True
+    """Whether the board can open it: not one running in a terminal of its own."""
+
+
 class Sessions:
     """The operations, for a harness that has none of them."""
 
     harness = "this machine's harness"
+    key = ""
+    """Its folder under `tools/`, set by `every_harness`."""
 
     def list(self) -> Optional[list[Session]]:
         """@returns the sessions that aren't stopped or finished, running or paused; None when the
@@ -105,6 +135,25 @@ class Sessions:
         """Move the pin `old` had when it was listed to the session `job`, which replaces it."""
         return self.lacks("carry a session's pin")
 
+    # Quoted, like the ones below: in this class, `list` is the method above, and Python before
+    # 3.14 reads an annotation when it defines the method.
+    def strips(self) -> Optional["list[Strip]"]:
+        """@returns every session Flight Control shows, finished ones included; None when the
+        harness can't list them.
+
+        @raises RuntimeError: when it can, but the listing failed.
+        """
+        return None
+
+    def open_command(self, strip: Strip) -> Optional["list[str]"]:
+        """@returns the command that opens a session in this terminal, and returns when the user
+        leaves it; None when the harness can't."""
+        return None
+
+    def skill_prompt(self, skill: str, request: str) -> str:
+        """@returns a first message that runs `skill` on `request`."""
+        return f"Use the {skill} skill: {request}" if request else f"Use the {skill} skill."
+
     def lacks(self, what: str) -> Outcome:
         """@returns an outcome saying the harness can't do `what`."""
         return Outcome(False, f"{self.harness} can't {what}")
@@ -121,6 +170,22 @@ def on_this_machine(which: Optional[Callable[[str], Optional[str]]] = None) -> S
         if (which or shutil.which)(module.COMMAND):
             return module.Harness()
     return Sessions()
+
+
+def every_harness(which: Optional[Callable[[str], Optional[str]]] = None) -> list[Sessions]:
+    """@returns the operations of every harness installed here that implements any, by its folder
+    under `tools/`, each with its `key`.
+
+    @param which: finds a command on the PATH; `shutil.which` when None.
+    """
+    found = []
+    for path in sorted(TOOLS.glob("*/sessions.py")):
+        module = load(path)
+        if (which or shutil.which)(module.COMMAND):
+            harness = module.Harness()
+            harness.key = path.parent.name
+            found.append(harness)
+    return found
 
 
 def load(path: Path):

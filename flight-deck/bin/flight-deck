@@ -43,6 +43,9 @@ Usage:
                                                 checkout doesn't, fetched first; pulls nothing
     flight-deck tasks [--all] [--json]          the open fd-deliver tasks, here and in the shared
                                                 state, each with who holds it and how to resume it
+    flight-deck control [--print]               Flight Control, experimental: every session on
+                                                every harness on one board, to open, start and pin
+                                                them; with --print, every tab once, then stop
     flight-deck reconcile                       the drift, each item with its fix
     flight-deck adopt <path>...                 move local edits of the platform's files into your
                                                 companion (taste as your copy, a skill edit as an
@@ -1877,6 +1880,7 @@ COMMANDS = {
     "reconcile": (set(), False),
     "adopt": (set(), True),
     "tasks": ({"--all", "--json"}, False),
+    "control": ({"--print"}, False),
 }
 """Each command's options, and whether it takes paths."""
 
@@ -1913,6 +1917,10 @@ def main(argv: list[str]) -> int:
         return changes("--incoming" in flags)
     if command == "tasks":
         return ledgers().main(["list", *sorted(flags & {"--all", "--json"})])
+    if command == "control":
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import flight_control
+        return flight_control.main(local_dir(), PUBLIC, show="--print" in flags)
     report = Report()
     if command == "migrate" and "--check" in flags:
         pending = migrate(dry, report, check=True)

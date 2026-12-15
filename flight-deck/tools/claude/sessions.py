@@ -11,6 +11,12 @@ the job's `state.json` keeps the one it started on (`cliVersion`), which a respa
 
 The records Claude Code doesn't document are each written by one script, which this runs: the
 session's name by `fd-session-name`'s `name.py`, the pins by its `pin.py`. Seen on 2.1.346.
+
+What a session is doing comes from its job's `state.json` too, as `fd-respawn`'s `status.py` reads
+it: `state` "blocked" when it waits on the user, with the question in `needsAsk`; "done" or
+"stopped" once it's finished; else "working", with `tempo` "active" while a turn runs. The listing
+also has the interactive sessions, each open in a terminal of its own, which `claude attach` can't
+reach.
 """
 
 import json
@@ -18,13 +24,15 @@ import os
 import re
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
 
 _TOOLS = Path(__file__).resolve().parent.parent
 if str(_TOOLS) not in sys.path:
     sys.path.insert(0, str(_TOOLS))
-from session_ops import Outcome, Session, Sessions  # noqa: E402
+from session_ops import (DONE, IDLE, NEEDS_YOU, WORKING, Outcome, Session, Sessions,  # noqa: E402
+                         Strip)
 
 COMMAND = "claude"
 """The command that says Claude Code is installed."""
@@ -105,6 +113,59 @@ class Harness(Sessions):
                 pinned=job in pins, note=note if note.is_file() else None,
                 version=versions.get(str(row.get("pid")))))
         return found
+
+    def strips(self) -> Optional["list[Strip]"]:
+        found = []
+        for row in self.rows():
+            if row.get("kind") == "interactive":
+                found.append(Strip(self.key, row.get("sessionId") or "", row.get("name") or "",
+                                   WORKING if row.get("status") == "busy" else IDLE,
+                                   cwd=Path(row["cwd"]) if row.get("cwd") else None,
+                                   updated=started(row), openable=False))
+                continue
+            job = row.get("id") or ""
+            if row.get("kind") != "background" or not re.fullmatch(r"[\w-]+", job):
+                continue
+            try:
+                state = json.loads((self.jobs / job / "state.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                state = {}
+            recorded = state.get("state") or row.get("state") or ""
+            question = str((state.get("needsAsk") or {}).get("text") or state.get("needs") or "")
+            if recorded == "blocked":
+                status = NEEDS_YOU
+            elif recorded in ("done", "stopped"):
+                status = DONE
+            elif state.get("tempo") == "active" or row.get("status") == "busy":
+                status = WORKING
+            else:
+                status = IDLE
+            cwd = state.get("cwd") or row.get("cwd")
+            found.append(Strip(self.key, job, row.get("name") or state.get("name") or job, status,
+                               cwd=Path(cwd) if cwd else None,
+                               asks=question if status == NEEDS_YOU else str(state.get("detail") or ""),
+                               updated=parse_time(state.get("updatedAt")) or started(row)))
+        return found
+
+    def rows(self) -> "list[dict]":
+        """@returns `claude agents --json --all`'s rows.
+
+        @raises RuntimeError: when it fails, or prints something else.
+        """
+        run = self.claude(["agents", "--json", "--all"], None)
+        try:
+            rows = json.loads(run.stdout) if run.returncode == 0 else None
+        except ValueError:
+            rows = None
+        if not isinstance(rows, list):
+            raise RuntimeError(f"`claude agents` failed: {said(run)}")
+        return [row for row in rows if isinstance(row, dict)]
+
+    def open_command(self, strip: Strip) -> Optional["list[str]"]:
+        return ["claude", "attach", strip.id] if strip.openable else None
+
+    def skill_prompt(self, skill: str, request: str) -> str:
+        return f"/{skill} {request}".strip()
 
     # Quoted: in this class, `list` is the method above, and Python before 3.14 reads an
     # annotation when it defines the method.
@@ -227,6 +288,20 @@ class Harness(Sessions):
         return subprocess.run([sys.executable, "-I", str(SCRIPTS / name), *args],
                               capture_output=True, text=True,
                               env={**os.environ, "CLAUDE_CONFIG_DIR": str(self.config), **env})
+
+
+def parse_time(value: object) -> Optional[float]:
+    """@returns an ISO 8601 time as seconds since the epoch; None when it isn't one."""
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def started(row: dict) -> Optional[float]:
+    """@returns when a listed session started, in seconds since the epoch, when the row says."""
+    at = row.get("startedAt")
+    return at / 1000 if isinstance(at, (int, float)) else None
 
 
 def said(run: subprocess.CompletedProcess) -> str:

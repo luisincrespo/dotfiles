@@ -127,13 +127,14 @@ links every directory there as a skill.
 | `AGENTS.md` | the rules | **portable** — the cross-tool standard for agent instructions |
 | `skills/` | the skills | **portable** — `SKILL.md` is the Agent Skills format, read by Claude Code, Codex, Gemini CLI, Cursor, Devin, Copilot and Windsurf |
 | `bin/flight-deck` | the command | set up, update and resume the deck, on any harness; catches up with breaking changes; reports drift |
+| `bin/flight_control/` | Flight Control | `flight-deck control`, experimental: every session on every harness on one board (*Usage*) |
 | `bin/check` | the checks | every test, the structure skills rely on (names, references, the scripts they run), and that nothing here points outside this folder; run before each push and by CI |
 | `migrations/` | catch-up | one per breaking change: what it does to each machine's own files, once |
 | `changes/` | the changelog | one entry per set of changes: what changes for whoever runs the deck, and what to do after pulling |
-| `tools/session_ops.py` | the command | what `flight-deck catch-up` does to a harness's sessions (list, stop, start, resume, rename, carry a pin); each harness implements what it has in `tools/<harness>/sessions.py` |
+| `tools/session_ops.py` | the command | what `flight-deck catch-up` does to a harness's sessions (list, stop, start, resume, rename, carry a pin), and what Flight Control shows and opens; each harness implements what it has in `tools/<harness>/sessions.py` |
 | `tools/claude/` | adapter | installer, settings, machine-local schemas, the skills only Claude Code can run, and its session operations |
 | `tools/agents/` | adapter | links the assembled skills into `~/.agents/skills/`, read by Codex, Gemini CLI and Cursor, and the rules where those look |
-| `tools/codex/`, `tools/gemini/`, `tools/cursor/` | adapter | each harness's hook, rules and cloud notes; Gemini's settings |
+| `tools/codex/`, `tools/gemini/`, `tools/cursor/` | adapter | each harness's hook, rules and cloud notes; Gemini's settings; Codex's sessions, for Flight Control |
 | `tools/devin/` | adapter | plugin packaging, config |
 | `.devin-plugin/` | adapter | plugin manifest — must sit at the plugin's root, this folder, not under `tools/` |
 | `.githooks/` | repo hygiene | leak guard; vendor-neutral |
@@ -223,6 +224,28 @@ never committed. Roll back with `./tools/claude/install.sh --uninstall`.
 
 Devin reads the same `AGENTS.md` and `skills/` — natively, not through a translation. Follow the
 instructions [here](./tools/devin/README.md).
+
+### Flight Control (experimental)
+
+`flight-deck control` opens one board in the terminal for every session, whatever harness runs it:
+the Air Boss on top, then a tab for all sessions, one per project, and Other. A project's tab starts
+with its owners, each with its session or a way to start one, then the sessions you pinned, then the
+rest grouped as needing you, working, idle and done. Enter opens a session in the same terminal, and
+leaving it brings you back. `n` starts a new one: a task, which runs `fd-deliver` on what you type,
+or a chat, on the project's harness and in its folder unless you change them. `--print` shows every
+tab once and stops.
+
+| Harness | Lists | Opens with |
+|---|---|---|
+| Claude Code | `claude agents`: its background sessions, and the ones open in a terminal, which it can't open | `claude attach` |
+| Codex | its local daemon, which runs its sessions in the background | `codex resume` |
+
+Config, in `~/.agents/local/config.json`: `flight_control.harness` is where a session starts unless
+its project or role says otherwise (`claude` if unset); `flight_control.projects`, keyed like
+`project_roles`, gives a project its own `harness` and the `folder` its sessions start in; a role
+takes a `harness` and a `launch_dir` of its own. The board writes only its pins and the tab last
+shown, to `~/.agents/local/state/flight-control/board.json`. Nothing else runs it: `start`, the
+installers and the skills work as they did.
 
 ## Leak guard
 
