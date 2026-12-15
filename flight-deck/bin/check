@@ -3,10 +3,10 @@
 
 What it checks is what breaks without a sound: a skill whose name no longer matches its folder, a
 reference to a file that moved, a script a skill runs or pre-approves that isn't there, a migration
-that won't load or that no changelog entry names, a rule the skills cite by number that the rules
-file lost, a path that reaches out of Flight Deck's folder into the rest of the repo it sits in, and
-every test. It is the minimum worth running on each push, not a full suite: the pre-push hook and CI
-run it, and so can you.
+that won't load or that no changelog entry names, a branch that changes what Flight Deck does with
+no changelog entry, a rule the skills cite by number that the rules file lost, a path that reaches
+out of Flight Deck's folder into the rest of the repo it sits in, and every test. It is the minimum
+worth running on each push, not a full suite: the pre-push hook and CI run it, and so can you.
 
 Usage:
     bin/check           every check, the tests included
@@ -27,7 +27,7 @@ from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 from datetime import datetime
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Optional
 
 sys.dont_write_bytecode = True
 
@@ -45,6 +45,13 @@ FIRST_LOGGED_MIGRATION = 10
 
 ENTRY_SECTIONS = {"Breaking", "After pulling"}
 """The `##` sections a changelog entry may have, which `changes/README.md` describes."""
+
+BEHAVIOUR = ("AGENTS.md", "bin/", "migrations/", "skills/", "tools/")
+"""Where a change alters what Flight Deck does, from its folder, its tests apart: a branch changing
+a file there comes with a changelog entry."""
+
+NO_ENTRY = "Changelog"
+"""The trailer by which a commit says its branch needs no changelog entry: `Changelog: none`."""
 
 DESCRIPTION_LIMIT = 1024
 """The longest description the Agent Skills format allows."""
@@ -260,6 +267,58 @@ def check_changes() -> list[str]:
     return failures
 
 
+def git(*args: str) -> subprocess.CompletedProcess:
+    """@returns git run in Flight Deck's folder."""
+    return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True)
+
+
+def upstream_default() -> Optional[str]:
+    """@returns the upstream's default branch, as its remote-tracking ref (`origin/master`): the one
+    `origin/HEAD` names, else `origin/master`, since CI's clone records no `origin/HEAD`; None when
+    neither is there."""
+    named = git("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD").stdout.strip()
+    if named:
+        return named
+    fallback = git("rev-parse", "--verify", "--quiet", "refs/remotes/origin/master")
+    return "origin/master" if fallback.returncode == 0 else None
+
+
+def check_branch_entry() -> list[str]:
+    """A branch whose commits change what Flight Deck does adds a changelog entry, or one of its
+    commits says it needs none with a `Changelog: none` trailer.
+
+    Only a branch other than the upstream's default is held to it: on the default branch, `fd-land`
+    writes its own entries, and none for wording fixes and trims. A checkout on no branch, such as
+    the one the pre-push hook makes for a commit it checks, isn't held to it either: CI checks out
+    every branch it checks by name."""
+    branch = git("symbolic-ref", "--quiet", "--short", "HEAD").stdout.strip()
+    default = upstream_default()
+    if not branch or not default or branch == default.split("/", 1)[1]:
+        return []
+    base = git("merge-base", default, "HEAD")
+    if base.returncode != 0:
+        return [f"changes/: can't find where `{branch}` leaves {default}, to see what it changes: "
+                "fetch both whole"]
+    since = base.stdout.strip()
+    listed = git("diff", "-z", "--name-status", "--no-renames", "--relative", since,
+                 "HEAD").stdout.split("\0")
+    changed = list(zip(listed[0::2], listed[1::2]))  # each file's status, then its path
+    does = sorted(path for _, path in changed
+                  if path.startswith(BEHAVIOUR) and not Path(path).name.startswith("test_"))
+    added = any(status == "A" and Path(path).parent == Path("changes")
+                and FLIGHT_DECK.ENTRY.fullmatch(Path(path).name) for status, path in changed)
+    if not does or added:
+        return []
+    said = git("log", f"--format=%(trailers:key={NO_ENTRY},valueonly)", f"{since}..HEAD").stdout
+    if any(value.strip().lower() == "none" for value in said.splitlines()):
+        return []
+    named = ", ".join(does[:3]) + (f" and {len(does) - 3} more" if len(does) > 3 else "")
+    return [f"changes/: `{branch}` changes what Flight Deck does ({named}) and adds no entry here. "
+            "Write one as changes/README.md says; or, when the branch needs none, since it only "
+            f"fixes wording or trims, end one of its commit messages with a `{NO_ENTRY}: none` "
+            "trailer"]
+
+
 def check_layout() -> list[str]:
     """The rules keep every number the skills cite, and the personal layer's files are where
     flight-deck looks for them."""
@@ -327,6 +386,7 @@ LINT: list[tuple[str, Callable[[], list[str]]]] = [
     ("sources", check_sources),
     ("migrations", check_migrations),
     ("changelog", check_changes),
+    ("branch's changelog entry", check_branch_entry),
     ("rules and layout", check_layout),
     ("folder boundary", check_boundary),
 ]

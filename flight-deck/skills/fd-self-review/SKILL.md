@@ -3,7 +3,7 @@ name: fd-self-review
 description: >-
   Review your OWN branch or uncommitted changes before pushing or opening a PR. Runs the repo's
   gates (lint, typecheck, build, tests), then correctness, simplification and security passes
-  over the diff, plus design, UX, observability, customer-data, documentation, cost, React
+  over the diff, plus architecture, UX, observability, customer-data, documentation, cost, React
   and accessibility passes when the change touches what they cover;
   fixes the clear findings and batches judgment calls for you, looping until the diff is clean. Use
   for "self-review", "check my diff", or before fd-pr-open. For someone ELSE's PR use fd-pr-review.
@@ -67,12 +67,12 @@ The checks themselves live in `passes/` in this skill's folder, and `fd-pr-revie
 
 ## Step 1 — Scope the diff
 - Compute the changeset: `git diff --name-only <base>...HEAD` plus any uncommitted changes (`git status --porcelain`). List the affected packages. **Resolve `<base>` to its remote-tracking ref (`origin/<base>`) when one exists** — in a worktree the local branch ref is frozen at creation time, so a bare name can be far behind and silently widen the diff to include other people's commits.
-- Decide which **targeted passes** apply: every file in `passes/` and `passes/stack/` that has a *When it applies* section, by that section's own test. `passes/stack/` holds the ones for a language, framework or tool; the files with no such section are procedures other steps call. Give the design, UX and observability passes what they need to know first: the brief, ticket or project page for what's coming next and what the change should move, and the exercise pass's states when it ran. Note the ones that don't, so the report can say so.
+- Decide which **targeted passes** apply: every file in `passes/` and `passes/stack/` that has a *When it applies* section, by that section's own test. `passes/stack/` holds the ones for a language, framework or tool; the files with no such section are procedures other steps call. Give the architecture, UX and observability passes what they need to know first: the brief, ticket or project page for what's coming next and what the change should move, and the exercise pass's states when it ran. Note the ones that don't, so the report can say so.
 
 ## Step 2 — Automated gates (fix failures)
 Run the repo-appropriate checks scoped to the change (don't reformat the world):
 - **Read the repo first** — its `CLAUDE.md`/docs name the real lint, build, test and typecheck commands, and the package manager that runs them. Never assume a build system or a package manager.
-- **A single command that bundles several gates is the whole gate.** When the repo says its one command already covers lint, types and formatting, run that and do **not** re-run the parts after it: a second pass costs minutes and can disagree with the bundled one.
+- **A single command that bundles several gates is the whole gate.** When the repo says its one command already covers lint, types and formatting, run that and do **not** re-run the parts after it: a second pass costs minutes and can disagree with the bundled one. When it also formats, and formats more than the diff, it stays the gate: check `git status` after it and revert what it changed outside the diff, as the formatter rule below says.
 - **Only when the repo names nothing**, fall back by ecosystem. nx monorepos: `npx nx affected --target=eslint:lint|build|test --base=<base> --head=HEAD` (fall back to `lint` if `eslint:lint` isn't the target). Typecheck via **IDE diagnostics first** (`mcp__ide__getDiagnostics`), falling back to scoped `npx tsc --noEmit`.
 - **Repo addenda:** run any `verification_addenda` from `~/.agents/local/config.json` whose `when_paths_under` prefix matches a changed path — e.g. a subproject with its own build.
 - **Check each gate actually ran** before trusting what its output doesn't contain: a filter over a failed command's output is not evidence (`passes/claims.md`, *Evidence that isn't*).

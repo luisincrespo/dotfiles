@@ -1,4 +1,4 @@
-# Documentation pass
+# Written docs pass
 
 A check that documentation a diff adds or changes is as short as it can be while still giving its
 reader what the code doesn't. It covers markdown docs (a README, a `CLAUDE.md` or `AGENTS.md`, a

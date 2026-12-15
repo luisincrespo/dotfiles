@@ -71,7 +71,9 @@ the opposite: `fd-land` wants the tree to have been **quiet** for ten minutes.
 cloud session or another machine) is finished work, and every session here runs the old copy until
 a round pulls it, up to an hour later on an idle watch. Keep a background poll of each repo's
 remote branch, every few minutes and each call under a timeout: `git ls-remote <remote> <branch>`,
-compared with the local remote-tracking ref, so this session's own pushes don't set it off. When
+set off when the checkout's `HEAD` doesn't hold that commit (`git merge-base --is-ancestor`, which
+fails on one not fetched yet too). Not the remote-tracking ref: any session's `git fetch` moves it
+without pulling, which hides the change, and this session's own pushes are in `HEAD` already. When
 one moves, run a round then rather than at the wakeup: `fd-land` pulls what came in, catches this
 machine up, and tells the sessions. Say in the round's summary what came in. A harness with no
 background commands (`../fd-deliver/refs/harness.md`) only fetches at each round's start.
@@ -108,6 +110,9 @@ that has it.
 **Catch-up notes.** A `*-session-catch-up.md` note names sessions started before a change: catch
 them up as `fd-own`'s *The Air Boss* says.
 
+**After-pulling notes.** An `*-after-pulling*.md` note lists what the changes `flight-deck start`
+pulled say to do after pulling. Do its items as `fd-land` Step 6 does them, then delete the note.
+
 ## Step 2 — Land what's pending
 
 Run `fd-land`, passing the files Step 1 wrote: they're this round's own and complete, so its hold
@@ -125,7 +130,7 @@ skill has changed since. Say so in one line of the round's summary and offer to 
 `uploader`, at most once a day: record `reminded_on` in that entry. Only the user's go-ahead starts
 an upload.
 
-It also names the busy sessions on an older Claude Code than the installed one. Offer to run
+It also names the sessions on an older Claude Code than the installed one. Offer to run
 `/fd-respawn --all` once per installed version, recording the version offered in the role's notes
 so a later round asks only for a newer one. Only the user's go-ahead starts it.
 
@@ -152,6 +157,15 @@ before reading the skill whole.
 **Once a week, read the usage first.** On the first idle round with no report from the last seven
 days in `~/.agents/local/state/usage-reports/`, run `fd-usage-insights` and put what it finds worth
 acting on in the round's summary. Its misses show what to strengthen, which no trim does.
+
+**On that round, measure the evidence too.** Verification evidence
+(`../fd-self-review/passes/exercise.md`, *Keep the evidence*) only grows, mostly in screenshots,
+recordings and saved runs. Past 10 GB in `~/.agents/local/evidence/`, list the task folders whose
+newest file is more than 90 days old, leaving out any task whose ledger is still in
+`~/.agents/local/state/tasks/`, oldest first, until deleting their images, videos and archives
+would bring the folder back under 10 GB. Show the user that list with what each frees, and delete
+only on their go. Every README, results file, log and other text stays, so whether something was
+verified, and what it showed, can still be answered.
 
 **Cut what doesn't change behaviour:** a rule stated twice, in one skill or restated from
 `AGENTS.md` or a sibling; a rule a later one supersedes; a second or third illustration of one

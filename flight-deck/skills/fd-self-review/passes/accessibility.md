@@ -44,7 +44,12 @@ WCAG 2.2 AA as it shows in the source. What changed code most often gets wrong:
 - **Semantics**: a `div` with an `onClick` where a `button` belongs; ARIA that contradicts or
   duplicates what the native element already says, per ARIA in HTML.
 - **Messages and errors**: a status message that appears without moving focus is announced to
-  assistive technology (4.1.3); an input error is identified in text, not by colour alone (3.3.1).
+  assistive technology (4.1.3), once, when it's news. The live region has to exist before its text:
+  one that mounts with its text already in it, as a remounted view does, often isn't read. Then
+  follow every way the text leaves and comes back (a view swap, a reload, a re-render that hides and
+  shows it): text that returns with nothing new to say goes outside the region, or a screen reader
+  repeats it after each unrelated update. An input error is identified in text, not by colour alone
+  (3.3.1).
 - **Forms and sign-in**: signing in doesn't rest on memorising or transcribing (3.3.8): blocking
   paste or password managers fails it; information already given in the same process isn't asked
   for again (3.3.7).

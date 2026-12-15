@@ -186,6 +186,11 @@ adopted PR's description to seed `requirements`/`plan_summary` is fine, but don'
   point of asking. Detail belongs in a multi-unit or stacked breakdown, or a single unit past the
   size prompt, because the split is itself the decision: lay it out as `refs/breakdown.md` *At the
   plan checkpoint* says.
+- **Say what a surface shares with the one it copies.** When the change makes one surface do what
+  another already does, say whether the two share the component or only the data and helpers behind
+  it, and leave out of the plan what the shared code already does unchanged. Those are the user's
+  first questions ("is this the same component?", "is that line new work?"), and an existing
+  behaviour listed as a step reads as new work to approve.
 
 ## Phase B — Per-unit loop
 
@@ -194,6 +199,12 @@ convention first (a skill or script that creates them, or a documented location)
 why, else `<repo_root>/.claude/worktrees/<task-slug>`. Record its path as the ledger's `worktree`,
 and create a branch per unit inside it. Read the repo's `local_e2e` notes in local config before
 running that setup: they record this machine's known setup failures.
+
+**Moving the session into a worktree outside the repo's `.claude/worktrees/` waits for the user.**
+Claude Code asks them to approve `EnterWorktree` with such a `path` every time, and no permission
+rule pre-approves it. Meanwhile the agents list shows the session as working, so the task can sit
+for an hour unseen. Send a desktop notification (`PushNotification`) right before the call, naming
+the task and that its worktree move waits for their approval.
 
 **This session owns the worktree's checkout.** Several units' PRs are often in flight at once while
 only one branch is checked out, so `fd-pr-babysit`, `fd-pr-merge` and `fd-post-merge-cleanup` never switch
@@ -360,8 +371,9 @@ config.
   Say which of the two you established. For a failure the unit didn't cause,
   `../fd-write-code/refs/regressions.md` says what to find out next: when it broke, whose change it
   was, and whether a gate decides it.
-- **Record the outcome** in `staging_verified` as `{at, sha, result}`, `result` being `pass` or
-  `fail`. On a fail, report and stop: the fix is a new unit, not an edit to a merged one. Once the
+- **Record the outcome** in `staging_verified` as `{at, sha, result, evidence}`, `result` being
+  `pass` or `fail` and `evidence` the run's folder, saved as `exercise.md`'s *Keep the evidence*
+  says: the ledger goes when the task closes, the evidence stays. On a fail, report and stop: the fix is a new unit, not an edit to a merged one. Once the
   task's `phase` is `done`, a pass ends with `ledger.py close <ledger>`, which deletes the ledger
   when nothing else keeps it open.
 - **Record the friction** in `e2e_friction`, as `exercise.md`'s *Note the friction* says.

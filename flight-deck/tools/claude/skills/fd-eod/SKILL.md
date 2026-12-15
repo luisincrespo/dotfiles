@@ -54,7 +54,9 @@ Code, say this skill drives Claude Code's loop, cron and messaging tools, and st
    sight.
 
 Then wait. Until the user says they're back, a task notification or a message from another
-session changes nothing: note it for the morning, re-arm nothing, and reply in a line at most.
+session changes nothing: note it for the morning, re-arm nothing, and reply in a line at most. A
+role's session notes it in the role's notes, whole, not as a pointer to the resume note: a restart
+onto a new session reads the notes, and the job folder stays behind.
 
 ## Coming back
 
@@ -63,6 +65,15 @@ recorded arguments, mention anything that arrived overnight, then carry on from 
 Re-arm nothing for an `fd-deliver` task another session took over meanwhile: check the hold first,
 as `../fd-deliver/refs/ledger.md` says. Delete the note, and report in a line what you re-armed and
 each task you left alone, with the session that took it over and the machine `hold` named.
+
+## Capture learnings (self-educate)
+
+A stop and a return are a run each. Ask once, before Stopping's summary (it stays the last message)
+and after Coming back's report, whether the run warrants a durable edit: usually not, said in a
+line. Route one as `../fd-deliver/refs/self-educate.md` says. Then log the run as
+`../fd-usage-insights/refs/run-log.md` says: a stop that leaves a role's re-arm only in the job
+folder, or a return that re-arms the wrong thing, otherwise surfaces only when another session
+trips on it.
 
 ## Fleet mode
 
