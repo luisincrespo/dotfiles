@@ -108,10 +108,11 @@ since the user hasn't read the thread either.
 A draft revised after their feedback is shown with its note again, not as bare wording: they decide
 on the new version with what it rests on in view.
 
-Show one round per message, two or three drafts at most, and wait for the user's call on it before
-showing the next: a whole review in one message is too much to decide on at once. The first opens
-with what the PR does and a one-line list of the rounds to come; the pass list and the notes for
-the user (cut findings, CI, overlapping PRs) come after the last round, kept short.
+Show one round at a time, two or three drafts at most, and its drafts one at a time
+(global rule 6), waiting for the user's call on each before showing the next: a whole review in one
+message is too much to decide on at once. The first opens with what the PR does and a one-line list
+of the rounds to come; the pass list and the notes for the user (cut findings, CI, overlapping PRs)
+come after the last round, kept short.
 
 ## How comments read
 

@@ -166,8 +166,8 @@ should know.
 notes, since the list grows and every start reads the notes whole: per item, its draft, source link,
 the date it was punted and the date it was last raised. While it has entries, raising them is a
 duty, weekly. Re-check each against the target branch first and drop one a merge has fixed, with the
-evidence. Then put the rest to the user in one `needs input:` turn, each with its four choices: do
-it now (a `fd-deliver` session, by the code-work rule), file a ticket (drafted as
+evidence. Then put the rest to the user one at a time (global rule 6), each with its four choices:
+do it now (a `fd-deliver` session, by the code-work rule), file a ticket (drafted as
 `fd-post-merge-cleanup` Step 6 drafts one, filed on the user's OK), drop it, or punt it again. Act
 on each answer and remove the entry once it's done. A personal backlog fills with project
 follow-ups nobody gets to; a list the lead brings back gets decided.
