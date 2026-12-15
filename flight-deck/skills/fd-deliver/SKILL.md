@@ -200,6 +200,12 @@ why, else `<repo_root>/.claude/worktrees/<task-slug>`. Record its path as the le
 and create a branch per unit inside it. Read the repo's `local_e2e` notes in local config before
 running that setup: they record this machine's known setup failures.
 
+**Moving the session into a worktree outside the repo's `.claude/worktrees/` waits for the user.**
+Claude Code asks them to approve `EnterWorktree` with such a `path` every time, and no permission
+rule pre-approves it. Meanwhile the agents list shows the session as working, so the task can sit
+for an hour unseen. Send a desktop notification (`PushNotification`) right before the call, naming
+the task and that its worktree move waits for their approval.
+
 **This session owns the worktree's checkout.** Several units' PRs are often in flight at once while
 only one branch is checked out, so `fd-pr-babysit`, `fd-pr-merge` and `fd-post-merge-cleanup` never switch
 branches: work that needs a PR's files waits in its state file until that branch is checked out

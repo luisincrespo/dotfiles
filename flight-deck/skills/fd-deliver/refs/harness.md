@@ -24,6 +24,7 @@ implying it ran: a watch nothing re-runs isn't a watch.
 | **Ask with options** | `AskUserQuestion` | `fd-understand-task`, `fd-pr-review` | Ask in chat, the options numbered |
 | **Parallel subagents** | `Agent` (`Explore`, `general-purpose`) | `fd-understand-task`, review passes | Do the same work inline, one area at a time |
 | **Enter or leave a worktree** | `EnterWorktree`, `ExitWorktree` | `fd-post-merge-cleanup`, `fd-respawn` | `git worktree` and `cd` |
+| **Notify the user** on their desktop | `PushNotification` | `fd-deliver` (a worktree move waiting for approval) | Skip it: the approval prompt itself is all they get |
 | **Bundled correctness review** | `/code-review` | `fd-self-review`, `fd-pr-review` | Skip that sweep and say so; the passes still run |
 | **IDE diagnostics** | `mcp__ide__getDiagnostics` | `fd-write-code`, `fd-self-review` | The type checker, scoped to the changed files |
 | **Connectors** (Linear, Jira, Notion, Slack, Drive) | `mcp__claude_ai_*` | `fd-understand-task`, `fd-pr-review`, `fd-post-merge-cleanup`, ticket sync | The harness's own MCP server for that service, same operation under its own tool name; none → skip as `ticket-status.md` says |
