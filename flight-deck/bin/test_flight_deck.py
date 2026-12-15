@@ -29,6 +29,11 @@ IDENTITY = {"GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
 
 CONVENTIONS = "skills/fd-self-review/passes/personal-conventions.md"
 CONVENTIONS_FOLDER = "skills/fd-self-review/passes/personal-conventions"
+DESIGN_PASS = "skills/fd-self-review/passes/design.md"
+ARCHITECTURE_PASS = "skills/fd-self-review/passes/architecture.md"
+DOCS_PASS = "skills/fd-self-review/passes/docs.md"
+WRITTEN_DOCS_PASS = "skills/fd-self-review/passes/written-docs.md"
+PASS_NAMES_MIGRATION = "0010-pass-names"
 SHIPPED_TYPESCRIPT = """- **Strict equality**: `!== undefined`, not `!= null`.
 - **No non-null assertions**, and no `void`-operator fire-and-forget.
 - **Interfaces and props**: required members before optional ones, and `readonly` props."""
@@ -1794,6 +1799,133 @@ class MigrateTest(unittest.TestCase):
         self.assertEqual(stuck, [])
         self.assertEqual(report.needs_you, [])
         self.assertIn(fd.RULES_MIGRATION, self.ran())
+
+    def test_the_companions_passes_move_to_their_new_names_and_their_links_follow(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        write(self.private, DESIGN_PASS, "# My design pass\n\nReplaces fd-self-review/passes/design.md.\n")
+        write(self.private, DOCS_PASS, "# My docs pass\n")
+        write(self.private, "skills/fd-write-code/refs/principles.md",
+              "1. **One job.** → [`design.md`](../../fd-self-review/passes/design.md)\n")
+        write(self.private, "skills/fd-self-review/passes/stack/go.md",
+              "As [`docs.md`](../docs.md#what-to-cut) says.\n")
+        write(self.private, "notes.md", "Our app's docs/design.md is about UX.\n")
+        commit(self.private, "my passes")
+
+        # Act
+        stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        self.assertEqual(stuck, [])
+        self.assertFalse((self.private / DESIGN_PASS).exists())
+        self.assertFalse((self.private / DOCS_PASS).exists())
+        self.assertEqual((self.private / ARCHITECTURE_PASS).read_text(),
+                         "# My design pass\n\nReplaces fd-self-review/passes/architecture.md.\n")
+        self.assertEqual((self.private / WRITTEN_DOCS_PASS).read_text(), "# My docs pass\n")
+        self.assertEqual(
+            (self.private / "skills/fd-write-code/refs/principles.md").read_text(),
+            "1. **One job.** → [`architecture.md`](../../fd-self-review/passes/architecture.md)\n")
+        self.assertEqual((self.private / "skills/fd-self-review/passes/stack/go.md").read_text(),
+                         "As [`written-docs.md`](../written-docs.md#what-to-cut) says.\n")
+        self.assertEqual((self.private / "notes.md").read_text(),
+                         "Our app's docs/design.md is about UX.\n")
+        self.assertEqual(sh(self.private, "status", "--short"), "")
+        self.assertIn("migration 0010", sh(self.private, "log", "-1", "--format=%s"))
+        self.assertIn(PASS_NAMES_MIGRATION, self.ran())
+
+    def test_a_project_skills_path_to_a_pass_follows_it(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        skill = self.local / "skills" / "deploy" / "SKILL.md"
+        write(skill.parent, skill.name, "Run ~/.claude/skills/fd-self-review/passes/docs.md too.\n")
+
+        # Act
+        stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        self.assertEqual(stuck, [])
+        self.assertEqual(skill.read_text(),
+                         "Run ~/.claude/skills/fd-self-review/passes/written-docs.md too.\n")
+
+    def test_a_pass_move_whose_commit_failed_is_finished_by_the_next_run(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        write(self.private, DESIGN_PASS, "# My design pass\n")
+        write(self.private, "skills/fd-write-code/refs/principles.md",
+              "→ [`design.md`](../../fd-self-review/passes/design.md)\n")
+        write(self.private, "notes.md", "mine\n")
+        commit(self.private, "my passes")
+        with mock.patch.object(fd.Context, "commit", side_effect=RuntimeError("a hook refused it")):
+            first = fd.migrate(False, fd.Report())
+        write(self.private, "notes.md", "mine, edited and not ready\n")
+
+        # Act
+        stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        committed = sh(self.private, "ls-tree", "-r", "--name-only", "HEAD").split()
+        self.assertEqual((first, stuck), ([PASS_NAMES_MIGRATION], []))
+        self.assertIn(ARCHITECTURE_PASS, committed)
+        self.assertNotIn(DESIGN_PASS, committed)
+        self.assertIn("passes/architecture.md",
+                      sh(self.private, "show", "HEAD:skills/fd-write-code/refs/principles.md"))
+        self.assertEqual(sh(self.private, "status", "--short").splitlines(), [" M notes.md"])
+        self.assertIn(PASS_NAMES_MIGRATION, self.ran())
+
+    def test_a_moved_pass_edited_before_the_next_run_waits_for_the_user(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        write(self.private, DESIGN_PASS, "# My design pass\n")
+        commit(self.private, "my pass")
+        with mock.patch.object(fd.Context, "commit", side_effect=RuntimeError("a hook refused it")):
+            fd.migrate(False, fd.Report())
+        write(self.private, ARCHITECTURE_PASS, "# My design pass, edited since\n")
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(stuck, [PASS_NAMES_MIGRATION])
+        self.assertTrue(any(f"{ARCHITECTURE_PASS} moved by an earlier run" in line
+                            for line in report.needs_you))
+        self.assertNotIn(PASS_NAMES_MIGRATION, self.ran())
+
+    def test_uncommitted_edits_to_a_pass_wait_for_the_user(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        write(self.private, DESIGN_PASS, "# My design pass\n")
+        commit(self.private, "my pass")
+        write(self.private, DESIGN_PASS, "# My design pass, edited\n")
+        report = fd.Report()
+
+        # Act
+        stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(stuck, [PASS_NAMES_MIGRATION])
+        self.assertTrue(any("uncommitted edits in " + DESIGN_PASS in line
+                            for line in report.needs_you))
+        self.assertEqual((self.private / DESIGN_PASS).read_text(), "# My design pass, edited\n")
+        self.assertFalse((self.private / ARCHITECTURE_PASS).exists())
+        self.assertNotIn(PASS_NAMES_MIGRATION, self.ran())
+
+    def test_a_pass_in_a_companion_folder_git_doesnt_track_waits_for_the_user(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        folder = Path(self.tmp.name) / "untracked-companion"
+        write(folder, DOCS_PASS, "# My docs pass\n")
+        report = fd.Report()
+
+        # Act
+        with mock.patch.dict(os.environ, {"DOTFILES_PRIVATE": str(folder)}):
+            stuck = fd.migrate(False, report)
+
+        # Assert
+        self.assertEqual(stuck, [PASS_NAMES_MIGRATION])
+        self.assertTrue(any(f"rename {DOCS_PASS} to {WRITTEN_DOCS_PASS}" in line
+                            for line in report.needs_you))
+        self.assertTrue((folder / DOCS_PASS).exists())
 
 
 class FakeSessions(ops.Sessions):

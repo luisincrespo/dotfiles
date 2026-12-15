@@ -8,10 +8,10 @@
 
 1. **One job per unit.** A function, module or component does one thing, and UI, data and side
    effects live apart. A unit doing several is worth splitting when that makes a change or a test
-   easier, not by rule. → [`design.md`](../../fd-self-review/passes/design.md)
+   easier, not by rule. → [`architecture.md`](../../fd-self-review/passes/architecture.md)
 2. **Extensible for what's coming, not for hypotheticals.** Leave seams where the ticket, the
    project or the stack says change is on the way, and nowhere else.
-   → [`design.md`](../../fd-self-review/passes/design.md)
+   → [`architecture.md`](../../fd-self-review/passes/architecture.md)
 3. **Testable by construction.** Logic stays pure and apart from I/O, and dependencies are passed
    in. Tests check behaviour, not implementation, each laid out as Arrange, Act, Assert. Code that
    recognizes an item by some of its fields (across a refresh, or between two lists) is tested both
@@ -25,7 +25,7 @@
    around it usually costs more than it saves. Don't copy what's clearly wrong, though, such as a
    bug, a deprecated API, a pattern the repo is moving away from, or something a pass would flag.
    Write it right, say in the PR why it differs, and leave fixing the old code to a follow-up
-   (principle 5). → [`design.md`](../../fd-self-review/passes/design.md),
+   (principle 5). → [`architecture.md`](../../fd-self-review/passes/architecture.md),
    [`conventions.md`](../../fd-self-review/passes/conventions.md)
 5. **The smallest change that does the job.** When the change alters how one reader derives a value
    that others must agree with, the job includes moving those readers too. No drive-by fixes; those
@@ -41,7 +41,7 @@
    and already fails cleanly (nothing lost or left behind, a retry recovers) gets no new handling,
    now or as a follow-up. Add it when the failure would lose data, leave spend or resources behind,
    open a security gap, or reach users often enough to notice.
-   → [`design.md`](../../fd-self-review/passes/design.md)
+   → [`architecture.md`](../../fd-self-review/passes/architecture.md)
 8. **Make it observable.** From the signals it leaves, someone can tell how it's used and how it
    behaves: usage events for what the change is meant to move, traces that follow a request across
    services, and logs and error reports that say what failed. Signals use the repo's existing way of
@@ -54,7 +54,7 @@
 11. **Know where user data goes:** what's stored, logged or sent, and how it's deleted.
     → [`customer-data.md`](../../fd-self-review/passes/customer-data.md)
 12. **Comments carry only what the code can't say.**
-    → [`docs.md`](../../fd-self-review/passes/docs.md),
+    → [`written-docs.md`](../../fd-self-review/passes/written-docs.md),
     [`any-language.md`](../../fd-self-review/passes/personal-conventions/any-language.md)
 13. **When determinism matters, hand the step to a command or script.** A model following
     instructions decides well but writes exact formats, escapes and state changes unreliably, so

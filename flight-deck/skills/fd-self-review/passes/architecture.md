@@ -1,4 +1,4 @@
-# Design pass
+# Architecture pass
 
 A check of how a change is shaped as a whole: whether its pieces have clear jobs, sit where they
 belong, and leave the code easy to change next time. It applies to any diff, your own or someone

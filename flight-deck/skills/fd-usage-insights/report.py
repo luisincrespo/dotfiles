@@ -46,6 +46,9 @@ UNIT_LOGGERS = {"fd-maintain", "fd-land", "fd-own", "fd-pr-merge"}
 """Skills that skip logging the invocations where nothing happened, by design."""
 RENAMES = {"maintain-dotfiles": "fd-land"}
 """Skills renamed outright, old name to new (flight-deck migration 0005)."""
+PASS_RENAMES = {"design": "architecture", "docs": "written-docs"}
+"""Review passes renamed, old name to new (flight-deck migration 0010): the pass log keeps the name
+each run logged, so a pass's runs from before count under its new one."""
 REPEATED_MISS = 2
 """Misses of one file that make a pattern, not an accident."""
 IDLE_PASS_RUNS = 5
@@ -368,9 +371,10 @@ def render(
         for entry in passes:
             for name, result in (entry.get("passes") or {}).items():
                 if isinstance(result, dict) and result.get("applied"):
-                    pass_totals[name]["applied"] += 1
-                    pass_totals[name]["raised"] += count_of(result.get("raised"))
-                    pass_totals[name]["kept"] += count_of(result.get("kept"))
+                    totals = pass_totals[PASS_RENAMES.get(name, name)]
+                    totals["applied"] += 1
+                    totals["raised"] += count_of(result.get("raised"))
+                    totals["kept"] += count_of(result.get("kept"))
         lines += ["", "## Review passes", "", f"{len(passes)} reviews logged.", ""]
         lines += ["| Pass | Applied | Raised | Kept |", "|---|---|---|---|"]
         lines += [
