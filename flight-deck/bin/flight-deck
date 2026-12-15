@@ -1100,8 +1100,9 @@ def sessions_behind(ops=None) -> list[str]:
     """Name the running sessions on an older version of their harness than the one installed.
 
     Only a restart moves one onto the new version, and it cuts off what the session is doing, so
-    the user says when. An idle one is left out: Claude Code moves those by itself. So is the
-    session running this, which `/fd-respawn --all` leaves out too.
+    the user says when. An idle one is named too: Claude Code moves one by itself only when nothing
+    is pending, and a role waiting on its next duty's wakeup or cron looks idle while it stays
+    behind. The session running this is left out, as `/fd-respawn --all` leaves it out.
 
     @param ops: the harness's session operations; this machine's when None.
     @returns one line naming them, or saying why it couldn't tell; none when none are behind,
@@ -1118,9 +1119,8 @@ def sessions_behind(ops=None) -> list[str]:
     if newest is None or not found:
         return []
     me = ops.this_session()
-    working = [(s, version_numbers(s.version)) for s in found
-               if s.running and s.busy and s.job != me]
-    behind = sorted((s for s, numbers in working if numbers is not None and numbers < newest),
+    running = [(s, version_numbers(s.version)) for s in found if s.running and s.job != me]
+    behind = sorted((s for s, numbers in running if numbers is not None and numbers < newest),
                     key=lambda s: s.name)
     if not behind:
         return []

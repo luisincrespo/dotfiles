@@ -19,8 +19,8 @@ it's the user's own addition to the skill, kept in their private companion, and 
 two disagree.
 
 A background session runs the Claude Code version it started on. The supervisor moves idle
-sessions onto a new version by itself, but a session with a monitor or a pending `/loop` wakeup is
-never idle, so it stays behind until it's restarted. `claude respawn <id>` restarts it with its
+sessions onto a new version by itself, but a session with a monitor, a cron or a pending wakeup is
+never idle to it, so it stays behind until it's restarted, even while its row reads as idle. `claude respawn <id>` restarts it with its
 conversation intact, but not everything the session had running.
 
 The skill's own folder is the base dir for the relative paths below.
@@ -180,11 +180,11 @@ dashboard starts a new session to run it, which leaves itself out like any other
 once it has reported.
 
 1. **List the candidates**: the rows of `claude agents --json` with `kind: "background"`, minus this
-   session (its `id` is `$CLAUDE_JOB_DIR`'s basename, when that's set). Leave out any the JSON
-   reports as idle, which the supervisor moves by itself, and any already on the installed version:
-   asking one of those cuts off its work for nothing. Read the version from its process, not its
-   job's `state.json`: `cliVersion` there isn't rewritten by a respawn.
-   `lsof -p <pid> -a -d txt -Fn`, with the row's `pid`, names the binary
+   session (its `id` is `$CLAUDE_JOB_DIR`'s basename, when that's set). Leave out any already on the
+   installed version: asking one cuts off its work for nothing. Keep the ones the JSON reports as
+   idle: a role waiting on its next duty's wakeup or cron reads as idle, and the supervisor never
+   moves it. Read the version from its process, not its job's `state.json`: `cliVersion` there isn't
+   rewritten by a respawn. `lsof -p <pid> -a -d txt -Fn`, with the row's `pid`, names the binary
    (`…/claude/versions/<version>`).
 2. **Sort out who sends each restart.** One in an untrusted workspace, read as in Step 0, waits
    for the user's `claude-catchup`. Of the rest, each restarts itself before 2.1.340 (by

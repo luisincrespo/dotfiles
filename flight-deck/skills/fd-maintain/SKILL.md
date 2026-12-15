@@ -130,7 +130,7 @@ skill has changed since. Say so in one line of the round's summary and offer to 
 `uploader`, at most once a day: record `reminded_on` in that entry. Only the user's go-ahead starts
 an upload.
 
-It also names the busy sessions on an older Claude Code than the installed one. Offer to run
+It also names the sessions on an older Claude Code than the installed one. Offer to run
 `/fd-respawn --all` once per installed version, recording the version offered in the role's notes
 so a later round asks only for a newer one. Only the user's go-ahead starts it.
 

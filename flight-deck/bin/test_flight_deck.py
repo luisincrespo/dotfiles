@@ -2036,7 +2036,7 @@ class CatchUpTest(unittest.TestCase):
 class SessionsBehindTest(unittest.TestCase):
     """The sessions on an older harness than the one installed, which `status` names."""
 
-    def test_only_busy_sessions_on_an_older_version_are_named_not_idle_current_or_this_one(
+    def test_running_sessions_on_an_older_version_are_named_idle_ones_too_not_this_one(
             self) -> None:
         # Arrange
         harness = FakeSessions([session("shop-billing", busy=True, version="2.1.340"),
@@ -2053,7 +2053,8 @@ class SessionsBehindTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(lines, ["session(s) on an older the fake harness than the installed "
-                                 "2.1.347: air-boss (2.1.346), shop-billing (2.1.340). Once you "
+                                 "2.1.347: air-boss (2.1.346), idle-task (2.1.340), "
+                                 "shop-billing (2.1.340). Once you "
                                  "say go, the Air Boss moves them onto it with `/fd-respawn "
                                  "--all`: a restart cuts off what each is doing"])
 
