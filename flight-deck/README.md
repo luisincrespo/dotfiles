@@ -132,7 +132,7 @@ links every directory there as a skill.
 | `migrations/` | catch-up | one per breaking change: what it does to each machine's own files, once |
 | `changes/` | the changelog | one entry per set of changes: what changes for whoever runs the deck, and what to do after pulling |
 | `tools/session_ops.py` | the command | what `flight-deck catch-up` does to a harness's sessions (list, stop, start, resume, rename, carry a pin), and what Flight Control shows and opens; each harness implements what it has in `tools/<harness>/sessions.py` |
-| `tools/claude/` | adapter | installer, settings, machine-local schemas, the skills only Claude Code can run, and its session operations |
+| `tools/claude/` | adapter | installer, settings, machine-local schemas, the skills only Claude Code can run, its session operations, and its cloud sessions, for Flight Control |
 | `tools/agents/` | adapter | links the assembled skills into `~/.agents/skills/`, read by Codex, Gemini CLI and Cursor, and the rules where those look |
 | `tools/codex/`, `tools/gemini/`, `tools/cursor/` | adapter | each harness's hook, rules and cloud notes; Gemini's settings; Codex's sessions, for Flight Control |
 | `tools/devin/` | adapter | plugin packaging, config |
@@ -230,21 +230,33 @@ instructions [here](./tools/devin/README.md).
 `flight-deck control` opens one board in the terminal for every session, whatever harness runs it:
 the Air Boss on top, then a tab for all sessions, one per project, and Other. A project's tab starts
 with its owners, each with its session or a way to start one, then the sessions you pinned, then the
-rest grouped as needing you, working, idle and done. Enter opens a session in the same terminal, and
-leaving it, or Ctrl+Z, brings you back while it keeps running. `n` starts a new one: a task, which runs `fd-deliver` on what you type,
-or a chat, on the project's harness and in its folder unless you change them. `--print` shows every
-tab once and stops.
+rest grouped as needing you, working, idle and done, then those in the cloud. Enter opens a session
+in the same terminal, and leaving it, or Ctrl+Z, brings you back while it keeps running. `n` starts
+a new one: a task, which runs `fd-deliver` on what you type, or a chat, on the project's harness and
+in its folder unless you change them. `--print` shows every tab once and stops.
+
+Claude Code's cloud sessions show too, the ones the board started or was given a link to: Claude
+Code can't list them, nor say what they're doing, so they show without a status for a week after
+they start, unless pinned. Picking `claude · cloud` in `n` starts one in front of you, as a chat,
+since Flight Deck's skills aren't installed in the cloud: the board watches the screen for its link,
+and asks for it when you leave if it didn't see it. `a` adds one by its link, one started on
+claude.ai/code included. On a cloud session, Enter opens its page in the browser, where it goes on
+in the cloud; `m` sends it a message (`claude -p "…" --cloud <id>`); `t`, pressed twice, teleports it
+into this terminal (`claude --teleport <id>`), one way, in its project's folder, which has to be a
+checkout of its repo; and `x` takes it off the board, which leaves it running.
 
 | Harness | Lists | Opens with |
 |---|---|---|
 | Claude Code | `claude agents`: its background sessions, and the ones open in a terminal, which it can't open | `claude attach` |
 | Codex | its local daemon, which runs its sessions in the background | `codex resume` |
+| Claude Code, in the cloud | its own record of the ones it started or was given | the browser, or `claude --teleport` |
 
 Config, in `~/.agents/local/config.json`: `flight_control.harness` is where a session starts unless
 its project or role says otherwise (`claude` if unset); `flight_control.projects`, keyed like
 `project_roles`, gives a project its own `harness` and the `folder` its sessions start in; a role
-takes a `harness` and a `launch_dir` of its own. The board writes only its pins and the tab last
-shown, to `~/.agents/local/state/flight-control/board.json`. Nothing else runs it: the installers
+takes a `harness` and a `launch_dir` of its own. The board writes only its own files, in
+`~/.agents/local/state/flight-control/`: its pins and the tab last shown, in `board.json`, and the
+cloud sessions it knows, in `claude-cloud.json`. Nothing else runs it: the installers
 and the skills work as they did, and so does `start`, except that it leaves a role config puts on
 another harness to the board.
 

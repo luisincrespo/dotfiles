@@ -2,9 +2,7 @@
 
 import curses
 import os
-import signal
-import subprocess
-import sys
+import threading
 import time
 from pathlib import Path
 from typing import Callable, Optional
@@ -12,20 +10,18 @@ from typing import Callable, Optional
 from session_ops import Sessions
 
 from . import actions
-from .deck import Deck, build_board
-from .view import KEYS, Form, render, selectable
+from .deck import Deck, Row, build_board
+from .terminal import run_in_front, run_watching
+from .view import Ask, Form, render, selectable
 
 CTRL_T = "\x14"
 REFRESH = 0.5
 """How often, in seconds, the screen checks for a new listing while waiting for a key."""
 
-LEAVE_WAIT = 3
-"""How long, in seconds, a session's command gets to end after Ctrl+Z, before it's killed."""
-
 
 class Screen:
-    """One run of the board: the tab and row selected, the form being filled in, and the last
-    message."""
+    """One run of the board: the tab and row selected, the form being filled in or the line being
+    typed, and the last message."""
 
     def __init__(self, deck: Deck, harnesses: list[Sessions], state: actions.State, here: Path,
                  feed: actions.Feed) -> None:
@@ -38,6 +34,11 @@ class Screen:
         self.selected = 0
         self.selected_key = ""
         self.form: Optional[Form] = None
+        self.ask: Optional[Ask] = None
+        self.answer: Callable[[str], str] = lambda text: ""
+        """What the line being typed is for: takes what the user typed, and returns the message."""
+        self.confirming = ""
+        """The row whose teleport waits for a second t."""
         self.message = ""
         self.board = None
 
@@ -57,8 +58,10 @@ class Screen:
                 key = stdscr.get_wch()
             except curses.error:
                 continue  # no key before the timeout: draw again, with the latest listing
-            if self.form:
-                self.form_key(key)
+            if self.ask:
+                self.ask_key(key)
+            elif self.form:
+                self.form_key(key, stdscr)
             elif self.key(key, stdscr) is False:
                 return
 
@@ -91,7 +94,8 @@ class Screen:
         self.selected_key = keys[self.selected] if keys else ""
         height, width = stdscr.getmaxyx()
         stdscr.erase()
-        lines = render(board, self.at, self.selected, time.time(), width, height, self.message, self.form)
+        lines = render(board, self.at, self.selected, time.time(), width, height, self.message, self.form,
+                       self.ask)
         for y, (text, style) in enumerate(lines):
             stdscr.addstr(y, 0, text, styles[style])
         self.paint_tabs(stdscr, board, styles, width)
@@ -115,6 +119,10 @@ class Screen:
         if key in ("q", "Q"):
             return False
         self.message = ""
+        row = rows[self.selected] if rows else None
+        confirming, self.confirming = self.confirming, ""
+        cloud = actions.harness_of(row.strip, self.harnesses) if row and row.strip and \
+            row.strip.where != "local" else None
         if key in (curses.KEY_RIGHT, curses.KEY_LEFT):
             self.at = (self.at + (1 if key == curses.KEY_RIGHT else -1)) % len(self.board.tabs)
             self.state.tab = self.board.tabs[self.at].name
@@ -123,8 +131,24 @@ class Screen:
         elif key in (curses.KEY_DOWN, curses.KEY_UP) and rows:
             self.selected = (self.selected + (1 if key == curses.KEY_DOWN else -1)) % len(rows)
             self.selected_key = rows[self.selected].key
+        elif key in ("\n", "\r", curses.KEY_ENTER) and cloud:
+            self.message = actions.open_page(cloud.page(row.strip)).says
         elif key in ("\n", "\r", curses.KEY_ENTER) and rows:
             self.attempt(lambda: self.enter(rows[self.selected], stdscr))
+        elif key == "m" and cloud:
+            self.prompt(f"message for {row.strip.name}", lambda text: self.send(cloud, row, text))
+        elif key == "t" and cloud and confirming == row.key:
+            self.attempt(lambda: self.teleport(cloud, row, stdscr))
+        elif key == "t" and cloud:
+            self.confirming = row.key
+            self.message = (f"t again teleports {row.strip.name} into this terminal: it leaves the cloud, "
+                            "and its work goes on here")
+        elif key == "x" and cloud:
+            cloud.forget(row.strip.id)
+            self.message = f"took {row.strip.name} off the board; it goes on at {cloud.page(row.strip)}"
+            self.feed.wake.set()
+        elif key == "a":
+            self.add_cloud()
         elif key == CTRL_T and rows:
             row = rows[self.selected]
             if row in self.owner_rows():
@@ -155,14 +179,18 @@ class Screen:
         if not command:
             self.message = why
             return
+        cwd = row.strip.cwd if row.strip.cwd and row.strip.cwd.is_dir() else None
+        self.in_front(stdscr, f"Opening {row.strip.name}. Leaving it, or Ctrl+Z, brings you back to the board.",
+                      lambda: run_in_front(command, cwd, row.strip.name), command)
+
+    def in_front(self, stdscr, says: str, run: Callable[[], str], command: list[str]) -> None:
+        """Hand the terminal to a session's command, and take it back when it ends."""
         curses.def_prog_mode()
         curses.endwin()
-        print(f"\nOpening {row.strip.name}. Leaving it, or Ctrl+Z, brings you back to the board.\n",
-              flush=True)
-        cwd = row.strip.cwd if row.strip.cwd and row.strip.cwd.is_dir() else None
+        print(f"\n{says}\n", flush=True)
         self.feed.paused.set()
         try:
-            self.message = run_in_front(command, cwd, row.strip.name)
+            self.message = run()
         except OSError as error:
             self.message = f"couldn't run {command[0]}: {error}"
         finally:
@@ -171,6 +199,50 @@ class Screen:
             stdscr.clear()
             self.feed.wake.set()
 
+    def prompt(self, label: str, answer: Callable[[str], str], text: str = "") -> None:
+        """Ask the user to type a line at the foot of the board, for `answer` to act on."""
+        self.ask, self.answer = Ask(label, text), answer
+
+    def ask_key(self, key) -> None:
+        ask = self.ask
+        if key == "\x1b":
+            self.ask = None
+        elif key in ("\n", "\r", curses.KEY_ENTER):
+            self.ask = None
+            self.attempt(lambda: setattr(self, "message", self.answer(" ".join(ask.text.split()))))
+            self.feed.wake.set()  # what was typed may have put a session on the board
+        elif key in (curses.KEY_BACKSPACE, "\x7f", "\b"):
+            ask.text = ask.text[:-1]
+        elif isinstance(key, str) and key.isprintable():
+            ask.text += key
+
+    def send(self, cloud: Sessions, row: Row, text: str) -> str:
+        """Queue a message into a cloud session, in the background: it can take a while."""
+        if not text:
+            return "nothing sent: the message was empty"
+
+        def run() -> None:
+            self.message = cloud.message(row.strip, text).says
+        threading.Thread(target=run, daemon=True).start()
+        return f"sending it to {row.strip.name}…"
+
+    def teleport(self, cloud: Sessions, row: Row, stdscr) -> None:
+        """Pull a cloud session into this terminal, in its project's folder, else the board's."""
+        command = cloud.teleport_command(row.strip)
+        cwd = row.strip.cwd if row.strip.cwd and row.strip.cwd.is_dir() else self.here
+        self.in_front(stdscr, f"Teleporting {row.strip.name} into {cwd}. It needs a checkout of its repo; "
+                              "Ctrl+Z brings you back to the board.",
+                      lambda: run_in_front(command, cwd, row.strip.name), command)
+
+    def add_cloud(self) -> None:
+        clouds = [harness for harness in self.harnesses if harness.where == "cloud"]
+        if not clouds:
+            self.message = "no harness here has cloud sessions"
+            return
+        project = self.board.tabs[self.at].project
+        self.prompt("cloud session's link, then a name if you like",
+                    lambda text: actions.add_cloud(text, project, clouds[0]).says)
+
     def attempt(self, action: Callable[[], None]) -> None:
         """Run an action, showing what went wrong rather than closing the board on it."""
         try:
@@ -178,7 +250,7 @@ class Screen:
         except Exception as error:  # noqa: BLE001: the board stays up; the message says what failed
             self.message = f"that failed: {error}"
 
-    def form_key(self, key) -> None:
+    def form_key(self, key, stdscr) -> None:
         form = self.form
         if key == "\x1b":
             self.form = None
@@ -187,76 +259,53 @@ class Screen:
         elif key in (curses.KEY_LEFT, curses.KEY_RIGHT):
             form.move(1 if key == curses.KEY_RIGHT else -1)
         elif key in ("\n", "\r", curses.KEY_ENTER):
-            self.attempt(self.submit)
+            self.attempt(lambda: self.submit(stdscr))
         elif form.field_at == 0 and key in (curses.KEY_BACKSPACE, "\x7f", "\b"):
             form.text = form.text[:-1]
         elif form.field_at == 0 and isinstance(key, str) and key.isprintable():
             form.text += key
 
-    def submit(self) -> None:
-        outcome = actions.start_new(self.form, self.board.tabs[self.at].project, self.harnesses)
+    def submit(self, stdscr) -> None:
+        project = self.board.tabs[self.at].project
+        new, why = actions.new_session(self.form, project, self.harnesses)
+        if not new:
+            self.message = why
+            return
+        if new.harness.where == "cloud":
+            self.form = None
+            self.start_cloud(new, stdscr)
+            return
+        outcome = new.harness.start(new.name, new.folder, new.prompt)
         self.message = outcome.says
         if outcome.done:
             self.form = None
             self.feed.wake.set()
 
+    def start_cloud(self, new: actions.NewSession, stdscr) -> None:
+        """Start a cloud session in front of the user, the one way its harness starts one, and put
+        it on the board by the link it shows; else ask for the link."""
+        command = new.harness.start_command(new.name, new.prompt)
+        caught = []
 
-def run_in_front(command: list[str], cwd: Optional[Path], name: str) -> str:
-    """Run a session's command in this terminal as a shell runs a job: in a process group of its
-    own, which the terminal's keys go to, Ctrl+C and Ctrl+Z included. Ctrl+Z ends the command and
-    comes back here; that only leaves the session, which keeps running.
+        def run() -> str:
+            said, found = run_watching(command, new.folder, new.name, new.harness.session_id)
+            caught.append(found)
+            return said
+        self.in_front(stdscr, f"Starting {new.name} in the cloud. Ctrl+Z brings you back to the board; "
+                              "it goes on in the cloud.", run, command)
+        if caught and caught[0]:
+            new.harness.add(caught[0], new.name, new.folder)
+            self.message = f"{new.name} is on the board"
+            self.feed.wake.set()
+            return
 
-    @returns what to tell the user; "" when the command ended cleanly.
-    """
-    tty = sys.stdin.fileno()
-    group = {"process_group": 0} if sys.version_info >= (3, 11) else {"preexec_fn": os.setpgrp}
-    child = subprocess.Popen(command, cwd=cwd, **group)
-    give_terminal(tty, child.pid)
-    try:
-        while True:
-            _, status = os.waitpid(child.pid, os.WUNTRACED)
-            if not os.WIFSTOPPED(status):
-                child.returncode = os.waitstatus_to_exitcode(status)
-                return "" if child.returncode in (0, -signal.SIGINT) else \
-                    f"{' '.join(command)} ended with exit code {child.returncode}"
-            if os.WSTOPSIG(status) in (signal.SIGTTIN, signal.SIGTTOU):
-                give_terminal(tty, child.pid)  # it reached for the terminal before it had it
-                os.killpg(child.pid, signal.SIGCONT)
-                continue
-            give_terminal(tty, os.getpgrp())
-            child.returncode = end(child.pid)
-            return f"left {name}, which keeps running"
-    finally:
-        give_terminal(tty, os.getpgrp())
-
-
-def give_terminal(tty: int, group: int) -> None:
-    """Make a process group the terminal's foreground, whose keys it gets. The board may be in the
-    background when it takes the terminal back, which would stop it but for SIGTTOU ignored."""
-    ignored = signal.signal(signal.SIGTTOU, signal.SIG_IGN)
-    try:
-        os.tcsetpgrp(tty, group)
-    except OSError:
-        pass  # the group has already gone
-    finally:
-        signal.signal(signal.SIGTTOU, ignored)
-
-
-def end(pid: int) -> int:
-    """End a stopped session's command, as closing its terminal would, and kill it if it won't.
-
-    @returns its exit code.
-    """
-    os.killpg(pid, signal.SIGHUP)
-    os.killpg(pid, signal.SIGCONT)
-    deadline = time.monotonic() + LEAVE_WAIT
-    while time.monotonic() < deadline:
-        done, status = os.waitpid(pid, os.WNOHANG)
-        if done:
-            return os.waitstatus_to_exitcode(status)
-        time.sleep(0.05)
-    os.killpg(pid, signal.SIGKILL)
-    return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+        def record(text: str) -> str:
+            found = new.harness.session_id(text)
+            if not found:
+                return f"{new.name} isn't on the board: that isn't a cloud session's link"
+            new.harness.add(found, new.name, new.folder)
+            return f"{new.name} is on the board"
+        self.prompt(f"the link to {new.name}, from claude.ai/code (the board didn't see it)", record)
 
 
 def run(deck: Deck, harnesses: list[Sessions], state: actions.State, here: Path) -> int:
@@ -279,7 +328,7 @@ def print_board(deck: Deck, harnesses: list[Sessions], state: actions.State, wid
     board = build_board(deck, strips, state.pins, time.time())
     for at, tab in enumerate(board.tabs):
         print(f"── {tab.name} " + "─" * (width - len(tab.name) - 5))
-        lines = render(board, at, -1, time.time(), width, 1000, "; ".join(notes))
-        print("\n".join(text.rstrip() for text, _ in lines if text.strip() and text != KEYS))
+        lines = render(board, at, -1, time.time(), width, 1000, "; ".join(notes))[:-1]  # all but the keys
+        print("\n".join(text.rstrip() for text, _ in lines if text.strip()))
         print()
     return 0

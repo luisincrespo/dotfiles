@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Tests for the record Flight Control keeps of Claude Code's cloud sessions, and what it does with
+one. Run: `python3 <this file>`.
+
+The `claude` command is a fake; the record is a file of the test's own.
+"""
+
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+TOOLS = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(TOOLS))
+import session_ops  # noqa: E402
+from session_ops import UNKNOWN  # noqa: E402
+
+cloud = session_ops.load(Path(__file__).with_name("cloud.py"), "fd_cloud")
+
+ID = "session_01Lqd1SDPe9LYEWWgELWKSgL"
+
+
+class FakeClaude:
+    """Stands in for the `claude` command: records every call, and answers as told."""
+
+    def __init__(self, code: int = 0, err: str = "") -> None:
+        self.code, self.err = code, err
+        self.calls: list[tuple[list[str], object]] = []
+
+    def __call__(self, args: list[str], cwd: object) -> subprocess.CompletedProcess:
+        self.calls.append((args, cwd))
+        return subprocess.CompletedProcess(args, self.code, "", self.err)
+
+
+class CloudTest(unittest.TestCase):
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.claude = FakeClaude()
+        self.cloud = cloud.Cloud(self.root / "state" / "claude-cloud.json", self.claude)
+        self.cloud.key = "claude"
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_a_session_put_on_record_shows_in_the_cloud_with_no_status(self) -> None:
+        # Arrange
+        self.cloud.add(ID, "web-fix-retry", self.root, when=100.0)
+
+        # Act
+        strips = self.cloud.strips()
+
+        # Assert
+        self.assertEqual(strips, [session_ops.Strip("claude", ID, "web-fix-retry", UNKNOWN, cwd=self.root,
+                                                    updated=100.0, where="cloud")])
+
+    def test_a_session_put_on_record_again_replaces_the_first_and_forgetting_it_takes_it_off(self) -> None:
+        # Arrange
+        self.cloud.add(ID, "first", None, when=1.0)
+        self.cloud.add("cse_0123456789", "other", None, when=2.0)
+        self.cloud.add(ID, "second", None, when=3.0)
+
+        # Act
+        named = [strip.name for strip in self.cloud.strips()]
+        self.cloud.forget(ID)
+
+        # Assert
+        self.assertEqual(named, ["other", "second"])
+        self.assertEqual([strip.name for strip in self.cloud.strips()], ["other"])
+
+    def test_a_record_it_cant_read_lists_nothing_and_the_next_add_starts_it_again(self) -> None:
+        # Arrange
+        self.cloud.record.parent.mkdir(parents=True)
+        self.cloud.record.write_text("{not json", encoding="utf-8")
+
+        # Act
+        before = self.cloud.strips()
+        self.cloud.add(ID, "web-fix-retry", None)
+
+        # Assert
+        self.assertEqual(before, [])
+        self.assertEqual([strip.id for strip in self.cloud.strips()], [ID])
+
+    def test_the_id_comes_from_a_link_a_bare_id_or_the_last_one_a_screen_shows(self) -> None:
+        # Arrange
+        texts = [f"https://claude.ai/code/{ID}", ID, f"  {ID}  ",
+                 f"from session_0000000001 to\n Created cloud session: https://claude.ai/code/{ID}?x=1",
+                 "no link here", "session_", "my-session_0123456789", "https://claude.ai/code/"]
+
+        # Act
+        found = [self.cloud.session_id(text) for text in texts]
+
+        # Assert
+        self.assertEqual(found, [ID, ID, ID, ID, "", "", "", ""])
+
+    def test_a_message_is_queued_with_claude_p_in_the_sessions_folder(self) -> None:
+        # Arrange
+        self.cloud.add(ID, "web-fix-retry", self.root)
+
+        # Act
+        outcome = self.cloud.message(self.cloud.strips()[0], "and the tests too")
+
+        # Assert
+        self.assertEqual(self.claude.calls, [(["-p", "and the tests too", "--cloud", ID], self.root)])
+        self.assertTrue(outcome.done)
+        self.assertIn("web-fix-retry", outcome.says)
+
+    def test_a_message_claude_refuses_says_why_and_a_folder_thats_gone_isnt_used(self) -> None:
+        # Arrange
+        self.claude.code, self.claude.err = 1, "Error: something\nError: session not found\n"
+        self.cloud.add(ID, "web-fix-retry", self.root / "gone")
+
+        # Act
+        outcome = self.cloud.message(self.cloud.strips()[0], "hello")
+
+        # Assert
+        self.assertFalse(outcome.done)
+        self.assertIn("session not found", outcome.says)
+        self.assertEqual(self.claude.calls[0][1], None)
+
+    def test_it_starts_teleports_and_opens_a_session_with_claude_codes_own_commands(self) -> None:
+        # Arrange
+        self.cloud.add(ID, "web-fix-retry", None)
+        strip = self.cloud.strips()[0]
+
+        # Act
+        commands = (self.cloud.start_command("web-fix-retry", "fix the retry"),
+                    self.cloud.teleport_command(strip), self.cloud.page(strip))
+
+        # Assert
+        self.assertEqual(commands, (["claude", "-n", "web-fix-retry", "--cloud", "fix the retry"],
+                                    ["claude", "--teleport", ID], f"https://claude.ai/code/{ID}"))
+
+    def test_the_board_finds_it_when_claude_is_installed_with_its_record_in_the_boards_folder(self) -> None:
+        # Arrange
+        which = {"claude": "/bin/claude"}.get
+
+        # Act
+        found = session_ops.every_cloud(self.root, which)
+        none = session_ops.every_cloud(self.root, lambda _: None)
+
+        # Assert
+        self.assertEqual([(c.key, c.label, c.record) for c in found],
+                         [("claude", "claude · cloud", self.root / "claude-cloud.json")])
+        self.assertEqual(none, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

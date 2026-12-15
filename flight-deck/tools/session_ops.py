@@ -9,7 +9,8 @@ It implements what the harness has; an operation it lacks keeps the version belo
 nothing and says so, so a procedure built on them still runs and reports what it couldn't do.
 
 Flight Control (`flight-deck control`) shows every installed harness's sessions on one board, as
-`Strip`s, and opens and starts them; it uses `every_harness`, the rest `on_this_machine`.
+`Strip`s, and opens and starts them; it uses `every_harness`, and `every_cloud` for the sessions a
+harness runs in the cloud. The rest use `on_this_machine`.
 """
 
 import shutil
@@ -64,6 +65,8 @@ class Outcome:
 NEEDS_YOU, WORKING, IDLE, DONE = "needs you", "working", "idle", "done"
 """What a session is doing, the same on every harness: Flight Control groups its board by these.
 Idle means between turns, neither finished nor asking anything."""
+UNKNOWN = "unknown"
+"""What a session is doing when its harness can't tell, as for a cloud session."""
 
 
 @dataclass(frozen=True)
@@ -76,7 +79,7 @@ class Strip:
     """The harness's id for it, which opening it takes."""
     name: str
     status: str
-    """One of NEEDS_YOU, WORKING, IDLE and DONE."""
+    """One of NEEDS_YOU, WORKING, IDLE and DONE, or UNKNOWN."""
     cwd: Optional[Path] = None
     asks: str = ""
     """What it asks of the user when it needs them; else what it's doing, when it says."""
@@ -84,6 +87,8 @@ class Strip:
     """When it last changed, in seconds since the epoch."""
     openable: bool = True
     """Whether the board can open it: not one running in a terminal of its own."""
+    where: str = "local"
+    """Where it runs: "local", on this machine, or "cloud"."""
 
 
 class Sessions:
@@ -92,6 +97,13 @@ class Sessions:
     harness = "this machine's harness"
     key = ""
     """Its folder under `tools/`, set by `every_harness`."""
+    where = "local"
+    """Where its sessions run: "local", on this machine, or "cloud"."""
+
+    @property
+    def label(self) -> str:
+        """@returns how Flight Control names it: its key, and where its sessions run."""
+        return f"{self.key} · {self.where}"
 
     def list(self) -> Optional[list[Session]]:
         """@returns the sessions that aren't stopped or finished, running or paused; None when the
@@ -188,9 +200,26 @@ def every_harness(which: Optional[Callable[[str], Optional[str]]] = None) -> lis
     return found
 
 
-def load(path: Path):
-    """@returns a harness's `sessions.py`, loaded as a module of its own."""
-    name = f"fd_sessions_{path.parent.name}"
+def every_cloud(records: Path, which: Optional[Callable[[str], Optional[str]]] = None) -> list[Sessions]:
+    """@returns the cloud sessions of every harness installed here that has them, by its folder
+    under `tools/`, each with its `key`: a `Cloud` class in `tools/<harness>/cloud.py`, which keeps
+    its record in `records`.
+
+    @param which: finds a command on the PATH; `shutil.which` when None.
+    """
+    found = []
+    for path in sorted(TOOLS.glob("*/cloud.py")):
+        module = load(path, "fd_cloud")
+        if (which or shutil.which)(module.COMMAND):
+            cloud = module.Cloud(records / f"{path.parent.name}-cloud.json")
+            cloud.key = path.parent.name
+            found.append(cloud)
+    return found
+
+
+def load(path: Path, prefix: str = "fd_sessions"):
+    """@returns a harness's `sessions.py`, or another of its files, loaded as a module of its own."""
+    name = f"{prefix}_{path.parent.name}"
     if name not in sys.modules:
         spec = spec_from_file_location(name, path)
         module = module_from_spec(spec)

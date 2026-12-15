@@ -4,16 +4,28 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from session_ops import NEEDS_YOU
+from session_ops import NEEDS_YOU, UNKNOWN
 
 from .deck import Board, Row, Tab
 
-KEYS = "←/→ project · ↑/↓ move · enter open · n new · ctrl+t pin · r refresh · q quit"
+KEYS = "←/→ project · ↑/↓ move · enter open · n new · a add a cloud session · ctrl+t pin · r refresh · q quit"
+CLOUD_KEYS = ("←/→ project · ↑/↓ move · enter open in the browser · m message · t teleport here · x forget"
+              " · ctrl+t pin · q quit")
+"""The keys on a session in the cloud."""
 FORM_KEYS = "enter start · tab next field · ←/→ change · esc cancel"
+ASK_KEYS = "enter ok · esc cancel"
 
 Line = tuple[str, str]
 """A line's text, and its style: "title", "tab", "tab-on", "head", "row", "row-on", "alert",
 "dim"."""
+
+
+@dataclass
+class Ask:
+    """One line the user types at the foot of the board, such as a message for a session."""
+
+    label: str
+    text: str = ""
 
 
 @dataclass
@@ -23,7 +35,11 @@ class Form:
     project: Optional[str]
     """The tab it's started from, which it belongs to; None from All or Other."""
     harnesses: list[str]
+    """Each harness it can start on, as `Sessions.label` names it."""
     folders: list[Path]
+    chat_only: frozenset[str] = frozenset()
+    """The harnesses whose sessions can't run Flight Deck's skills, those in the cloud: a session
+    on one is a chat."""
     kinds: list[str] = field(default_factory=lambda: ["task", "chat"])
     text: str = ""
     field_at: int = 0
@@ -36,7 +52,7 @@ class Form:
 
     @property
     def kind(self) -> str:
-        return self.kinds[self.kind_at]
+        return "chat" if self.harness in self.chat_only else self.kinds[self.kind_at]
 
     @property
     def harness(self) -> str:
@@ -49,7 +65,7 @@ class Form:
     def move(self, step: int) -> None:
         """Change the value of the field with the cursor, `step` choices on."""
         name = self.FIELDS[self.field_at]
-        if name == "request":
+        if name == "request" or name == "kind" and self.harness in self.chat_only:
             return
         choices = {"kind": self.kinds, "harness": self.harnesses, "folder": self.folders}[name]
         if choices:
@@ -71,8 +87,9 @@ def row_text(row: Row, now: float, width: int) -> str:
     """@returns one session's line: its name, harness, status, age, and what it asks or does."""
     strip, owner = row.strip, row.owner
     if strip:
-        where = f"{strip.harness} · local"
-        status = strip.status.upper() if strip.status == NEEDS_YOU else strip.status
+        where = f"{strip.harness} · {strip.where}"
+        status = strip.status.upper() if strip.status == NEEDS_YOU else "" if strip.status == UNKNOWN \
+            else strip.status
         said = strip.asks or ("" if strip.openable else "in a terminal of its own")
         line = f"{strip.name[:28]:<28} {where:<16} {status:<11} {age(strip.updated, now):>4}  {said}"
     else:
@@ -94,11 +111,12 @@ def tabs_line(tabs: tuple[Tab, ...], at: int) -> list[tuple[str, bool]]:
 
 
 def render(board: Board, at: int, selected: int, now: float, width: int, height: int,
-           message: str = "", form: Optional[Form] = None) -> list[Line]:
-    """@returns the screen's lines, at most `height`, each fitted to `width`.
+           message: str = "", form: Optional[Form] = None, ask: Optional[Ask] = None) -> list[Line]:
+    """@returns the screen's lines, at most `height`, each fitted to `width`: the keys last.
 
     @param at: the tab shown.
     @param selected: the selected row: 0 is the Air Boss when there is one, then the tab's rows.
+    @param ask: the line the user is typing at the foot, if any.
     """
     tab = board.tabs[at]
     lines: list[Line] = []
@@ -110,7 +128,9 @@ def render(board: Board, at: int, selected: int, now: float, width: int, height:
     lines.append((fit(" │".join(label for label, _ in tabs_line(board.tabs, at)), width), "tab"))
     lines.append(("─" * (width - 1), "dim"))
     footer = [(fit(message, width), "alert")] if message else []
-    footer.append((fit(FORM_KEYS if form else KEYS, width), "dim"))
+    if ask:
+        footer.append((fit(f"{ask.label}: {ask.text}_", width), "row-on"))
+    footer.append((fit(ASK_KEYS if ask else FORM_KEYS if form else keys_for(board, at, selected), width), "dim"))
     room = height - len(lines) - len(footer)
     if form:
         body = form_lines(form, width)
@@ -136,6 +156,13 @@ def render(board: Board, at: int, selected: int, now: float, width: int, height:
     return (lines + footer)[:height]
 
 
+def keys_for(board: Board, at: int, selected: int) -> str:
+    """@returns the keys line for the selected row: one in the cloud has keys of its own."""
+    rows = selectable(board, at)
+    row = rows[selected] if 0 <= selected < len(rows) else None
+    return CLOUD_KEYS if row and row.strip and row.strip.where != "local" else KEYS
+
+
 def selectable(board: Board, at: int) -> list[Row]:
     """@returns the rows the selection moves over: the Air Boss, then the tab's."""
     return ([board.air_boss] if board.air_boss else []) + board.tabs[at].rows
@@ -144,13 +171,14 @@ def selectable(board: Board, at: int) -> list[Row]:
 def form_lines(form: Form, width: int) -> list[Line]:
     where = f"in {form.project}" if form.project else "outside any project"
     values = {"request": form.text + "_" if form.field_at == 0 else form.text,
-              "kind": "task (fd-deliver)" if form.kind == "task" else "chat",
-              "harness": f"{form.harness} · local" if form.harness else "none installed here",
+              "kind": "task (fd-deliver)" if form.kind == "task" else
+                      "chat: Flight Deck's skills aren't in the cloud" if form.harness in form.chat_only else "chat",
+              "harness": form.harness or "none installed here",
               "folder": str(form.folder) if form.folder else "no folder: set one in config"}
     lines: list[Line] = [(fit(f"New session {where}", width), "head")]
     for i, name in enumerate(Form.FIELDS):
         label = ">" if name == "request" else name
-        arrows = "  ← →" if name != "request" else ""
+        arrows = "  ← →" if name != "request" and not (name == "kind" and form.harness in form.chat_only) else ""
         lines.append((fit(f"  {label:<8} {values[name]}{arrows}", width),
                       "row-on" if i == form.field_at else "row"))
     return lines

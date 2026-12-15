@@ -19,7 +19,15 @@ DEFAULT_HARNESS = "claude"
 DONE_SHOWN_FOR = 2 * 24 * 3600
 """How long a finished session stays on the board, in seconds, unless it's pinned."""
 
+CLOUD_SHOWN_FOR = 7 * 24 * 3600
+"""How long a cloud session stays on the board after it started, in seconds, unless it's pinned:
+the board can't tell when one finishes."""
+
 GROUPS = ((NEEDS_YOU, "Needs you"), (WORKING, "Working"), (IDLE, "Idle"), (DONE, "Done"))
+
+CLOUD = "In the cloud"
+"""The section for sessions running in the cloud, after the groups: the board can't tell what
+they're doing."""
 
 ALL, OTHER = "All", "Other"
 
@@ -64,7 +72,8 @@ class Deck:
 @dataclass(frozen=True)
 class Row:
     key: str
-    """What a pin and the selection hold on to: "<harness>:<id>", or "owner:<name>" for an owner
+    """What a pin and the selection hold on to: "<harness>:<id>", "<harness>-cloud:<id>" for one in
+    the cloud, or "owner:<name>" for an owner
     with no session."""
     strip: Optional[Strip]
     owner: Optional[Owner] = None
@@ -128,10 +137,11 @@ def folder_of(value: object) -> Optional[Path]:
 
 
 def place(strip: Strip, deck: Deck) -> tuple[Optional[Project], Optional[Owner]]:
-    """@returns the project a session belongs to, and the role it holds there, if any."""
+    """@returns the project a session belongs to, and the role it holds there, if any: roles run
+    on this machine."""
     for project in deck.projects:
         for owner in project.owners:
-            if strip.name == owner.name:
+            if strip.name == owner.name and strip.where == "local":
                 return project, owner
     for project in deck.projects:
         if strip.name.startswith(f"{project.short}-"):
@@ -143,11 +153,12 @@ def build_board(deck: Deck, strips: list[Strip], pins: set[str], now: float) -> 
     """@returns the board: the Air Boss, then a tab for all sessions, one per project, and Other.
 
     In a project's tab its owners come first, each with its most current session or none, then the
-    pinned sessions, then the rest by what they're doing, the most recently changed first. A
-    finished session leaves the board after `DONE_SHOWN_FOR`, unless it's pinned.
+    pinned sessions, then the rest by what they're doing, the most recently changed first, then
+    those in the cloud. A finished session leaves the board after `DONE_SHOWN_FOR`, and one in the
+    cloud `CLOUD_SHOWN_FOR` after it started, unless it's pinned.
     """
     boss = deck.air_boss
-    boss_strips = [strip for strip in strips if boss and strip.name == boss.name]
+    boss_strips = [strip for strip in strips if boss and strip.name == boss.name and strip.where == "local"]
     rest = [strip for strip in strips if strip not in boss_strips]
     air_boss = row_for(boss, current(boss_strips)) if boss else None
     placed = {strip: place(strip, deck) for strip in rest}
@@ -156,7 +167,7 @@ def build_board(deck: Deck, strips: list[Strip], pins: set[str], now: float) -> 
         mine = [strip for strip in rest if placed[strip][0] == project]
         owners = []
         for owner in project.owners:
-            held = current([strip for strip in mine if strip.name == owner.name])
+            held = current([strip for strip in mine if strip.name == owner.name and strip.where == "local"])
             owners.append(row_for(owner, held, project))
             mine = [strip for strip in mine if strip is not held]
         tabs.append(tab(project.short, project, tuple(owners),
@@ -168,13 +179,16 @@ def build_board(deck: Deck, strips: list[Strip], pins: set[str], now: float) -> 
 def tab(name: str, project: Optional[Project], owners: tuple[Row, ...], rows: list[Row],
         pins: set[str], now: float) -> Tab:
     rows = sorted(rows, key=lambda row: -(row.strip.updated or now))
-    shown = [row for row in rows if row.key in pins or row.strip.status != DONE
-             or now - (row.strip.updated or now) < DONE_SHOWN_FOR]
+    shown = [row for row in rows if row.key in pins or now - (row.strip.updated or now) < (
+        CLOUD_SHOWN_FOR if row.strip.where != "local" else DONE_SHOWN_FOR if row.strip.status == DONE
+        else float("inf"))]
     sections = [Section("Owners", owners)] if owners else []
     sections.append(Section("Pinned", tuple(row for row in shown if row.key in pins)))
+    unpinned = [row for row in shown if row.key not in pins]
     for status, title in GROUPS:
-        sections.append(Section(title, tuple(row for row in shown
-                                             if row.key not in pins and row.strip.status == status)))
+        sections.append(Section(title, tuple(row for row in unpinned
+                                             if row.strip.where == "local" and row.strip.status == status)))
+    sections.append(Section(CLOUD, tuple(row for row in unpinned if row.strip.where != "local")))
     waiting = sum(1 for row in list(owners) + shown if row.strip and row.strip.status == NEEDS_YOU)
     return Tab(name, project, tuple(section for section in sections if section.rows), waiting)
 
@@ -184,7 +198,7 @@ def row_for(owner: Owner, strip: Optional[Strip], project: Optional[Project] = N
 
 
 def key_of(strip: Strip) -> str:
-    return f"{strip.harness}:{strip.id}"
+    return f"{strip.harness}:{strip.id}" if strip.where == "local" else f"{strip.harness}-{strip.where}:{strip.id}"
 
 
 def current(strips: list[Strip]) -> Optional[Strip]:

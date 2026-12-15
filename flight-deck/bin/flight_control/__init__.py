@@ -1,11 +1,13 @@
 """Flight Control: one board for every session, whatever harness runs it.
 
 `flight-deck control` opens it in the terminal: the Air Boss on top, a tab for all sessions, one
-per project with its owners first, and Other; in each, the sessions by what they're doing. Enter
-opens a session in this terminal, and leaving it comes back here. `n` starts a new one: a task,
-which runs `fd-deliver`, or a chat, on the project's harness unless changed. It reads what each
-harness lists (`tools/<harness>/sessions.py`) and local config, and writes only its own state, the
-pins and the tab last shown, in `~/.agents/local/state/flight-control/`.
+per project with its owners first, and Other; in each, the sessions by what they're doing, then
+those in the cloud. Enter opens a session in this terminal, and leaving it comes back here; one in
+the cloud opens in the browser. `n` starts a new one: a task, which runs `fd-deliver`, or a chat,
+on the project's harness unless changed, or a chat in the cloud. It reads what each harness lists
+(`tools/<harness>/sessions.py`) and local config, and writes only its own state in
+`~/.agents/local/state/flight-control/`: the pins, the tab last shown, and the cloud sessions it
+started or was given a link to (`tools/<harness>/cloud.py`), since no harness lists those.
 """
 
 import json
@@ -33,8 +35,9 @@ def main(local: Path, air_boss_folder: Path, show: bool = False) -> int:
     except (OSError, ValueError):
         config = {}
     deck = read_deck(config, air_boss_folder)
-    harnesses = session_ops.every_harness()
-    state = State(local / "state" / "flight-control" / "board.json")
+    folder = local / "state" / "flight-control"
+    harnesses = session_ops.every_harness() + session_ops.every_cloud(folder)
+    state = State(folder / "board.json")
     from . import screen
     if show:
         return screen.print_board(deck, harnesses, state)

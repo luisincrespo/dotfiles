@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from flight_control import actions, deck, view  # noqa: E402
-from session_ops import DONE, IDLE, NEEDS_YOU, WORKING, Outcome, Sessions, Strip  # noqa: E402
+from session_ops import DONE, IDLE, NEEDS_YOU, UNKNOWN, WORKING, Outcome, Sessions, Strip  # noqa: E402
 
 NOW = 1797242400.0
 DAY = 86400
@@ -41,6 +41,28 @@ class FakeHarness(Sessions):
 
     def open_command(self, strip):
         return [self.key, "open", strip.id]
+
+
+def in_cloud(name: str, ago: float = 60) -> Strip:
+    return strip(name, UNKNOWN, ago=ago, where="cloud")
+
+
+class FakeCloud(Sessions):
+    """Stands in for a harness's cloud sessions: records what it's given, and finds an id the way
+    the real one does, roughly."""
+
+    where = "cloud"
+
+    def __init__(self, key: str = "claude") -> None:
+        self.key = key
+        self.added: list[tuple[str, str, object]] = []
+
+    def session_id(self, text: str) -> str:
+        found = [word.rsplit("/", 1)[-1] for word in text.split() if "session_" in word]
+        return found[-1] if found else ""
+
+    def add(self, id, name, folder, when=None) -> None:
+        self.added.append((id, name, folder))
 
 
 def config(**extra) -> dict:
@@ -164,6 +186,34 @@ class DeckTest(unittest.TestCase):
         self.assertEqual([(s.title, [r.strip.status for r in s.rows if r.strip]) for s in web.sections],
                          [("Owners", [WORKING]), ("Needs you", [NEEDS_YOU])])
 
+    def test_cloud_sessions_come_after_the_rest_without_a_status_or_a_role(self) -> None:
+        # Arrange
+        found = deck.read_deck(config(), Path("/fd"))
+        strips = [strip("web-a", WORKING), in_cloud("web-lead", ago=10), in_cloud("web-b", ago=DAY),
+                  in_cloud("web-kept", ago=8 * DAY), in_cloud("web-old", ago=8 * DAY), in_cloud("air-boss")]
+
+        # Act
+        board = deck.build_board(found, strips, {"claude-cloud:id-web-kept"}, NOW)
+        role = deck.place(in_cloud("web-tracking"), found)
+
+        # Assert
+        web = board.tabs[1]
+        self.assertEqual([(s.title, [r.strip.name if r.strip else f"({r.owner.name})" for r in s.rows])
+                          for s in web.sections],
+                         [("Owners", ["(web-lead)", "(web-tracking)"]), ("Pinned", ["web-kept"]),
+                          ("Working", ["web-a"]), ("In the cloud", ["web-lead", "web-b"])])
+        self.assertEqual((web.waiting, board.air_boss.strip, role[1]), (0, None, None))
+
+    def test_a_cloud_session_and_one_here_with_the_same_id_are_kept_apart(self) -> None:
+        # Arrange
+        here, there = strip("a"), in_cloud("a")
+
+        # Act
+        keys = (deck.key_of(here), deck.key_of(there))
+
+        # Assert
+        self.assertEqual(keys, ("claude:id-a", "claude-cloud:id-a"))
+
     def test_a_new_sessions_name_is_its_projects_then_its_requests_first_words(self) -> None:
         # Arrange
         web = deck.read_deck(config(), Path("/fd")).projects[0]
@@ -242,7 +292,7 @@ class ViewTest(unittest.TestCase):
 
     def test_the_form_shows_each_field_and_moves_through_a_fields_choices(self) -> None:
         # Arrange
-        form = view.Form("web", ["codex", "claude"], [Path("/a"), Path("/b")], text="fix it")
+        form = view.Form("web", ["codex · local", "claude · local"], [Path("/a"), Path("/b")], text="fix it")
         form.field_at = 2
 
         # Act
@@ -252,11 +302,51 @@ class ViewTest(unittest.TestCase):
         lines = [text for text, _ in view.form_lines(form, 80)]
 
         # Assert
-        self.assertEqual(form.harness, "claude")
+        self.assertEqual(form.harness, "claude · local")
         self.assertEqual(lines[0], "New session in web")
         self.assertIn("fix it", lines[1])
         self.assertIn("task (fd-deliver)", lines[2])
         self.assertIn("claude · local", lines[3])
+
+
+    def test_a_cloud_row_has_no_status_and_keys_of_its_own(self) -> None:
+        # Arrange
+        board = deck.build_board(deck.read_deck({}, Path("/fd")), [strip("here"), in_cloud("there", ago=7200)],
+                                 set(), NOW)
+
+        # Act
+        text = view.row_text(board.tabs[0].rows[1], NOW, 80)
+        keys = [view.keys_for(board, 0, at) for at in (0, 1, 5)]
+
+        # Assert
+        self.assertEqual(text.split(), ["there", "claude", "·", "cloud", "2h"])
+        self.assertEqual(keys, [view.KEYS, view.CLOUD_KEYS, view.KEYS])
+
+    def test_a_line_being_typed_shows_at_the_foot_above_its_keys(self) -> None:
+        # Arrange
+        board = deck.build_board(deck.read_deck({}, Path("/fd")), [strip("here")], set(), NOW)
+        ask = view.Ask("message for here", "and the tests")
+
+        # Act
+        lines = view.render(board, 0, 0, NOW, 80, 12, "", None, ask)
+
+        # Assert
+        self.assertEqual(lines[-2:], [("message for here: and the tests_", "row-on"), (view.ASK_KEYS, "dim")])
+
+    def test_a_session_in_the_cloud_is_a_chat(self) -> None:
+        # Arrange
+        form = view.Form(None, ["claude · local", "claude · cloud"], [Path("/a")],
+                         chat_only=frozenset({"claude · cloud"}))
+        form.harness_at, form.field_at = 1, 1
+
+        # Act
+        form.move(1)
+        lines = [text for text, _ in view.form_lines(form, 80)]
+
+        # Assert
+        self.assertEqual((form.kind, form.kind_at), ("chat", 0))
+        self.assertEqual(lines[2].split(), ["kind", "chat:", "Flight", "Deck's", "skills", "aren't", "in", "the",
+                                            "cloud"])
 
 
 class ActionsTest(unittest.TestCase):
@@ -312,7 +402,8 @@ class ActionsTest(unittest.TestCase):
         form = actions.new_form(found, found.projects[0], harnesses, self.root)
 
         # Assert
-        self.assertEqual((form.harnesses, form.folders), (["codex", "claude"], [self.root / "web", self.root]))
+        self.assertEqual((form.harnesses, form.folders),
+                         (["codex · local", "claude · local"], [self.root / "web", self.root]))
 
     def test_a_harness_that_isnt_installed_isnt_offered(self) -> None:
         # Arrange
@@ -323,7 +414,7 @@ class ActionsTest(unittest.TestCase):
         form = actions.new_form(found, None, harnesses, self.root)
 
         # Assert
-        self.assertEqual(form.harnesses, ["claude"])
+        self.assertEqual(form.harnesses, ["claude · local"])
 
     def test_an_empty_request_starts_nothing(self) -> None:
         # Arrange
@@ -356,6 +447,66 @@ class ActionsTest(unittest.TestCase):
                          (False, "web-tracking has no launch_dir in config to start in"))
         self.assertEqual((boss.done, boss.says),
                          (False, "air-boss runs on claude, which isn't installed here"))
+
+    def test_the_form_offers_the_cloud_last_and_a_session_there_takes_the_request_as_it_is(self) -> None:
+        # Arrange
+        harnesses = [FakeCloud(), FakeHarness("claude")]
+        found = self.deck()
+        form = actions.new_form(found, found.projects[0], harnesses, self.root)
+        form.text, form.harness_at = "Fix the retry", 1
+
+        # Act
+        new, why = actions.new_session(form, found.projects[0], harnesses)
+
+        # Assert
+        self.assertEqual((form.harnesses, form.chat_only), (["claude · local", "claude · cloud"],
+                                                            frozenset({"claude · cloud"})))
+        self.assertEqual((new.harness, new.name, new.folder, new.prompt, why),
+                         (harnesses[0], "web-fix-the-retry", self.root / "web", "Fix the retry", ""))
+
+    def test_a_cloud_session_added_by_its_link_joins_the_tab_its_added_on(self) -> None:
+        # Arrange
+        cloud = FakeCloud()
+        web = self.deck().projects[0]
+
+        # Act
+        named = actions.add_cloud("https://claude.ai/code/session_0123456789  fix the  retry", web, cloud)
+        unnamed = actions.add_cloud("session_ABCDEF98765", None, cloud)
+        wrong = actions.add_cloud("https://example.com/x", web, cloud)
+
+        # Assert
+        self.assertEqual(cloud.added, [("session_0123456789", "web-fix-the-retry", None),
+                                       ("session_ABCDEF98765", "cloud-def98765", None)])
+        self.assertEqual([named.done, unnamed.done, wrong.done], [True, True, False])
+        self.assertEqual(wrong.says, "that isn't a cloud session's link: https://example.com/x")
+
+    def test_a_page_opens_with_the_desktops_opener_or_says_its_address(self) -> None:
+        # Arrange
+        opened = []
+        url = "https://claude.ai/code/session_0123456789"
+
+        # Act
+        with_opener = actions.open_page(url, lambda name: f"/bin/{name}", lambda args, **_: opened.append(args))
+        without = actions.open_page(url, lambda name: None, lambda args, **_: opened.append(args))
+
+        # Assert
+        self.assertEqual((with_opener.done, without.done, len(opened)), (True, False, 1))
+        self.assertEqual(opened[0][1], url)
+        self.assertIn(url, without.says)
+
+    def test_a_role_starts_on_this_machine_not_in_the_cloud_and_each_row_finds_its_own(self) -> None:
+        # Arrange
+        cloud, here = FakeCloud(), FakeHarness("claude")
+        harnesses = [cloud, here]
+        found = self.deck()
+
+        # Act
+        actions.start_owner(found.projects[0].owners[0], harnesses)
+        owners = (actions.harness_of(strip("a"), harnesses), actions.harness_of(in_cloud("b"), harnesses))
+
+        # Assert
+        self.assertEqual(len(here.started), 1)
+        self.assertEqual(owners, (here, cloud))
 
     def test_a_session_in_a_terminal_of_its_own_says_where_to_find_it(self) -> None:
         # Arrange
@@ -412,7 +563,7 @@ class ActionsTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(([s.name for s in strips], notes, version),
-                         (["a"], ["codex: Codex's daemon didn't answer", "other: 'missing'"], 1))
+                         (["a"], ["codex · local: Codex's daemon didn't answer", "other · local: 'missing'"], 1))
 
 
 if __name__ == "__main__":

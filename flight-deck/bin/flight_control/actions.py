@@ -3,10 +3,14 @@ between runs, its pins and the tab last shown."""
 
 import json
 import os
+import shutil
+import subprocess
+import sys
 import tempfile
 import threading
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from session_ops import Outcome, Sessions, Strip
 
@@ -47,7 +51,7 @@ class Feed:
             try:
                 strips += harness.strips() or []
             except Exception as error:  # noqa: BLE001: one harness failing mustn't stop the board
-                notes.append(f"{harness.key}: {error}")
+                notes.append(f"{harness.label}: {error}")
         with self.lock:
             self.strips, self.notes = strips, notes
             self.version += 1
@@ -83,14 +87,20 @@ class State:
         return key in self.pins
 
 
-def by_key(harnesses: list[Sessions]) -> dict[str, Sessions]:
-    return {harness.key: harness for harness in harnesses}
+def harness_of(strip: Strip, harnesses: list[Sessions]) -> Optional[Sessions]:
+    """@returns the harness that runs a session, where it runs."""
+    return by_key(harnesses, strip.where).get(strip.harness)
+
+
+def by_key(harnesses: list[Sessions], where: str = "local") -> dict[str, Sessions]:
+    """@returns the harnesses whose sessions run `where`, by their key."""
+    return {harness.key: harness for harness in harnesses if harness.where == where}
 
 
 def open_command(row: Row, harnesses: list[Sessions]) -> tuple[Optional[list[str]], str]:
     """@returns the command that opens a row's session here, or None and why it can't."""
     strip = row.strip
-    harness = by_key(harnesses).get(strip.harness) if strip else None
+    harness = harness_of(strip, harnesses) if strip else None
     command = harness.open_command(strip) if harness else None
     if command:
         return command, ""
@@ -101,7 +111,7 @@ def open_command(row: Row, harnesses: list[Sessions]) -> tuple[Optional[list[str
 
 def start_owner(owner: Owner, harnesses: list[Sessions]) -> Outcome:
     """Start a role's session, on its harness, in its folder."""
-    harness = by_key(harnesses).get(owner.harness)
+    harness = by_key(harnesses, "local").get(owner.harness)
     if not harness:
         return Outcome(False, f"{owner.name} runs on {owner.harness}, which isn't installed here")
     if not owner.folder:
@@ -111,28 +121,76 @@ def start_owner(owner: Owner, harnesses: list[Sessions]) -> Outcome:
 
 def new_form(deck: Deck, project: Optional[Project], harnesses: list[Sessions], here: Path) -> Form:
     """@returns the form for a new session from a tab: its project's harness and folders first, or
-    outside a project, the default harness and the folder the board started in."""
-    installed = [harness.key for harness in harnesses]
-    wanted = project.harness if project else deck.harness
+    outside a project, the default harness and the folder the board started in; the cloud last."""
+    installed = [harness.label for harness in harnesses if harness.where == "local"]
+    wanted = (project.harness if project else deck.harness) + " · local"
     order = [wanted] + [key for key in installed if key != wanted] if wanted in installed else installed
+    clouds = [harness.label for harness in harnesses if harness.where != "local"]
     folders = []
     sources = [project] if project else list(deck.projects)
     candidates = [p.folder for p in sources] + [o.folder for p in sources for o in p.owners]
     for candidate in (candidates + [here]) if project else ([here] + candidates):
         if candidate and candidate.is_dir() and candidate not in folders:
             folders.append(candidate)
-    return Form(project.short if project else None, order, folders)
+    return Form(project.short if project else None, order + clouds, folders, chat_only=frozenset(clouds))
+
+
+@dataclass(frozen=True)
+class NewSession:
+    """A session the form describes, ready to start."""
+
+    harness: Sessions
+    name: str
+    folder: Path
+    prompt: str
+
+
+def new_session(form: Form, project: Optional[Project],
+                harnesses: list[Sessions]) -> "tuple[Optional[NewSession], str]":
+    """@returns the session the form describes, a task running `fd-deliver` on the request, or None
+    and why it can't start."""
+    request = " ".join(form.text.split())
+    if not request:
+        return None, "type what the session is for first"
+    if not form.harnesses:
+        return None, "no harness that can start sessions is installed here"
+    if not form.folder:
+        return None, "no folder to start in: set the project's folder in config"
+    harness = {harness.label: harness for harness in harnesses}[form.harness]
+    prompt = harness.skill_prompt("fd-deliver", request) if form.kind == "task" else request
+    return NewSession(harness, session_name(project, request), form.folder, prompt), ""
 
 
 def start_new(form: Form, project: Optional[Project], harnesses: list[Sessions]) -> Outcome:
-    """Start the session the form describes: a task runs `fd-deliver` on the request."""
-    request = " ".join(form.text.split())
-    if not request:
-        return Outcome(False, "type what the session is for first")
-    if not form.harnesses:
-        return Outcome(False, "no harness that can start sessions is installed here")
-    if not form.folder:
-        return Outcome(False, "no folder to start in: set the project's folder in config")
-    harness = by_key(harnesses)[form.harness]
-    prompt = harness.skill_prompt("fd-deliver", request) if form.kind == "task" else request
-    return harness.start(session_name(project, request), form.folder, prompt)
+    """Start the session the form describes on this machine. One in the cloud starts in front of
+    the user, as the screen runs it."""
+    new, why = new_session(form, project, harnesses)
+    if not new:
+        return Outcome(False, why)
+    return new.harness.start(new.name, new.folder, new.prompt)
+
+
+def add_cloud(text: str, project: Optional[Project], cloud: Sessions) -> Outcome:
+    """Put a cloud session on the board by its link or id, then a name if the user gave one: in the
+    project, whose folder a teleport runs in.
+
+    @param text: what the user typed.
+    """
+    link, _, name = text.strip().partition(" ")
+    found = cloud.session_id(link)
+    if not found:
+        return Outcome(False, f"that isn't a cloud session's link: {link or 'nothing typed'}")
+    name = session_name(project, " ".join(name.split()) or f"cloud {found[-8:]}")
+    cloud.add(found, name, project.folder if project else None)
+    return Outcome(True, f"{name} is on the board")
+
+
+def open_page(url: str, which: Callable[[str], Optional[str]] = shutil.which,
+              popen: Callable = subprocess.Popen) -> Outcome:
+    """Open a page in the user's browser, as the desktop opens a link."""
+    opener = "open" if sys.platform == "darwin" else "xdg-open"
+    if not which(opener):
+        return Outcome(False, f"no {opener} here to open a browser with: {url}")
+    popen([opener, url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+          stderr=subprocess.DEVNULL, start_new_session=True)
+    return Outcome(True, f"opened {url}")
