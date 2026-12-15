@@ -16,7 +16,10 @@
    in. Tests check behaviour, not implementation, each laid out as Arrange, Act, Assert. Code that
    recognizes an item by some of its fields (across a refresh, or between two lists) is tested both
    ways: it still matches once its other fields change, and no other item matches once it comes to
-   share those fields. Widening a match key fixes the first and can cause the second.
+   share those fields. Widening a match key fixes the first and can cause the second. A test for a
+   fix or a rule fails with that code removed: walk its fixture through the code without it before
+   keeping it, since a fixture that never reaches the case passes either way.
+   → [`claims.md`](../../fd-self-review/passes/claims.md) *Protection*
 4. **Start from the closest existing example, with judgment.** Reuse before writing new, and match
    how the surrounding code does things: a way that's better on its own but unlike everything
    around it usually costs more than it saves. Don't copy what's clearly wrong, though, such as a
