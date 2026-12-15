@@ -29,6 +29,12 @@ Code, say this skill drives Claude Code's loop, cron and messaging tools, and st
 
 ## Stopping
 
+**A finished session has nothing to pause.** When its task is done (its last turn ended on
+`result:`), nothing is in flight, and step 3 would find nothing running, it writes no note: it says
+so in a line and ends on `result:` again. A `needs input:` line would put it back on the user's list
+as waiting, and a note would have `--back --all` wake it for nothing. One still running a watch is
+paused like any other.
+
 1. **Reach a good stopping point.** Finish the step you're on, and start nothing new. A step that
    can't finish soon stops at its last clean point (nothing half-edited), and the note says exactly
    where. Don't commit, push or post anything just to stop: what isn't ready stays local.
@@ -64,7 +70,9 @@ On "I'm back", "resume", or `/fd-eod --back`: read the note, re-arm each thing i
 recorded arguments, mention anything that arrived overnight, then carry on from the next step.
 Re-arm nothing for an `fd-deliver` task another session took over meanwhile: check the hold first,
 as `../fd-deliver/refs/ledger.md` says. Delete the note, and report in a line what you re-armed and
-each task you left alone, with the session that took it over and the machine `hold` named.
+each task you left alone, with the session that took it over and the machine `hold` named. With
+no note, nothing was paused here: say so in a line and end the turn as the last one ended, on
+`result:` for a finished task.
 
 ## Capture learnings (self-educate)
 
