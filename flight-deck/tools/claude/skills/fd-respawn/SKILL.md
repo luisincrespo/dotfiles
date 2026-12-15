@@ -198,8 +198,9 @@ once it has reported.
 5. **Restart the ones waiting on this session, then report.** `python3 -I <skill
    folder>/catchup.py --list` shows each as `would restart … it wakes itself once back` when its
    note is written and its waiting helper runs; watch for that with a Monitor on an until-loop, for
-   up to 10 minutes. Give each 15 seconds after it shows ready, so its turn has ended, then run
-   `claude respawn <id>` for it and check its `pid` changed in `claude agents --json`. Say who was
+   up to 10 minutes. Once it shows ready, wait until its row in `claude agents --json` no longer
+   reads `working`, so its turn has ended: a session can still be reporting back a minute after its
+   helper starts, and a restart cuts that off. Then run `claude respawn <id>` for it and check its `pid` changed in `claude agents --json`. Say who was
    asked and who was restarted. With untrusted ones, end on `needs input: run claude-catchup in a
    terminal`, naming any not ready by then; with none, end on `result:`. This session isn't among
    them; if it needs restarting too, run `/fd-respawn` here afterwards, which hands you its restart.
