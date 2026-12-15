@@ -58,7 +58,9 @@ state, in a folder per task named by its slug (a review's, by the PR), with one 
 wasn't there tell, months after the merge, what was verified and how: the commit and environment it
 ran against (stack, flags, data), each check and what it showed (screenshots, responses, log
 excerpts, the script that drove it), and the result, what stayed unverified included. The task's
-folder keeps a `README.md` with a few lines per run, its result first. Never only in the worktree or
+folder keeps a `README.md` with a few lines per run, its result first, saying in words what each
+screenshot or recording showed: once the folder grows, the Air Boss prunes old tasks' media and
+keeps their text (`fd-maintain` Step 5). Never only in the worktree or
 the job's folder: cleanup deletes the one and `claude rm` the other. Leave out secrets and tokens,
 and production users' data unless the user said the run may keep it.
 

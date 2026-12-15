@@ -158,6 +158,15 @@ before reading the skill whole.
 days in `~/.agents/local/state/usage-reports/`, run `fd-usage-insights` and put what it finds worth
 acting on in the round's summary. Its misses show what to strengthen, which no trim does.
 
+**On that round, measure the evidence too.** Verification evidence
+(`../fd-self-review/passes/exercise.md`, *Keep the evidence*) only grows, mostly in screenshots,
+recordings and saved runs. Past 10 GB in `~/.agents/local/evidence/`, list the task folders whose
+newest file is more than 90 days old, leaving out any task whose ledger is still in
+`~/.agents/local/state/tasks/`, oldest first, until deleting their images, videos and archives
+would bring the folder back under 10 GB. Show the user that list with what each frees, and delete
+only on their go. Every README, results file, log and other text stays, so whether something was
+verified, and what it showed, can still be answered.
+
 **Cut what doesn't change behaviour:** a rule stated twice, in one skill or restated from
 `AGENTS.md` or a sibling; a rule a later one supersedes; a second or third illustration of one
 point; hedging and throat-clearing.
