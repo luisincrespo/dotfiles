@@ -52,9 +52,9 @@ that pre-migration state is what every user sees on day one.
 ## Keep the evidence
 
 Every run that verifies something, locally or on staging, leaves its evidence where it outlives the
-session, the worktree and the PR: the folder local config `verification_evidence` names
-(`~/.agents/local/evidence/` when it's unset), in a folder per task named by its slug (a review's,
-by the PR), with one folder per run named `<date>-<what it ran on>`. Save what lets someone who
+session, the worktree and the PR: `~/.agents/local/evidence/`, beside the rest of the deck's local
+state, in a folder per task named by its slug (a review's, by the PR), with one folder per run named
+`<date>-<what it ran on>`. Save what lets someone who
 wasn't there tell, months after the merge, what was verified and how: the commit and environment it
 ran against (stack, flags, data), each check and what it showed (screenshots, responses, log
 excerpts, the script that drove it), and the result, what stayed unverified included. The task's

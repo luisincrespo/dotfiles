@@ -171,8 +171,6 @@
     }
   },
 
-  "//verification_evidence": "Where verification evidence is kept, outside every repo, worktree and job folder so it outlives them: a folder per task (its slug; a review's, by the PR), a folder per run inside. Written by the exercise pass (fd-self-review/passes/exercise.md, Keep the evidence) and fd-deliver's staging verification. ~/.agents/local/evidence/ when unset.",
-  "verification_evidence": "~/.agents/local/evidence",
   "//local_e2e": "Per-repo, keyed the same way. Read by the exercise pass (fd-self-review/passes/exercise.md) before driving the app locally, from fd-self-review or fd-pr-review. start: how to bring the stack up. app_url: where it lands. login: how to authenticate a test user. notes: traps that have cost time before — append rather than rediscover.",
   "local_e2e": {
     "github/acme-org/example-repo": {
