@@ -49,6 +49,23 @@ user-facing.** Automation types faster than anyone and can trip timing bugs peop
 environment to make the new path reachable destroys the state the change actually ships into, and
 that pre-migration state is what every user sees on day one.
 
+## Keep the evidence
+
+Every run that verifies something, locally or on staging, leaves its evidence where it outlives the
+session, the worktree and the PR: the folder local config `verification_evidence` names
+(`~/.agents/local/evidence/` when it's unset), in a folder per task named by its slug (a review's,
+by the PR), with one folder per run named `<date>-<what it ran on>`. Save what lets someone who
+wasn't there tell, months after the merge, what was verified and how: the commit and environment it
+ran against (stack, flags, data), each check and what it showed (screenshots, responses, log
+excerpts, the script that drove it), and the result, what stayed unverified included. The task's
+folder keeps a `README.md` with a few lines per run, its result first. Never only in the worktree or
+the job's folder: cleanup deletes the one and `claude rm` the other. Leave out secrets and tokens,
+and production users' data unless the user said the run may keep it.
+
+Whether we verified something is a question that comes back after the session is gone, from a
+regression, a reviewer or the user, and a claim with nothing behind it can't answer it. The PR gets
+what a reviewer needs to trust it (`fd-pr-open` Step 3, the local run); this folder keeps the rest.
+
 ## Note the friction
 
 Write down, as it happens, what made running it slow or needed the user: a missing seed or fixture,

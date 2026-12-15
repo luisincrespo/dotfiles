@@ -371,8 +371,9 @@ config.
   Say which of the two you established. For a failure the unit didn't cause,
   `../fd-write-code/refs/regressions.md` says what to find out next: when it broke, whose change it
   was, and whether a gate decides it.
-- **Record the outcome** in `staging_verified` as `{at, sha, result}`, `result` being `pass` or
-  `fail`. On a fail, report and stop: the fix is a new unit, not an edit to a merged one. Once the
+- **Record the outcome** in `staging_verified` as `{at, sha, result, evidence}`, `result` being
+  `pass` or `fail` and `evidence` the run's folder, saved as `exercise.md`'s *Keep the evidence*
+  says: the ledger goes when the task closes, the evidence stays. On a fail, report and stop: the fix is a new unit, not an edit to a merged one. Once the
   task's `phase` is `done`, a pass ends with `ledger.py close <ledger>`, which deletes the ledger
   when nothing else keeps it open.
 - **Record the friction** in `e2e_friction`, as `exercise.md`'s *Note the friction* says.
