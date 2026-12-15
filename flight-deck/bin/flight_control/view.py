@@ -8,10 +8,12 @@ from session_ops import NEEDS_YOU, UNKNOWN
 
 from .deck import Board, Row, Tab
 
-KEYS = "←/→ project · ↑/↓ move · enter open · n new · a add a cloud session · ctrl+t pin · r refresh · q quit"
-CLOUD_KEYS = ("←/→ project · ↑/↓ move · enter open in the browser · m message · t teleport here · x forget"
-              " · ctrl+t pin · q quit")
+ROW_KEYS = "enter open"
+CLOUD_ROW_KEYS = "enter its page · m message · t teleport · x forget"
 """The keys on a session in the cloud."""
+BOARD_KEYS = "n new · ctrl+t pin · r refresh · ←/→ project · ↑/↓ move · q quit"
+ADD_KEY = "a add by link"
+"""The key that puts a cloud session on the board, when a harness here has them."""
 FORM_KEYS = "enter start · tab next field · ←/→ change · esc cancel"
 ASK_KEYS = "enter ok · esc cancel"
 
@@ -90,7 +92,8 @@ def row_text(row: Row, now: float, width: int) -> str:
         where = f"{strip.harness} · {strip.where}"
         status = strip.status.upper() if strip.status == NEEDS_YOU else "" if strip.status == UNKNOWN \
             else strip.status
-        said = strip.asks or ("" if strip.openable else "in a terminal of its own")
+        said = strip.asks or ("status on its page" if strip.status == UNKNOWN and strip.where != "local"
+                              else "" if strip.openable else "in a terminal of its own")
         line = f"{strip.name[:28]:<28} {where:<16} {status:<11} {age(strip.updated, now):>4}  {said}"
     else:
         said = "enter starts it" if owner.folder else "set its launch_dir in config to start it here"
@@ -111,12 +114,14 @@ def tabs_line(tabs: tuple[Tab, ...], at: int) -> list[tuple[str, bool]]:
 
 
 def render(board: Board, at: int, selected: int, now: float, width: int, height: int,
-           message: str = "", form: Optional[Form] = None, ask: Optional[Ask] = None) -> list[Line]:
+           message: str = "", form: Optional[Form] = None, ask: Optional[Ask] = None,
+           clouds: bool = False) -> list[Line]:
     """@returns the screen's lines, at most `height`, each fitted to `width`: the keys last.
 
     @param at: the tab shown.
     @param selected: the selected row: 0 is the Air Boss when there is one, then the tab's rows.
     @param ask: the line the user is typing at the foot, if any.
+    @param clouds: whether a harness here has cloud sessions, which `a` adds.
     """
     tab = board.tabs[at]
     lines: list[Line] = []
@@ -129,8 +134,9 @@ def render(board: Board, at: int, selected: int, now: float, width: int, height:
     lines.append(("─" * (width - 1), "dim"))
     footer = [(fit(message, width), "alert")] if message else []
     if ask:
-        footer.append((fit(f"{ask.label}: {ask.text}_", width), "row-on"))
-    footer.append((fit(ASK_KEYS if ask else FORM_KEYS if form else keys_for(board, at, selected), width), "dim"))
+        footer.append((ask_line(ask, width), "row-on"))
+    footer.append((fit(ASK_KEYS if ask else FORM_KEYS if form else keys_for(board, at, selected, clouds), width),
+                   "dim"))
     room = height - len(lines) - len(footer)
     if form:
         body = form_lines(form, width)
@@ -156,11 +162,25 @@ def render(board: Board, at: int, selected: int, now: float, width: int, height:
     return (lines + footer)[:height]
 
 
-def keys_for(board: Board, at: int, selected: int) -> str:
-    """@returns the keys line for the selected row: one in the cloud has keys of its own."""
+def keys_for(board: Board, at: int, selected: int, clouds: bool = False) -> str:
+    """@returns the keys line: the selected row's own first, a cloud session's being its own, then
+    the board's, `a` among them when a harness here has cloud sessions. A narrow terminal cuts the
+    end."""
     rows = selectable(board, at)
     row = rows[selected] if 0 <= selected < len(rows) else None
-    return CLOUD_KEYS if row and row.strip and row.strip.where != "local" else KEYS
+    own = CLOUD_ROW_KEYS if row and row.strip and row.strip.where != "local" else ROW_KEYS
+    board_keys = BOARD_KEYS.replace("n new · ", f"n new · {ADD_KEY} · ") if clouds else BOARD_KEYS
+    return f"{own} · {board_keys}"
+
+
+def ask_line(ask: Ask, width: int) -> str:
+    """@returns the line being typed, after its label: its end, where the cursor is, when it's too
+    long to show whole."""
+    line = f"{ask.label}: {ask.text}_"
+    if len(line) < width:
+        return line
+    room = max(1, width - len(ask.label) - 5)
+    return fit(f"{ask.label}: …{(ask.text + '_')[-room:]}", width)
 
 
 def selectable(board: Board, at: int) -> list[Row]:

@@ -12,7 +12,7 @@ import termios
 import time
 import tty
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, NamedTuple, Optional
 
 LEAVE_WAIT = 3
 """How long, in seconds, a session's command gets to end after Ctrl+Z, before it's killed."""
@@ -20,16 +20,36 @@ LEAVE_WAIT = 3
 SHOWN = 8192
 """How much of what a watched command showed last, in characters, its watcher reads."""
 
-_SGR = re.compile(r"\x1b\[[0-9;:]*m")
-"""A change of colour or weight, which can fall inside a word."""
-
 LEAVE = re.compile(rb"\x1a|\x1b\[122;5(?::\d+)?u")
 """Ctrl+Z, as a terminal sends it: a byte of its own, or the sequence a terminal sends when the
 command has asked it to tell keys apart."""
 
+RESET = (b"\x1b[?2004l\x1b[?1004l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l"
+         b"\x1b[<99u\x1b[>4m")
+"""Turns off what a session's command may have turned on in the terminal and, ended by the board,
+not turned off: bracketed paste, which would make a paste on the board read as keys; focus and
+mouse reports; and the keyboard modes that tell keys apart. A terminal ignores what it doesn't
+have."""
+
+_SGR = re.compile(r"\x1b\[[0-9;:]*m")
+"""A change of colour or weight, which can fall inside a word."""
+
 _CONTROL = re.compile(r"\x1b\[[0-9;:?<=>]*[ -/]*[@-~]|\x1b\]8;[^;\x07\x1b]*;|\x1b\\|\x07|\x1b[@-Z^_]")
 """Any other control sequence: a cursor move, which stands between words, and a hyperlink's
 markers, around the address it keeps."""
+
+
+class Watched(NamedTuple):
+    """How a watched command went."""
+
+    says: str
+    """What to tell the user, as `run_in_front` says it."""
+    found: str
+    """The first thing the watcher found in what it showed; "" when it found nothing."""
+    failed: bool
+    """Whether it ended with an error, rather than cleanly, interrupted or left by the user."""
+    last: str
+    """The last line it showed, which says why when it failed."""
 
 
 def run_in_front(command: list[str], cwd: Optional[Path], name: str) -> str:
@@ -48,7 +68,7 @@ def run_in_front(command: list[str], cwd: Optional[Path], name: str) -> str:
             _, status = os.waitpid(child.pid, os.WUNTRACED)
             if not os.WIFSTOPPED(status):
                 child.returncode = os.waitstatus_to_exitcode(status)
-                return ended(command, child.returncode)
+                return ended(name, child.returncode)
             if os.WSTOPSIG(status) in (signal.SIGTTIN, signal.SIGTTOU):
                 give_terminal(tty_fd, child.pid)  # it reached for the terminal before it had it
                 os.killpg(child.pid, signal.SIGCONT)
@@ -58,73 +78,74 @@ def run_in_front(command: list[str], cwd: Optional[Path], name: str) -> str:
             return f"left {name}, which keeps running"
     finally:
         give_terminal(tty_fd, os.getpgrp())
+        write_all(sys.stdout.fileno(), RESET)
 
 
 def run_watching(command: list[str], cwd: Optional[Path], name: str, find: Callable[[str], str],
-                 keys: Optional[int] = None, out: Optional[int] = None) -> "tuple[str, str]":
+                 keys: Optional[int] = None, out: Optional[int] = None) -> Watched:
     """Run a session's command in front of the user, as `run_in_front` does, but on a terminal of
     its own that this one relays, so the board sees what it shows: `find` reads the last of it,
-    without its colours and cursor moves, each time more comes. Ctrl+Z ends the command and comes
-    back here: the relay catches it, since a command on a terminal of its own can't be stopped.
+    without its colours and cursor moves, each time more comes, until it finds something. Ctrl+Z
+    ends the command and comes back here: the relay catches it, since a command on a terminal of
+    its own can't be stopped.
 
     @param keys: where the user's keys come from; standard input when None.
     @param out: where what it shows goes; standard output when None.
-    @returns what to tell the user, as `run_in_front` does, and the last thing `find` found in what
-        it showed; "" when it found nothing.
     """
     keys = sys.stdin.fileno() if keys is None else keys
     out = sys.stdout.fileno() if out is None else out
     pid, screen = pty.fork()
-    if pid == 0:  # the command, on the new terminal
+    if pid == 0:  # the command, on the new terminal: it never comes back to the board's code
         try:
             if cwd:
                 os.chdir(cwd)
             os.execvp(command[0], command)
         except OSError as error:
             os.write(2, f"couldn't run {command[0]}: {error}\n".encode())
-        os._exit(127)
+        finally:
+            os._exit(127)
     interactive = os.isatty(keys)
     saved = termios.tcgetattr(keys) if interactive else None
-    resized = signal.getsignal(signal.SIGWINCH)
-    if interactive:
-        copy_size(keys, screen)
-        signal.signal(signal.SIGWINCH, lambda *_: copy_size(keys, screen))
-        tty.setraw(keys)
+    size = None
     shown, found = "", ""
     reading = [screen, keys]
     try:
+        if interactive:
+            tty.setraw(keys)
         while True:
+            if interactive:
+                size = copy_size(keys, screen, size)
             done, status = os.waitpid(pid, os.WNOHANG | os.WUNTRACED)
             if done and os.WIFSTOPPED(status):
                 end(pid)
-                return f"left {name}", found
+                shown, found = relay_rest(screen, out, shown, found, find)
+                return Watched(f"left {name}", found, False, last_line(shown))
             if done:
                 shown, found = relay_rest(screen, out, shown, found, find)
-                return ended(command, os.waitstatus_to_exitcode(status)), found
-            try:
-                ready, _, _ = select.select(reading, [], [], 0.1)
-            except InterruptedError:
-                continue  # a resize: the handler has passed it on
+                code = os.waitstatus_to_exitcode(status)
+                return Watched(ended(name, code), found, bool(ended(name, code)), last_line(shown))
+            ready, _, _ = select.select(reading, [], [], 0.1)
             if screen in ready:
                 data = read(screen)
                 if data is None:
                     reading.remove(screen)  # it closed its terminal; its exit comes next
                     continue
-                os.write(out, data)
+                write_all(out, data)
                 shown, found = watch(shown, data, found, find)
             if keys in ready:
                 data = os.read(keys, 1024)
                 if LEAVE.search(data):
                     end(pid)
-                    return f"left {name}", found
+                    shown, found = relay_rest(screen, out, shown, found, find)
+                    return Watched(f"left {name}", found, False, last_line(shown))
                 if data:
-                    os.write(screen, data)
+                    write_all(screen, data)
                 else:
                     reading.remove(keys)
     finally:
+        write_all(out, RESET)
         if interactive:
             termios.tcsetattr(keys, termios.TCSAFLUSH, saved)
-            signal.signal(signal.SIGWINCH, resized)
         os.close(screen)
 
 
@@ -135,7 +156,7 @@ def relay_rest(screen: int, out: int, shown: str, found: str,
         data = read(screen)
         if not data:
             break
-        os.write(out, data)
+        write_all(out, data)
         shown, found = watch(shown, data, found, find)
     return shown, found
 
@@ -148,11 +169,22 @@ def read(screen: int) -> Optional[bytes]:
         return None
 
 
+def write_all(fd: int, data: bytes) -> None:
+    """Write all of `data`, however many writes it takes."""
+    while data:
+        try:
+            data = data[os.write(fd, data):]
+        except BlockingIOError:
+            select.select([], [fd], [], 1)
+        except OSError:
+            return  # the other end has gone: nobody is left to show it to
+
+
 def watch(shown: str, data: bytes, found: str, find: Callable[[str], str]) -> "tuple[str, str]":
-    """@returns the last of what was shown, with `data` added, and what `find` finds in it, or what
-    it found before when it finds nothing now."""
+    """@returns the last of what was shown, with `data` added, and what `find` finds in it, unless
+    it found something before: the first thing found stands."""
     shown = plain(shown + data.decode("utf-8", "replace"))[-SHOWN:]
-    return shown, find(shown) or found
+    return shown, found or find(shown)
 
 
 def plain(text: str) -> str:
@@ -161,17 +193,31 @@ def plain(text: str) -> str:
     return _CONTROL.sub(" ", _SGR.sub("", text))
 
 
-def copy_size(source: int, target: int) -> None:
-    """Give a terminal the size of another."""
+def last_line(shown: str, width: int = 160) -> str:
+    """@returns the last line of what was shown that has words on it, at most `width` long."""
+    lines = [" ".join(line.split()) for line in re.split(r"[\r\n]", shown)]
+    said = next((line for line in reversed(lines) if line), "")
+    return said if len(said) <= width else said[:width - 1] + "…"
+
+
+def copy_size(source: int, target: int, last: Optional[bytes]) -> Optional[bytes]:
+    """Give a terminal the size of another, when it has changed since `last`.
+
+    @returns the size now, to pass as `last` next time.
+    """
     try:
-        fcntl.ioctl(target, termios.TIOCSWINSZ, fcntl.ioctl(source, termios.TIOCGWINSZ, b"\0" * 8))
+        size = fcntl.ioctl(source, termios.TIOCGWINSZ, b"\0" * 8)
+        if size != last:
+            fcntl.ioctl(target, termios.TIOCSWINSZ, size)
+        return size
     except OSError:
-        pass  # a terminal that won't say its size leaves the other's as it was
+        return last  # a terminal that won't say its size leaves the other's as it was
 
 
-def ended(command: list[str], code: int) -> str:
-    """@returns what to tell the user when a session's command ends."""
-    return "" if code in (0, -signal.SIGINT) else f"{' '.join(command)} ended with exit code {code}"
+def ended(name: str, code: int) -> str:
+    """@returns what to tell the user when a session's command ends: "" when it ended cleanly, or
+    the user interrupted it."""
+    return "" if code in (0, -signal.SIGINT) else f"{name} ended with exit code {code}"
 
 
 def give_terminal(tty_fd: int, group: int) -> None:

@@ -13,7 +13,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from flight_control import actions, deck, view  # noqa: E402
-from session_ops import DONE, IDLE, NEEDS_YOU, UNKNOWN, WORKING, Outcome, Sessions, Strip  # noqa: E402
+from flight_control.terminal import Watched  # noqa: E402
+from session_ops import DONE, IDLE, NEEDS_YOU, UNKNOWN, WORKING, CloudSessions, Outcome, Sessions, Strip  # noqa: E402
 
 NOW = 1797242400.0
 DAY = 86400
@@ -47,19 +48,17 @@ def in_cloud(name: str, ago: float = 60) -> Strip:
     return strip(name, UNKNOWN, ago=ago, where="cloud")
 
 
-class FakeCloud(Sessions):
+class FakeCloud(CloudSessions):
     """Stands in for a harness's cloud sessions: records what it's given, and finds an id the way
     the real one does, roughly."""
 
-    where = "cloud"
-
-    def __init__(self, key: str = "claude") -> None:
-        self.key = key
+    def __init__(self, key: str = "claude", prefix: str = "session_") -> None:
+        self.key, self.prefix = key, prefix
         self.added: list[tuple[str, str, object]] = []
 
     def session_id(self, text: str) -> str:
-        found = [word.rsplit("/", 1)[-1] for word in text.split() if "session_" in word]
-        return found[-1] if found else ""
+        found = [word.rsplit("/", 1)[-1] for word in text.split() if self.prefix in word]
+        return found[0] if found else ""
 
     def add(self, id, name, folder, when=None) -> None:
         self.added.append((id, name, folder))
@@ -268,7 +267,7 @@ class ViewTest(unittest.TestCase):
         # Assert
         self.assertEqual(len(lines), 15)
         self.assertTrue(any(line.startswith("▸ s29") for line in lines))
-        self.assertTrue(lines[-1].startswith("←/→ project"))
+        self.assertTrue(lines[-1].startswith("enter open"))
 
     def test_every_line_fits_the_terminal(self) -> None:
         # Arrange
@@ -315,12 +314,26 @@ class ViewTest(unittest.TestCase):
                                  set(), NOW)
 
         # Act
-        text = view.row_text(board.tabs[0].rows[1], NOW, 80)
-        keys = [view.keys_for(board, 0, at) for at in (0, 1, 5)]
+        text = view.row_text(board.tabs[0].rows[1], NOW, 100)
+        keys = [view.keys_for(board, 0, at, clouds=True) for at in (0, 1, 5)] + [view.keys_for(board, 0, 0)]
 
         # Assert
-        self.assertEqual(text.split(), ["there", "claude", "·", "cloud", "2h"])
-        self.assertEqual(keys, [view.KEYS, view.CLOUD_KEYS, view.KEYS])
+        self.assertEqual(text.split()[:5] + [" ".join(text.split()[5:])],
+                         ["there", "claude", "·", "cloud", "2h", "status on its page"])
+        self.assertEqual([line.split(" · n new")[0] for line in keys],
+                         [view.ROW_KEYS, view.CLOUD_ROW_KEYS, view.ROW_KEYS, view.ROW_KEYS])
+        self.assertEqual([view.ADD_KEY in line for line in keys], [True, True, True, False])
+
+    def test_a_line_too_long_to_show_whole_shows_its_end(self) -> None:
+        # Arrange
+        ask = view.Ask("message for web-fix", "the start " + "x" * 80 + " the end")
+
+        # Act
+        line = view.ask_line(ask, 60)
+
+        # Assert
+        self.assertEqual((len(line) < 60, line.startswith("message for web-fix: …"), line.endswith("the end_")),
+                         (True, True, True))
 
     def test_a_line_being_typed_shows_at_the_foot_above_its_keys(self) -> None:
         # Arrange
@@ -469,14 +482,19 @@ class ActionsTest(unittest.TestCase):
         cloud = FakeCloud()
         web = self.deck().projects[0]
 
+        other = FakeCloud("codex", "task_")
+
         # Act
-        named = actions.add_cloud("https://claude.ai/code/session_0123456789  fix the  retry", web, cloud)
-        unnamed = actions.add_cloud("session_ABCDEF98765", None, cloud)
-        wrong = actions.add_cloud("https://example.com/x", web, cloud)
+        named = actions.add_cloud("https://claude.ai/code/session_0123456789  fix the  retry", web,
+                                  [other, cloud], self.root / "web")
+        unnamed = actions.add_cloud("session_ABCDEF98765", None, [other, cloud], None)
+        wrong = actions.add_cloud("https://example.com/x", web, [other, cloud], None)
+        theirs = actions.add_cloud("task_0123456789", None, [other, cloud], None)
 
         # Assert
-        self.assertEqual(cloud.added, [("session_0123456789", "web-fix-the-retry", None),
+        self.assertEqual(cloud.added, [("session_0123456789", "web-fix-the-retry", self.root / "web"),
                                        ("session_ABCDEF98765", "cloud-def98765", None)])
+        self.assertEqual((theirs.done, other.added), (True, [("task_0123456789", "cloud-23456789", None)]))
         self.assertEqual([named.done, unnamed.done, wrong.done], [True, True, False])
         self.assertEqual(wrong.says, "that isn't a cloud session's link: https://example.com/x")
 
@@ -485,14 +503,36 @@ class ActionsTest(unittest.TestCase):
         opened = []
         url = "https://claude.ai/code/session_0123456789"
 
+        def open_on(platform: str, environ: dict, which=lambda name: f"/bin/{name}"):
+            return actions.open_page(url, which, lambda args, **_: opened.append(args), platform, environ)
+
         # Act
-        with_opener = actions.open_page(url, lambda name: f"/bin/{name}", lambda args, **_: opened.append(args))
-        without = actions.open_page(url, lambda name: None, lambda args, **_: opened.append(args))
+        outcomes = [open_on("darwin", {}), open_on("linux", {"DISPLAY": ":0"}),
+                    open_on("linux", {}), open_on("linux", {"WAYLAND_DISPLAY": "w"}, lambda name: None)]
 
         # Assert
-        self.assertEqual((with_opener.done, without.done, len(opened)), (True, False, 1))
-        self.assertEqual(opened[0][1], url)
-        self.assertIn(url, without.says)
+        self.assertEqual([o.done for o in outcomes], [True, True, False, False])
+        self.assertEqual(opened, [["open", url], ["xdg-open", url]])
+        self.assertTrue(all(url in o.says for o in outcomes))
+
+    def test_after_a_cloud_start_its_link_puts_it_on_the_board_and_a_failure_says_why(self) -> None:
+        # Arrange
+        cloud = FakeCloud()
+        new = actions.NewSession(cloud, "web-fix", self.root, "fix it")
+        runs = [Watched("", "session_0123456789", False, "> fix it"),
+                Watched("web-fix ended with exit code 1", "", True, "Error: not logged in"),
+                Watched("web-fix ended with exit code 1", "", True, ""),
+                Watched("left web-fix", "", False, "> fix it"),
+                Watched("", "", False, "bye")]
+
+        # Act
+        after = [actions.after_cloud_start(new, run) for run in runs]
+
+        # Assert
+        self.assertEqual(after, [("web-fix is on the board, as session_0123456789", False),
+                                 ("web-fix ended with exit code 1: Error: not logged in", False),
+                                 ("web-fix ended with exit code 1", False), ("", True), ("", True)])
+        self.assertEqual(cloud.added, [("session_0123456789", "web-fix", self.root)])
 
     def test_a_role_starts_on_this_machine_not_in_the_cloud_and_each_row_finds_its_own(self) -> None:
         # Arrange

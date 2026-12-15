@@ -12,9 +12,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from session_ops import Outcome, Sessions, Strip
+from session_ops import CloudSessions, Outcome, Sessions, Strip
 
 from .deck import Deck, Owner, Project, Row, session_name
+from .terminal import Watched
 from .view import Form
 
 
@@ -122,17 +123,24 @@ def start_owner(owner: Owner, harnesses: list[Sessions]) -> Outcome:
 def new_form(deck: Deck, project: Optional[Project], harnesses: list[Sessions], here: Path) -> Form:
     """@returns the form for a new session from a tab: its project's harness and folders first, or
     outside a project, the default harness and the folder the board started in; the cloud last."""
-    installed = [harness.label for harness in harnesses if harness.where == "local"]
-    wanted = (project.harness if project else deck.harness) + " · local"
-    order = [wanted] + [key for key in installed if key != wanted] if wanted in installed else installed
+    here_first = by_key(harnesses, "local").get(project.harness if project else deck.harness)
+    local = [harness for harness in harnesses if harness.where == "local"]
+    order = [here_first] + [h for h in local if h is not here_first] if here_first else local
     clouds = [harness.label for harness in harnesses if harness.where != "local"]
+    return Form(project.short if project else None, [h.label for h in order] + clouds,
+                folders_for(deck, project, here), chat_only=frozenset(clouds))
+
+
+def folders_for(deck: Deck, project: Optional[Project], here: Path) -> "list[Path]":
+    """@returns the folders a session from a tab can start in, the likeliest first: its project's,
+    then its owners', then the board's; outside a project, the board's, then every project's."""
     folders = []
     sources = [project] if project else list(deck.projects)
     candidates = [p.folder for p in sources] + [o.folder for p in sources for o in p.owners]
     for candidate in (candidates + [here]) if project else ([here] + candidates):
         if candidate and candidate.is_dir() and candidate not in folders:
             folders.append(candidate)
-    return Form(project.short if project else None, order + clouds, folders, chat_only=frozenset(clouds))
+    return folders
 
 
 @dataclass(frozen=True)
@@ -163,34 +171,53 @@ def new_session(form: Form, project: Optional[Project],
 
 def start_new(form: Form, project: Optional[Project], harnesses: list[Sessions]) -> Outcome:
     """Start the session the form describes on this machine. One in the cloud starts in front of
-    the user, as the screen runs it."""
+    the user, as the screen runs it: see `after_cloud_start`."""
     new, why = new_session(form, project, harnesses)
     if not new:
         return Outcome(False, why)
     return new.harness.start(new.name, new.folder, new.prompt)
 
 
-def add_cloud(text: str, project: Optional[Project], cloud: Sessions) -> Outcome:
+def after_cloud_start(new: NewSession, watched: Watched) -> "tuple[str, bool]":
+    """Put a cloud session just started on the board, by the link the screen showed.
+
+    @returns what to tell the user, and whether to ask for the link: when the screen didn't show
+        one, and the start didn't fail.
+    """
+    if watched.found:
+        new.harness.add(watched.found, new.name, new.folder)
+        return f"{new.name} is on the board, as {watched.found}", False
+    if watched.failed:
+        return f"{watched.says}: {watched.last}" if watched.last else watched.says, False
+    return "", True
+
+
+def add_cloud(text: str, project: Optional[Project], clouds: "list[CloudSessions]",
+              folder: Optional[Path]) -> Outcome:
     """Put a cloud session on the board by its link or id, then a name if the user gave one: in the
-    project, whose folder a teleport runs in.
+    project, with the folder a teleport runs in.
 
     @param text: what the user typed.
     """
     link, _, name = text.strip().partition(" ")
-    found = cloud.session_id(link)
-    if not found:
-        return Outcome(False, f"that isn't a cloud session's link: {link or 'nothing typed'}")
-    name = session_name(project, " ".join(name.split()) or f"cloud {found[-8:]}")
-    cloud.add(found, name, project.folder if project else None)
-    return Outcome(True, f"{name} is on the board")
+    for cloud in clouds:
+        found = cloud.session_id(link)
+        if found:
+            name = session_name(project, " ".join(name.split()) or f"cloud {found[-8:]}")
+            cloud.add(found, name, folder)
+            return Outcome(True, f"{name} is on the board")
+    return Outcome(False, f"that isn't a cloud session's link: {link or 'nothing typed'}")
 
 
 def open_page(url: str, which: Callable[[str], Optional[str]] = shutil.which,
-              popen: Callable = subprocess.Popen) -> Outcome:
-    """Open a page in the user's browser, as the desktop opens a link."""
-    opener = "open" if sys.platform == "darwin" else "xdg-open"
-    if not which(opener):
-        return Outcome(False, f"no {opener} here to open a browser with: {url}")
+              popen: Callable = subprocess.Popen, platform: str = sys.platform,
+              environ: "dict[str, str]" = os.environ) -> Outcome:
+    """Open a page in the user's browser, as the desktop opens a link; on a machine with no
+    desktop to show it, as over SSH, say its address."""
+    opener = "open" if platform == "darwin" else "xdg-open"
+    desktop = platform == "darwin" or environ.get("DISPLAY") or environ.get("WAYLAND_DISPLAY")
+    if not desktop or not which(opener):
+        return Outcome(False, f"no browser to open it in here: {url}")
     popen([opener, url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
           stderr=subprocess.DEVNULL, start_new_session=True)
-    return Outcome(True, f"opened {url}")
+    return Outcome(True, f"opening {url} in the browser")

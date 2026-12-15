@@ -7,7 +7,7 @@ the cloud opens in the browser. `n` starts a new one: a task, which runs `fd-del
 on the project's harness unless changed, or a chat in the cloud. It reads what each harness lists
 (`tools/<harness>/sessions.py`) and local config, and writes only its own state in
 `~/.agents/local/state/flight-control/`: the pins, the tab last shown, and the cloud sessions it
-started or was given a link to (`tools/<harness>/cloud.py`), since no harness lists those.
+started or was given a link to (`tools/<harness>/cloud.py`), since Claude Code doesn't list those.
 """
 
 import json

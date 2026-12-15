@@ -10,11 +10,15 @@ nothing and says so, so a procedure built on them still runs and reports what it
 
 Flight Control (`flight-deck control`) shows every installed harness's sessions on one board, as
 `Strip`s, and opens and starts them; it uses `every_harness`, and `every_cloud` for the sessions a
-harness runs in the cloud. The rest use `on_this_machine`.
+harness runs in the cloud, as `CloudSessions`. The rest use `on_this_machine`.
 """
 
+import json
+import os
 import shutil
 import sys
+import tempfile
+import time
 from dataclasses import dataclass
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
@@ -171,6 +175,91 @@ class Sessions:
         return Outcome(False, f"{self.harness} can't {what}")
 
 
+class CloudSessions(Sessions):
+    """A harness's sessions in the cloud, as Flight Control keeps them: no harness here lists them,
+    so the board keeps a record, in a file of its own, of the ones it started or was given a link
+    to. A harness implements what its cloud has in `tools/<harness>/cloud.py`, as a `Cloud` class;
+    what it lacks keeps the version below, which does nothing and says so."""
+
+    where = "cloud"
+
+    def __init__(self, record: Path) -> None:
+        self.record = record
+
+    def entries(self) -> "list[dict]":
+        """@returns the sessions on record, oldest first, each with its id, name, folder and when it
+        started; none when the record can't be read, and only what reads right from one edited by
+        hand."""
+        try:
+            data = json.loads(self.record.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        sessions = data.get("sessions") if isinstance(data, dict) else None
+        found = []
+        for entry in sessions if isinstance(sessions, list) else []:
+            id = entry.get("id") if isinstance(entry, dict) else None
+            if not isinstance(id, str) or not id:
+                continue
+            name, folder, started = entry.get("name"), entry.get("folder"), entry.get("started")
+            found.append({"id": id, "name": name if isinstance(name, str) and name else id,
+                          "folder": folder if isinstance(folder, str) and folder else None,
+                          "started": started if isinstance(started, (int, float))
+                          and not isinstance(started, bool) else None})
+        return found
+
+    def save(self, entries: "list[dict]") -> None:
+        self.record.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile("w", dir=self.record.parent, delete=False,
+                                         encoding="utf-8") as out:
+            json.dump({"sessions": entries}, out, indent=2)
+        os.replace(out.name, self.record)
+
+    def add(self, id: str, name: str, folder: Optional[Path], when: Optional[float] = None) -> None:
+        """Put a session on record, in place of one with the same id."""
+        entry = {"id": id, "name": name, "folder": str(folder) if folder else None,
+                 "started": when if when is not None else time.time()}
+        self.save([e for e in self.entries() if e["id"] != id] + [entry])
+
+    def forget(self, id: str) -> None:
+        """Take a session off the record. It goes on in the cloud."""
+        self.save([entry for entry in self.entries() if entry["id"] != id])
+
+    def strips(self) -> "list[Strip]":
+        return [Strip(self.key, entry["id"], entry["name"], UNKNOWN,
+                      cwd=Path(entry["folder"]) if entry["folder"] else None,
+                      updated=entry["started"], where=self.where)
+                for entry in self.entries()]
+
+    def session_id(self, text: str) -> str:
+        """@returns the id of the cloud session a link or an id the user typed names; "" when it
+        names none."""
+        return ""
+
+    def link_in(self, shown: str) -> str:
+        """@returns the id of the cloud session whose link a screen shows, the first one; "" when it
+        shows none."""
+        return ""
+
+    def page(self, strip: Strip) -> str:
+        """@returns the address of a session's page, where it opens in a browser; "" when it has
+        none."""
+        return ""
+
+    def start_command(self, name: str, prompt: str) -> Optional["list[str]"]:
+        """@returns the command that starts a cloud session in front of the user, whose link it
+        shows; None when the harness can't."""
+        return None
+
+    def teleport_command(self, strip: Strip) -> Optional["list[str]"]:
+        """@returns the command that pulls a session into this terminal, run in a checkout of its
+        repo; None when the harness can't."""
+        return None
+
+    def message(self, strip: Strip, text: str) -> Outcome:
+        """Queue a message into a session, without waiting for its answer."""
+        return self.lacks("send a cloud session a message")
+
+
 def on_this_machine(which: Optional[Callable[[str], Optional[str]]] = None) -> Sessions:
     """@returns the operations of the first harness installed here that implements any, by its
     folder under `tools/`; else ones that do nothing.
@@ -200,10 +289,10 @@ def every_harness(which: Optional[Callable[[str], Optional[str]]] = None) -> lis
     return found
 
 
-def every_cloud(records: Path, which: Optional[Callable[[str], Optional[str]]] = None) -> list[Sessions]:
+def every_cloud(records: Path, which: Optional[Callable[[str], Optional[str]]] = None) -> list[CloudSessions]:
     """@returns the cloud sessions of every harness installed here that has them, by its folder
-    under `tools/`, each with its `key`: a `Cloud` class in `tools/<harness>/cloud.py`, which keeps
-    its record in `records`.
+    under `tools/`, each with its `key`: a `CloudSessions` in `tools/<harness>/cloud.py`, as its
+    `Cloud` class, which keeps its record in `records`.
 
     @param which: finds a command on the PATH; `shutil.which` when None.
     """

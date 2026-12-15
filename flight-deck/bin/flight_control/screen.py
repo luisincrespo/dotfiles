@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
-from session_ops import Sessions
+from session_ops import CloudSessions, Sessions
 
 from . import actions
 from .deck import Deck, Row, build_board
@@ -37,6 +37,9 @@ class Screen:
         self.ask: Optional[Ask] = None
         self.answer: Callable[[str], str] = lambda text: ""
         """What the line being typed is for: takes what the user typed, and returns the message."""
+        self.cancelled = ""
+        """What to tell the user when they leave the line being typed with Esc."""
+        self.clouds = [harness for harness in harnesses if isinstance(harness, CloudSessions)]
         self.confirming = ""
         """The row whose teleport waits for a second t."""
         self.message = ""
@@ -95,7 +98,7 @@ class Screen:
         height, width = stdscr.getmaxyx()
         stdscr.erase()
         lines = render(board, self.at, self.selected, time.time(), width, height, self.message, self.form,
-                       self.ask)
+                       self.ask, bool(self.clouds))
         for y, (text, style) in enumerate(lines):
             stdscr.addstr(y, 0, text, styles[style])
         self.paint_tabs(stdscr, board, styles, width)
@@ -132,21 +135,20 @@ class Screen:
             self.selected = (self.selected + (1 if key == curses.KEY_DOWN else -1)) % len(rows)
             self.selected_key = rows[self.selected].key
         elif key in ("\n", "\r", curses.KEY_ENTER) and cloud:
-            self.message = actions.open_page(cloud.page(row.strip)).says
+            self.attempt(lambda: self.open_page(cloud, row))
         elif key in ("\n", "\r", curses.KEY_ENTER) and rows:
             self.attempt(lambda: self.enter(rows[self.selected], stdscr))
         elif key == "m" and cloud:
             self.prompt(f"message for {row.strip.name}", lambda text: self.send(cloud, row, text))
         elif key == "t" and cloud and confirming == row.key:
             self.attempt(lambda: self.teleport(cloud, row, stdscr))
+        elif key == "t" and cloud and not cloud.teleport_command(row.strip):
+            self.message = cloud.lacks("teleport a cloud session here").says
         elif key == "t" and cloud:
             self.confirming = row.key
-            self.message = (f"t again teleports {row.strip.name} into this terminal: it leaves the cloud, "
-                            "and its work goes on here")
+            self.message = f"t again teleports {row.strip.name} into {self.folder_of(row)}, one way: it leaves the cloud"
         elif key == "x" and cloud:
-            cloud.forget(row.strip.id)
-            self.message = f"took {row.strip.name} off the board; it goes on at {cloud.page(row.strip)}"
-            self.feed.wake.set()
+            self.attempt(lambda: self.forget(cloud, row))
         elif key == "a":
             self.add_cloud()
         elif key == CTRL_T and rows:
@@ -199,14 +201,19 @@ class Screen:
             stdscr.clear()
             self.feed.wake.set()
 
-    def prompt(self, label: str, answer: Callable[[str], str], text: str = "") -> None:
-        """Ask the user to type a line at the foot of the board, for `answer` to act on."""
-        self.ask, self.answer = Ask(label, text), answer
+    def prompt(self, label: str, answer: Callable[[str], str], text: str = "", cancelled: str = "") -> None:
+        """Ask the user to type a line at the foot of the board, for `answer` to act on. `answer`
+        may ask again.
+
+        @param cancelled: what to tell the user if they leave it with Esc.
+        """
+        self.ask, self.answer, self.cancelled = Ask(label, text), answer, cancelled
 
     def ask_key(self, key) -> None:
         ask = self.ask
         if key == "\x1b":
             self.ask = None
+            self.message = self.cancelled
         elif key in ("\n", "\r", curses.KEY_ENTER):
             self.ask = None
             self.attempt(lambda: setattr(self, "message", self.answer(" ".join(ask.text.split()))))
@@ -222,26 +229,50 @@ class Screen:
             return "nothing sent: the message was empty"
 
         def run() -> None:
-            self.message = cloud.message(row.strip, text).says
+            try:
+                self.message = cloud.message(row.strip, text).says
+            except Exception as error:  # noqa: BLE001: a thread's error would print over the board
+                self.message = f"couldn't send it to {row.strip.name}: {error}"
         threading.Thread(target=run, daemon=True).start()
         return f"sending it to {row.strip.name}…"
 
-    def teleport(self, cloud: Sessions, row: Row, stdscr) -> None:
-        """Pull a cloud session into this terminal, in its project's folder, else the board's."""
-        command = cloud.teleport_command(row.strip)
-        cwd = row.strip.cwd if row.strip.cwd and row.strip.cwd.is_dir() else self.here
-        self.in_front(stdscr, f"Teleporting {row.strip.name} into {cwd}. It needs a checkout of its repo; "
-                              "Ctrl+Z brings you back to the board.",
-                      lambda: run_in_front(command, cwd, row.strip.name), command)
+    def open_page(self, cloud: CloudSessions, row: Row) -> None:
+        page = cloud.page(row.strip)
+        self.message = actions.open_page(page).says if page else cloud.lacks("open a cloud session's page").says
+
+    def forget(self, cloud: CloudSessions, row: Row) -> None:
+        cloud.forget(row.strip.id)
+        self.message = f"took {row.strip.name} off the board: {cloud.page(row.strip) or row.strip.id}"
+        self.feed.wake.set()
+
+    def folder_of(self, row: Row) -> Path:
+        """@returns where a cloud session teleports to: its folder on record, else the board's."""
+        return row.strip.cwd if row.strip.cwd and row.strip.cwd.is_dir() else self.here
+
+    def teleport(self, cloud: CloudSessions, row: Row, stdscr) -> None:
+        """Pull a cloud session into this terminal, in its folder."""
+        command, cwd = cloud.teleport_command(row.strip), self.folder_of(row)
+
+        def run() -> str:
+            watched = run_watching(command, cwd, row.strip.name, lambda shown: "")
+            return f"{watched.says}: {watched.last}" if watched.failed and watched.last else watched.says
+        self.in_front(stdscr, f"Teleporting {row.strip.name} into {cwd}, which has to be a checkout of its "
+                              "repo. Ctrl+Z brings you back to the board.", run, command)
 
     def add_cloud(self) -> None:
-        clouds = [harness for harness in self.harnesses if harness.where == "cloud"]
-        if not clouds:
+        if not self.clouds:
             self.message = "no harness here has cloud sessions"
             return
         project = self.board.tabs[self.at].project
-        self.prompt("cloud session's link, then a name if you like",
-                    lambda text: actions.add_cloud(text, project, clouds[0]).says)
+        folders = actions.folders_for(self.deck, project, self.here) if project else []
+        label = "a cloud session's link, then a name if you like"
+
+        def answer(text: str) -> str:
+            outcome = actions.add_cloud(text, project, self.clouds, folders[0] if folders else None)
+            if not outcome.done:
+                self.prompt(label, answer, text)
+            return outcome.says
+        self.prompt(label, answer)
 
     def attempt(self, action: Callable[[], None]) -> None:
         """Run an action, showing what went wrong rather than closing the board on it."""
@@ -268,44 +299,48 @@ class Screen:
     def submit(self, stdscr) -> None:
         project = self.board.tabs[self.at].project
         new, why = actions.new_session(self.form, project, self.harnesses)
-        if not new:
-            self.message = why
-            return
-        if new.harness.where == "cloud":
+        if new and isinstance(new.harness, CloudSessions):
             self.form = None
             self.start_cloud(new, stdscr)
             return
-        outcome = new.harness.start(new.name, new.folder, new.prompt)
-        self.message = outcome.says
-        if outcome.done:
+        outcome = actions.start_new(self.form, project, self.harnesses) if new else None
+        self.message = outcome.says if outcome else why
+        if outcome and outcome.done:
             self.form = None
             self.feed.wake.set()
 
     def start_cloud(self, new: actions.NewSession, stdscr) -> None:
         """Start a cloud session in front of the user, the one way its harness starts one, and put
         it on the board by the link it shows; else ask for the link."""
-        command = new.harness.start_command(new.name, new.prompt)
-        caught = []
+        cloud = new.harness
+        command = cloud.start_command(new.name, new.prompt)
+        if not command:
+            self.message = cloud.lacks("start a cloud session").says
+            return
+        watched = []
 
         def run() -> str:
-            said, found = run_watching(command, new.folder, new.name, new.harness.session_id)
-            caught.append(found)
-            return said
+            watched.append(run_watching(command, new.folder, new.name, cloud.link_in))
+            return watched[0].says
         self.in_front(stdscr, f"Starting {new.name} in the cloud. Ctrl+Z brings you back to the board; "
                               "it goes on in the cloud.", run, command)
-        if caught and caught[0]:
-            new.harness.add(caught[0], new.name, new.folder)
-            self.message = f"{new.name} is on the board"
-            self.feed.wake.set()
+        if not watched:
+            return  # it couldn't run: the message says why
+        self.message, ask = actions.after_cloud_start(new, watched[0])
+        self.feed.wake.set()
+        if not ask:
             return
+        label = f"the board didn't see the link to {new.name}; paste it from claude.ai/code"
 
         def record(text: str) -> str:
-            found = new.harness.session_id(text)
+            found = cloud.session_id(text)
             if not found:
-                return f"{new.name} isn't on the board: that isn't a cloud session's link"
-            new.harness.add(found, new.name, new.folder)
-            return f"{new.name} is on the board"
-        self.prompt(f"the link to {new.name}, from claude.ai/code (the board didn't see it)", record)
+                self.prompt(label, record, text, cancelled)
+                return f"that isn't a cloud session's link: {text or 'nothing typed'}"
+            cloud.add(found, new.name, new.folder)
+            return f"{new.name} is on the board, as {found}"
+        cancelled = f"{new.name} isn't on the board: a adds it by its link"
+        self.prompt(label, record, cancelled=cancelled)
 
 
 def run(deck: Deck, harnesses: list[Sessions], state: actions.State, here: Path) -> int:

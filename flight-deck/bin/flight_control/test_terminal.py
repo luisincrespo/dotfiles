@@ -5,10 +5,15 @@ shows. Run: `python3 <this file>`.
 The commands are short Python scripts; the user's keys come from a pipe, not a terminal.
 """
 
+import fcntl
 import os
 import re
+import struct
 import sys
 import tempfile
+import termios
+import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -37,54 +42,80 @@ class RelayTest(unittest.TestCase):
                 os.close(fd)
         self.tmp.cleanup()
 
-    def watch(self, script: str, keys: bytes = b"") -> "tuple[str, str]":
+    def watch(self, script: str, keys: bytes = b"") -> terminal.Watched:
         os.write(self.typing, keys)
         os.close(self.typing)
         self.typing = None  # the user has stopped typing
         return terminal.run_watching([sys.executable, "-c", script], Path(self.tmp.name), "web-fix",
                                      find, keys=self.keys, out=self.out)
 
+    def press_once_shown(self, script: str, shown: bytes, key: bytes) -> terminal.Watched:
+        """Run the script, and press a key once it has shown something."""
+        def press() -> None:
+            deadline = time.monotonic() + 10
+            while shown not in self.shown.read_bytes() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            os.write(self.typing, key)
+        threading.Thread(target=press, daemon=True).start()
+        return terminal.run_watching([sys.executable, "-c", script], None, "web-fix", find, keys=self.keys,
+                                     out=self.out)
+
     def test_what_the_command_shows_is_relayed_and_watched_through_its_colours(self) -> None:
         # Arrange
         script = r'print("Created: \x1b[1mhttps://claude.ai/code/session_\x1b[0mAbC123\x1b[2K done")'
 
         # Act
-        said, found = self.watch(script)
+        watched = self.watch(script)
 
         # Assert
-        self.assertEqual((said, found), ("", "session_AbC123"))
+        self.assertEqual(watched, ("", "session_AbC123", False, "Created: https://claude.ai/code/session_AbC123 done"))
         self.assertIn(b"session_\x1b[0mAbC123", self.shown.read_bytes())
+
+    def test_the_first_thing_found_stands_whatever_comes_after(self) -> None:
+        # Arrange
+        script = "import time; print('session_First', flush=True); time.sleep(0.3); print('session_Later')"
+
+        # Act
+        watched = self.watch(script)
+
+        # Assert
+        self.assertEqual(watched.found, "session_First")
 
     def test_it_runs_in_the_folder_given_and_hands_the_command_the_keys_typed(self) -> None:
         # Arrange
         script = "import os; print('session_' + input() + os.path.basename(os.getcwd()))"
 
         # Act
-        _, found = self.watch(script, b"typed\r")
+        watched = self.watch(script, b"typed\r")
 
         # Assert
-        self.assertEqual(found, "session_typed" + Path(self.tmp.name).name)
+        self.assertEqual(watched.found, "session_typed" + Path(self.tmp.name).name)
 
     def test_a_command_that_fails_says_its_exit_code(self) -> None:
         # Arrange
-        script = "import sys; sys.exit(3)"
+        script = "import sys; print('Error: not logged in'); print(); sys.exit(3)"
 
         # Act
-        said, found = self.watch(script)
+        watched = self.watch(script)
 
         # Assert
-        self.assertTrue(said.endswith("ended with exit code 3"), said)
-        self.assertEqual(found, "")
+        self.assertEqual(watched, ("web-fix ended with exit code 3", "", True, "Error: not logged in"))
 
-    def test_ctrl_z_ends_the_command_and_comes_back(self) -> None:
+    def test_ctrl_z_ends_the_command_shows_what_it_says_as_it_goes_and_resets_the_terminal(self) -> None:
         # Arrange
-        script = "import time; time.sleep(30)"
+        script = ("import signal, sys, time\n"
+                  "def bye(*_):\n    print('\\x1b[?2004lcleaned up', flush=True); sys.exit(0)\n"
+                  "signal.signal(signal.SIGHUP, bye)\n"
+                  "print('\\x1b[?2004hready', flush=True); time.sleep(30)")
 
         # Act
-        said, _ = self.watch(script, b"\x1b[122;5u")
+        watched = self.press_once_shown(script, b"ready", b"\x1b[122;5u")
+        shown = self.shown.read_bytes()
 
         # Assert
-        self.assertEqual(said, "left web-fix")
+        self.assertEqual((watched.says, watched.failed), ("left web-fix", False))
+        self.assertIn(b"cleaned up", shown)
+        self.assertTrue(shown.endswith(terminal.RESET), shown[-80:])
 
     def test_a_command_that_stops_is_ended_and_comes_back_with_what_it_showed(self) -> None:
         # Arrange
@@ -92,10 +123,28 @@ class RelayTest(unittest.TestCase):
                   "os.kill(os.getpid(), signal.SIGSTOP)")
 
         # Act
-        said, found = self.watch(script)
+        watched = self.watch(script)
 
         # Assert
-        self.assertEqual((said, found), ("left web-fix", "session_Stopped1"))
+        self.assertEqual(watched[:3], ("left web-fix", "session_Stopped1", False))
+
+    def test_a_resize_is_passed_on_once(self) -> None:
+        # Arrange
+        source, source_side = os.openpty()
+        target, target_side = os.openpty()
+        fcntl.ioctl(source_side, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 100, 0, 0))
+
+        # Act
+        size = terminal.copy_size(source_side, target, None)
+        fcntl.ioctl(target, termios.TIOCSWINSZ, struct.pack("HHHH", 10, 10, 0, 0))
+        terminal.copy_size(source_side, target, size)
+        after = struct.unpack("HHHH", fcntl.ioctl(target_side, termios.TIOCGWINSZ, b"\0" * 8))[:2]
+        for fd in (source, source_side, target, target_side):
+            os.close(fd)
+
+        # Assert
+        self.assertEqual(struct.unpack("HHHH", size)[:2], (40, 100))
+        self.assertEqual(after, (10, 10))
 
     def test_plain_text_drops_colours_inside_a_word_and_keeps_a_links_address(self) -> None:
         # Arrange

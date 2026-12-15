@@ -5,6 +5,7 @@ one. Run: `python3 <this file>`.
 The `claude` command is a fake; the record is a file of the test's own.
 """
 
+import json
 import subprocess
 import sys
 import tempfile
@@ -83,17 +84,43 @@ class CloudTest(unittest.TestCase):
         self.assertEqual(before, [])
         self.assertEqual([strip.id for strip in self.cloud.strips()], [ID])
 
-    def test_the_id_comes_from_a_link_a_bare_id_or_the_last_one_a_screen_shows(self) -> None:
+    def test_the_id_the_user_types_comes_from_a_link_or_the_bare_id(self) -> None:
         # Arrange
-        texts = [f"https://claude.ai/code/{ID}", ID, f"  {ID}  ",
-                 f"from session_0000000001 to\n Created cloud session: https://claude.ai/code/{ID}?x=1",
+        texts = [f"https://claude.ai/code/{ID}", ID, f"  {ID}  name", f"{ID}?x=1", "cse_0123456789",
                  "no link here", "session_", "my-session_0123456789", "https://claude.ai/code/"]
 
         # Act
         found = [self.cloud.session_id(text) for text in texts]
 
         # Assert
-        self.assertEqual(found, [ID, ID, ID, ID, "", "", "", ""])
+        self.assertEqual(found, [ID, ID, ID, ID, "cse_0123456789", "", "", "", ""])
+
+    def test_on_a_screen_only_a_link_or_what_follows_cloud_session_counts_the_first_one(self) -> None:
+        # Arrange
+        screens = [f"> move the session_handler_into_its_own_file\nCreated cloud session: {ID}",
+                   f"see https://claude.ai/code/{ID} and later https://claude.ai/code/session_0000000000000000X",
+                   "> split session_managerAndTheRestOfIt and cse_backendServiceThings",
+                   "https://claude.ai/code/session_01Lqd1SD"]
+
+        # Act
+        found = [self.cloud.link_in(screen) for screen in screens]
+
+        # Assert
+        self.assertEqual(found, [ID, ID, "", ""])
+
+    def test_a_record_edited_by_hand_shows_only_what_reads_right(self) -> None:
+        # Arrange
+        self.cloud.record.parent.mkdir(parents=True)
+        self.cloud.record.write_text(json.dumps({"sessions": [
+            {"id": ID, "name": 3, "started": "2026-12-01", "folder": ["x"]},
+            {"id": 7}, "junk", {"name": "no id"}, {"id": "cse_0123456789", "started": True}]}), encoding="utf-8")
+
+        # Act
+        strips = self.cloud.strips()
+
+        # Assert
+        self.assertEqual([(s.id, s.name, s.updated, s.cwd) for s in strips],
+                         [(ID, ID, None, None), ("cse_0123456789", "cse_0123456789", None, None)])
 
     def test_a_message_is_queued_with_claude_p_in_the_sessions_folder(self) -> None:
         # Arrange
@@ -119,6 +146,20 @@ class CloudTest(unittest.TestCase):
         self.assertFalse(outcome.done)
         self.assertIn("session not found", outcome.says)
         self.assertEqual(self.claude.calls[0][1], None)
+
+    def test_a_message_claude_cant_run_says_why(self) -> None:
+        # Arrange
+        def timing_out(args, cwd):
+            raise subprocess.TimeoutExpired(["claude", *args], 60)
+        self.cloud.claude = timing_out
+        self.cloud.add(ID, "web-fix-retry", None)
+
+        # Act
+        outcome = self.cloud.message(self.cloud.strips()[0], "hello")
+
+        # Assert
+        self.assertFalse(outcome.done)
+        self.assertIn("timed out", outcome.says)
 
     def test_it_starts_teleports_and_opens_a_session_with_claude_codes_own_commands(self) -> None:
         # Arrange
