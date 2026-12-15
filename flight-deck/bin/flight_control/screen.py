@@ -4,9 +4,10 @@ import curses
 import os
 import signal
 import subprocess
+import sys
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from session_ops import Sessions
 
@@ -17,6 +18,9 @@ from .view import KEYS, Form, render, selectable
 CTRL_T = "\x14"
 REFRESH = 0.5
 """How often, in seconds, the screen checks for a new listing while waiting for a key."""
+
+LEAVE_WAIT = 3
+"""How long, in seconds, a session's command gets to end after Ctrl+Z, before it's killed."""
 
 
 class Screen:
@@ -120,7 +124,7 @@ class Screen:
             self.selected = (self.selected + (1 if key == curses.KEY_DOWN else -1)) % len(rows)
             self.selected_key = rows[self.selected].key
         elif key in ("\n", "\r", curses.KEY_ENTER) and rows:
-            self.enter(rows[self.selected], stdscr)
+            self.attempt(lambda: self.enter(rows[self.selected], stdscr))
         elif key == CTRL_T and rows:
             row = rows[self.selected]
             if row in self.owner_rows():
@@ -153,22 +157,26 @@ class Screen:
             return
         curses.def_prog_mode()
         curses.endwin()
-        print(f"\nOpening {row.strip.name}. Leaving it brings you back to the board.\n", flush=True)
+        print(f"\nOpening {row.strip.name}. Leaving it, or Ctrl+Z, brings you back to the board.\n",
+              flush=True)
         cwd = row.strip.cwd if row.strip.cwd and row.strip.cwd.is_dir() else None
-        # Ctrl+C is the session's while it's open: the board only waits it out. A handler, unlike
-        # ignoring the signal, isn't passed on to the session.
-        interrupt = signal.signal(signal.SIGINT, lambda *_: None)
+        self.feed.paused.set()
         try:
-            run = subprocess.run(command, cwd=cwd)
-            self.message = "" if run.returncode == 0 else \
-                f"{' '.join(command)} ended with exit code {run.returncode}"
+            self.message = run_in_front(command, cwd, row.strip.name)
         except OSError as error:
             self.message = f"couldn't run {command[0]}: {error}"
         finally:
-            signal.signal(signal.SIGINT, interrupt)
-        curses.reset_prog_mode()
-        stdscr.clear()
-        self.feed.wake.set()
+            self.feed.paused.clear()
+            curses.reset_prog_mode()
+            stdscr.clear()
+            self.feed.wake.set()
+
+    def attempt(self, action: Callable[[], None]) -> None:
+        """Run an action, showing what went wrong rather than closing the board on it."""
+        try:
+            action()
+        except Exception as error:  # noqa: BLE001: the board stays up; the message says what failed
+            self.message = f"that failed: {error}"
 
     def form_key(self, key) -> None:
         form = self.form
@@ -179,16 +187,76 @@ class Screen:
         elif key in (curses.KEY_LEFT, curses.KEY_RIGHT):
             form.move(1 if key == curses.KEY_RIGHT else -1)
         elif key in ("\n", "\r", curses.KEY_ENTER):
-            project = self.board.tabs[self.at].project
-            outcome = actions.start_new(form, project, self.harnesses)
-            self.message = outcome.says
-            if outcome.done:
-                self.form = None
-                self.feed.wake.set()
+            self.attempt(self.submit)
         elif form.field_at == 0 and key in (curses.KEY_BACKSPACE, "\x7f", "\b"):
             form.text = form.text[:-1]
         elif form.field_at == 0 and isinstance(key, str) and key.isprintable():
             form.text += key
+
+    def submit(self) -> None:
+        outcome = actions.start_new(self.form, self.board.tabs[self.at].project, self.harnesses)
+        self.message = outcome.says
+        if outcome.done:
+            self.form = None
+            self.feed.wake.set()
+
+
+def run_in_front(command: list[str], cwd: Optional[Path], name: str) -> str:
+    """Run a session's command in this terminal as a shell runs a job: in a process group of its
+    own, which the terminal's keys go to, Ctrl+C and Ctrl+Z included. Ctrl+Z ends the command and
+    comes back here; that only leaves the session, which keeps running.
+
+    @returns what to tell the user; "" when the command ended cleanly.
+    """
+    tty = sys.stdin.fileno()
+    group = {"process_group": 0} if sys.version_info >= (3, 11) else {"preexec_fn": os.setpgrp}
+    child = subprocess.Popen(command, cwd=cwd, **group)
+    give_terminal(tty, child.pid)
+    try:
+        while True:
+            _, status = os.waitpid(child.pid, os.WUNTRACED)
+            if not os.WIFSTOPPED(status):
+                child.returncode = os.waitstatus_to_exitcode(status)
+                return "" if child.returncode in (0, -signal.SIGINT) else \
+                    f"{' '.join(command)} ended with exit code {child.returncode}"
+            if os.WSTOPSIG(status) in (signal.SIGTTIN, signal.SIGTTOU):
+                give_terminal(tty, child.pid)  # it reached for the terminal before it had it
+                os.killpg(child.pid, signal.SIGCONT)
+                continue
+            give_terminal(tty, os.getpgrp())
+            child.returncode = end(child.pid)
+            return f"left {name}, which keeps running"
+    finally:
+        give_terminal(tty, os.getpgrp())
+
+
+def give_terminal(tty: int, group: int) -> None:
+    """Make a process group the terminal's foreground, whose keys it gets. The board may be in the
+    background when it takes the terminal back, which would stop it but for SIGTTOU ignored."""
+    ignored = signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+    try:
+        os.tcsetpgrp(tty, group)
+    except OSError:
+        pass  # the group has already gone
+    finally:
+        signal.signal(signal.SIGTTOU, ignored)
+
+
+def end(pid: int) -> int:
+    """End a stopped session's command, as closing its terminal would, and kill it if it won't.
+
+    @returns its exit code.
+    """
+    os.killpg(pid, signal.SIGHUP)
+    os.killpg(pid, signal.SIGCONT)
+    deadline = time.monotonic() + LEAVE_WAIT
+    while time.monotonic() < deadline:
+        done, status = os.waitpid(pid, os.WNOHANG)
+        if done:
+            return os.waitstatus_to_exitcode(status)
+        time.sleep(0.05)
+    os.killpg(pid, signal.SIGKILL)
+    return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
 
 
 def run(deck: Deck, harnesses: list[Sessions], state: actions.State, here: Path) -> int:

@@ -128,7 +128,7 @@ def render(board: Board, at: int, selected: int, now: float, width: int, height:
                 body.append((fit(mark + row_text(row, now, width - 2), width), style))
                 index += 1
         if not tab.sections:
-            body.append(("  Nothing here. n starts a session.", "dim"))
+            body.append((fit("  Nothing here. n starts a session.", width), "dim"))
         top = max(0, at_line - room + 1) if room > 0 else 0
         body = body[top:]
     lines += body[:max(0, room)]

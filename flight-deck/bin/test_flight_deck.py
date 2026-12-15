@@ -501,6 +501,48 @@ class ResumeTest(unittest.TestCase):
         run.assert_not_called()
         self.assertEqual(report.running, ["air-boss: already running"])
 
+    def test_a_role_flight_control_runs_on_another_harness_is_left_to_it(self) -> None:
+        # Arrange
+        self.notes("flight-deck", "air-boss")
+        self.notes("linear-p1", "lead")
+        self.config["project_roles"]["linear:p1"]["lead"]["harness"] = "codex"
+        self.config["flight_deck"]["air_boss"]["launch_dir"] = str(self.local)
+        (self.local / "config.json").write_text(json.dumps(self.config))
+        report = fd.Report()
+
+        # Act
+        with mock.patch.object(fd, "local_dir", return_value=self.local), \
+                mock.patch.object(fd.shutil, "which", return_value="/usr/bin/claude"), \
+                mock.patch.object(fd, "running_names", return_value=set()), \
+                mock.patch.object(fd.subprocess, "run",
+                                  return_value=subprocess.CompletedProcess([], 0)) as run:
+            fd.resume(False, report, start=True)
+
+        # Assert
+        self.assertEqual([call.args[0] for call in run.call_args_list],
+                         [["claude", "--bg", "-n", "air-boss", "/fd-own flight-deck"]])
+        self.assertEqual(report.running, ["billing-lead: runs on codex, so `flight-deck control` "
+                                          "starts it, not `start`", "air-boss: resumed"])
+
+    def test_with_no_harness_configured_every_role_resumes_on_claude_code_as_before(self) -> None:
+        # Arrange
+        self.notes("flight-deck", "air-boss")
+        self.config["flight_deck"]["air_boss"]["launch_dir"] = str(self.local)
+        (self.local / "config.json").write_text(json.dumps(self.config))
+        report = fd.Report()
+
+        # Act
+        with mock.patch.object(fd, "local_dir", return_value=self.local), \
+                mock.patch.object(fd.shutil, "which", return_value="/usr/bin/claude"), \
+                mock.patch.object(fd, "running_names", return_value=set()), \
+                mock.patch.object(fd.subprocess, "run",
+                                  return_value=subprocess.CompletedProcess([], 0)) as run:
+            fd.resume(False, report, start=True)
+
+        # Assert
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(report.running, ["air-boss: resumed"])
+
 
 class AdoptTest(unittest.TestCase):
 

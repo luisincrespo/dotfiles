@@ -126,14 +126,6 @@
       }
     }
   },
-  "//flight_control": "Flight Control, the board `flight-deck control` opens (experimental). harness: where a new session starts, claude or codex, unless its project or role names another; claude when unset. projects: per project, keyed like project_context ('<tracker>:<project id>'), its own harness and the folder its new sessions start in. A role in project_roles, or the Air Boss, can name a harness of its own too, and starts from its launch_dir.",
-  "flight_control": {
-    "harness": "claude",
-    "projects": {
-      "linear:00000000-0000-0000-0000-000000000000": {"harness": "codex", "folder": "~/code/example-repo"}
-    }
-  },
-
   "//flight_deck": "The flight deck's one standing role, its Air Boss, which the fd-own skill runs with '/fd-own flight-deck'. The flight deck is the system the projects run in (these skills and config, and the sessions launching from them), not a project, so it sits apart from project_roles and no skill working over projects finds it. Shaped like a project_roles entry, under the key 'air_boss', without paths. mode: whose platform the public repo is. 'maintainer' means it's yours to change (a fork of your own counts), so self-educate edits and the Air Boss land there; 'user' means it's someone else's, so it only ever pulls, and your lessons, taste and rules go to your private companion (a skill's refs/yours.md, your copy of a taste file, AGENTS.yours.md). flight-deck start sets it from whether you can push to the repo's origin; unset counts as 'user', so nothing goes upstream until it's set.",
   "flight_deck": {
     "mode": "",

@@ -22,6 +22,8 @@ class Feed:
         self.every = every
         self.lock = threading.Lock()
         self.wake = threading.Event()
+        self.paused = threading.Event()
+        """Set while a session is open in the terminal, when nothing needs the listing."""
         self.strips: list[Strip] = []
         self.notes: list[str] = []
         self.listed = threading.Event()
@@ -34,7 +36,8 @@ class Feed:
 
     def run(self) -> None:
         while True:
-            self.list_now()
+            if not self.paused.is_set():
+                self.list_now()
             self.wake.wait(self.every)
             self.wake.clear()
 

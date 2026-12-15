@@ -231,7 +231,7 @@ instructions [here](./tools/devin/README.md).
 the Air Boss on top, then a tab for all sessions, one per project, and Other. A project's tab starts
 with its owners, each with its session or a way to start one, then the sessions you pinned, then the
 rest grouped as needing you, working, idle and done. Enter opens a session in the same terminal, and
-leaving it brings you back. `n` starts a new one: a task, which runs `fd-deliver` on what you type,
+leaving it, or Ctrl+Z, brings you back while it keeps running. `n` starts a new one: a task, which runs `fd-deliver` on what you type,
 or a chat, on the project's harness and in its folder unless you change them. `--print` shows every
 tab once and stops.
 
@@ -244,8 +244,9 @@ Config, in `~/.agents/local/config.json`: `flight_control.harness` is where a se
 its project or role says otherwise (`claude` if unset); `flight_control.projects`, keyed like
 `project_roles`, gives a project its own `harness` and the `folder` its sessions start in; a role
 takes a `harness` and a `launch_dir` of its own. The board writes only its pins and the tab last
-shown, to `~/.agents/local/state/flight-control/board.json`. Nothing else runs it: `start`, the
-installers and the skills work as they did.
+shown, to `~/.agents/local/state/flight-control/board.json`. Nothing else runs it: the installers
+and the skills work as they did, and so does `start`, except that it leaves a role config puts on
+another harness to the board.
 
 ## Leak guard
 

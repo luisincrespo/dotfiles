@@ -1455,6 +1455,17 @@ def configured_roles(config: dict, local: Path) -> list[Role]:
     return found
 
 
+def board_harnesses(config: dict) -> dict[str, str]:
+    """@returns the harness Flight Control (`flight-deck control`) runs each standing role on, by
+    its session's name: Claude Code unless config gives the role, its project or the board another
+    one."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from flight_control.deck import read_deck
+    deck = read_deck(config, PUBLIC)
+    owners = ([deck.air_boss] if deck.air_boss else []) + [o for p in deck.projects for o in p.owners]
+    return {owner.name: owner.harness for owner in owners}
+
+
 def running_names() -> Optional[set[str]]:
     """@returns the names of the sessions not stopped, running or paused for the day; None if they
     can't be listed. A role whose session is paused has one: `/fd-eod --back` brings it back."""
@@ -1473,6 +1484,14 @@ def resume(dry: bool, report: Report, start: bool) -> None:
         if start:
             report.next_steps.append("start the Air Boss, which keeps the deck current, by typing "
                                      "`/fd-own flight-deck` in a Claude Code session; `start` resumes it after")
+        return
+    elsewhere = {name: harness for name, harness in board_harnesses(config).items() if harness != "claude"}
+    for role in wanted:
+        if role.name in elsewhere:
+            report.running.append(f"{role.name}: runs on {elsewhere[role.name]}, so `flight-deck "
+                                  "control` starts it, not `start`")
+    wanted = [role for role in wanted if role.name not in elsewhere]
+    if not wanted:
         return
     if not shutil.which("claude"):
         report.needs_you.append("standing roles need Claude Code's background sessions; start each in "
