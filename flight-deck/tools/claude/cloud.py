@@ -12,6 +12,9 @@ with one uses documented commands only:
 - teleport it, `claude --teleport <id>`, into a checkout of its repo: one way, so its work goes on
   here and no longer in the cloud.
 
+Its sessions run Flight Deck's skills in an environment whose setup script installs them, so the
+board starts tasks there as on this machine.
+
 Seen on 2.1.347: a new cloud session refuses `--print`, and takes `-n` for its name.
 """
 
@@ -54,6 +57,9 @@ class Cloud(CloudSessions):
     """Claude Code's cloud sessions, on the board's record."""
 
     harness = "Claude Code's cloud"
+    runs_skills = True
+    """In an environment whose setup script installs Flight Deck: see Cloud sessions in
+    `tools/claude/README.md`. In another, a task's session won't find `fd-deliver`."""
 
     def __init__(self, record: Path, claude: Runner = run_claude) -> None:
         super().__init__(record)

@@ -184,6 +184,10 @@ class CloudSessions(Sessions):
 
     where = "cloud"
 
+    runs_skills = False
+    """Whether a session in this cloud can run Flight Deck's skills, its environment having installed
+    them as the harness's README says. One that can't starts as a chat."""
+
     def __init__(self, record: Path) -> None:
         self.record = record
 

@@ -204,19 +204,26 @@ A Claude Code cloud session (claude.ai/code) starts from the repos it's given: n
 `~/.claude` on your machine reaches it, so neither the rules nor these skills do. Two ways in:
 
 - **The environment's setup script**, which runs as root before Claude starts and can fetch a
-  public repo, so it can run the installer as a machine would:
+  public repo, so it can run the installer as a machine would. With `github.com` allowed in the
+  environment's network:
 
   ```shell
-  git clone --depth 1 https://github.com/<you>/dotfiles ~/code/dotfiles
-  [ -d dotfiles-private ] && export DOTFILES_PRIVATE="$PWD/dotfiles-private"
-  ~/code/dotfiles/flight-deck/tools/claude/install.sh
+  # Flight Deck's public skills and rules, into ~/.claude. Without them a session still starts.
+  { [ -d ~/code/dotfiles ] || git clone -q --depth 1 https://github.com/<you>/dotfiles ~/code/dotfiles; } \
+    && ~/code/dotfiles/flight-deck/tools/claude/install.sh \
+    || echo "Flight Deck wasn't installed: sessions start without it"
   ```
 
   The script can't use the environment's secrets or fetch a private repo, but a private repo
-  attached to the environment is already cloned when it runs, which is what the second line
-  catches. A cloud session loads `~/.claude/skills` at start the way a local one does: confirm with
-  `/skills` in the first session after adding the script. The desktop preferences it merges
-  (fullscreen, the notification channel) do nothing there.
+  attached to the session is already cloned when it runs, and
+  `export DOTFILES_PRIVATE="$PWD/dotfiles-private"` before the install picks the companion up.
+  `claude --cloud` brings only the repo of the folder it runs in, so the sessions it starts, Flight
+  Control's included, get the public half; it starts them in the environment `/remote-env` picks.
+  Claude Code keeps what the script installed and runs it again only when the script or the
+  network changes, or after about two days, so a session can be that far behind. A cloud session
+  loads `~/.claude/skills` at start the way a local one does: confirm with `/skills` in the first
+  session after adding the script. The desktop preferences it merges (fullscreen, the notification
+  channel) do nothing there.
 - **Account skills**: `fd-claude-ai-upload` puts a skill in your claude.ai account, and cloud
   sessions get those. A snapshot, as for chats.
 

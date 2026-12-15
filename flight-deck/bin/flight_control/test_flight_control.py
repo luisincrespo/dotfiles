@@ -52,8 +52,8 @@ class FakeCloud(CloudSessions):
     """Stands in for a harness's cloud sessions: records what it's given, and finds an id the way
     the real one does, roughly."""
 
-    def __init__(self, key: str = "claude", prefix: str = "session_") -> None:
-        self.key, self.prefix = key, prefix
+    def __init__(self, key: str = "claude", prefix: str = "session_", skills: bool = False) -> None:
+        self.key, self.prefix, self.runs_skills = key, prefix, skills
         self.added: list[tuple[str, str, object]] = []
 
     def session_id(self, text: str) -> str:
@@ -480,6 +480,21 @@ class ActionsTest(unittest.TestCase):
                                                             frozenset({"claude · cloud"})))
         self.assertEqual((new.harness, new.name, new.folder, new.prompt, why),
                          (harnesses[0], "web-fix-the-retry", self.root / "web", "Fix the retry", ""))
+
+    def test_a_cloud_whose_sessions_run_the_skills_takes_a_task_as_this_machine_does(self) -> None:
+        # Arrange
+        harnesses = [FakeCloud(skills=True), FakeCloud("codex", "task_"), FakeHarness("claude")]
+        found = self.deck()
+        form = actions.new_form(found, found.projects[0], harnesses, self.root)
+        form.text, form.harness_at = "Fix the retry", 1
+
+        # Act
+        new, why = actions.new_session(form, found.projects[0], harnesses)
+
+        # Assert
+        self.assertEqual((form.chat_only, form.kind), (frozenset({"codex · cloud"}), "task"))
+        self.assertEqual((new.harness, new.prompt, why),
+                         (harnesses[0], "Use the fd-deliver skill: Fix the retry", ""))
 
     def test_a_cloud_session_added_by_its_link_joins_the_tab_its_added_on(self) -> None:
         # Arrange

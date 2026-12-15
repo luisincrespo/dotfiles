@@ -237,8 +237,9 @@ in its folder unless you change them. `--print` shows every tab once and stops.
 
 Claude Code's cloud sessions show too, the ones the board started or was given a link to: Claude
 Code can't list them, nor say what they're doing, so they show without a status for a week after
-they start, unless pinned. Picking `claude · cloud` in `n` starts one in front of you, as a chat,
-since Flight Deck's skills aren't installed in the cloud: the board watches the screen for its link,
+they start, unless pinned. Picking `claude · cloud` in `n` starts one in front of you, a task or a
+chat; a task needs the environment to install Flight Deck, as [Cloud
+sessions](tools/claude/README.md#cloud-sessions) says. The board watches the screen for its link,
 and asks for it once you leave if it didn't see it. `a` adds one by its link, one started on
 claude.ai/code included. On a cloud session, Enter opens its page in the browser, where it goes on
 in the cloud; `m` sends it a message (`claude -p "…" --cloud <id>`); `t`, then Enter, teleports it

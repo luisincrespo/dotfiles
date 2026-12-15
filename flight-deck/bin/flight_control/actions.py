@@ -122,13 +122,16 @@ def start_owner(owner: Owner, harnesses: list[Sessions]) -> Outcome:
 
 def new_form(deck: Deck, project: Optional[Project], harnesses: list[Sessions], here: Path) -> Form:
     """@returns the form for a new session from a tab: its project's harness and folders first, or
-    outside a project, the default harness and the folder the board started in; the cloud last."""
+    outside a project, the default harness and the folder the board started in; the cloud last, as a
+    chat where its sessions can't run Flight Deck's skills."""
     here_first = by_key(harnesses, "local").get(project.harness if project else deck.harness)
     local = [harness for harness in harnesses if harness.where == "local"]
     order = [here_first] + [h for h in local if h is not here_first] if here_first else local
-    clouds = [harness.label for harness in harnesses if harness.where != "local"]
-    return Form(project.short if project else None, [h.label for h in order] + clouds,
-                folders_for(deck, project, here), chat_only=frozenset(clouds))
+    clouds = [harness for harness in harnesses if harness.where != "local"]
+    skilled = [h for h in clouds if isinstance(h, CloudSessions) and h.runs_skills]
+    return Form(project.short if project else None, [h.label for h in order + clouds],
+                folders_for(deck, project, here),
+                chat_only=frozenset(h.label for h in clouds if h not in skilled))
 
 
 def folders_for(deck: Deck, project: Optional[Project], here: Path) -> "list[Path]":

@@ -40,8 +40,8 @@ class Form:
     """Each harness it can start on, as `Sessions.label` names it."""
     folders: list[Path]
     chat_only: frozenset[str] = frozenset()
-    """The harnesses whose sessions can't run Flight Deck's skills, those in the cloud: a session
-    on one is a chat."""
+    """The harnesses whose sessions can't run Flight Deck's skills, in a cloud that doesn't install
+    them: a session on one is a chat."""
     kinds: list[str] = field(default_factory=lambda: ["task", "chat"])
     text: str = ""
     field_at: int = 0
