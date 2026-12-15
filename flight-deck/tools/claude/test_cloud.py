@@ -97,30 +97,37 @@ class CloudTest(unittest.TestCase):
 
     def test_on_a_screen_only_a_link_or_what_follows_cloud_session_counts_the_first_one(self) -> None:
         # Arrange
+        other = "session_0000000000000000X"
         screens = [f"> move the session_handler_into_its_own_file\nCreated cloud session: {ID}",
-                   f"see https://claude.ai/code/{ID} and later https://claude.ai/code/session_0000000000000000X",
+                   f"see https://claude.ai/code/{ID} and later https://claude.ai/code/{other}",
                    "> split session_managerAndTheRestOfIt and cse_backendServiceThings",
                    "https://claude.ai/code/session_01Lqd1SD"]
 
         # Act
         found = [self.cloud.link_in(screen) for screen in screens]
+        besides = self.cloud.link_in(screens[1], f"pick up where https://claude.ai/code/{ID} left off")
 
         # Assert
         self.assertEqual(found, [ID, ID, "", ""])
+        self.assertEqual(besides, other)
 
     def test_a_record_edited_by_hand_shows_only_what_reads_right(self) -> None:
         # Arrange
         self.cloud.record.parent.mkdir(parents=True)
         self.cloud.record.write_text(json.dumps({"sessions": [
             {"id": ID, "name": 3, "started": "2026-12-01", "folder": ["x"]},
-            {"id": 7}, "junk", {"name": "no id"}, {"id": "cse_0123456789", "started": True}]}), encoding="utf-8")
+            {"id": 7}, "junk", {"name": "no id"}, {"id": "cse_0123456789", "started": True},
+            {"id": "cse_inf", "started": float("inf")}, {"id": "cse_huge", "started": 10 ** 400},
+            {"id": "cse_kept", "started": 1797242400.5}]}), encoding="utf-8")
 
         # Act
         strips = self.cloud.strips()
 
         # Assert
-        self.assertEqual([(s.id, s.name, s.updated, s.cwd) for s in strips],
-                         [(ID, ID, None, None), ("cse_0123456789", "cse_0123456789", None, None)])
+        self.assertEqual([(s.id, s.updated) for s in strips],
+                         [(ID, None), ("cse_0123456789", None), ("cse_inf", None), ("cse_huge", None),
+                          ("cse_kept", 1797242400.5)])
+        self.assertEqual((strips[0].name, strips[0].cwd), (ID, None))
 
     def test_a_message_is_queued_with_claude_p_in_the_sessions_folder(self) -> None:
         # Arrange

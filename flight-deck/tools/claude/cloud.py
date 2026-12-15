@@ -63,9 +63,9 @@ class Cloud(CloudSessions):
         found = TYPED.search(text)
         return found.group(1) if found else ""
 
-    def link_in(self, shown: str) -> str:
-        found = SHOWN.search(shown)
-        return found.group(1) if found else ""
+    def link_in(self, shown: str, besides: str = "") -> str:
+        mentioned = set(TYPED.findall(besides))
+        return next((found for found in SHOWN.findall(shown) if found not in mentioned), "")
 
     def page(self, strip: Strip) -> str:
         return PAGE + strip.id

@@ -179,8 +179,11 @@ def ask_line(ask: Ask, width: int) -> str:
     line = f"{ask.label}: {ask.text}_"
     if len(line) < width:
         return line
-    room = max(1, width - len(ask.label) - 5)
-    return fit(f"{ask.label}: …{(ask.text + '_')[-room:]}", width)
+    typed = ask.text + "_"
+    room = max(width // 3, min(len(typed), width - len(ask.label) - 4), 1)
+    label = ask.label if len(ask.label) <= width - room - 4 else ask.label[:max(0, width - room - 5)] + "…"
+    shown = typed if len(typed) <= room else "…" + typed[-(room - 1):]
+    return fit(f"{label}: {shown}", width)
 
 
 def selectable(board: Board, at: int) -> list[Row]:

@@ -14,6 +14,7 @@ harness runs in the cloud, as `CloudSessions`. The rest use `on_this_machine`.
 """
 
 import json
+import math
 import os
 import shutil
 import sys
@@ -203,8 +204,7 @@ class CloudSessions(Sessions):
             name, folder, started = entry.get("name"), entry.get("folder"), entry.get("started")
             found.append({"id": id, "name": name if isinstance(name, str) and name else id,
                           "folder": folder if isinstance(folder, str) and folder else None,
-                          "started": started if isinstance(started, (int, float))
-                          and not isinstance(started, bool) else None})
+                          "started": started if a_time(started) else None})
         return found
 
     def save(self, entries: "list[dict]") -> None:
@@ -235,9 +235,10 @@ class CloudSessions(Sessions):
         names none."""
         return ""
 
-    def link_in(self, shown: str) -> str:
-        """@returns the id of the cloud session whose link a screen shows, the first one; "" when it
-        shows none."""
+    def link_in(self, shown: str, besides: str = "") -> str:
+        """@returns the id of the cloud session whose link a screen shows, the first one but those in
+        `besides`, such as the request it was started with, which the screen can show too; "" when
+        it shows none."""
         return ""
 
     def page(self, strip: Strip) -> str:
@@ -258,6 +259,17 @@ class CloudSessions(Sessions):
     def message(self, strip: Strip, text: str) -> Outcome:
         """Queue a message into a session, without waiting for its answer."""
         return self.lacks("send a cloud session a message")
+
+
+def a_time(value: object) -> bool:
+    """@returns whether a value read from a file is a time in seconds since the epoch, which the
+    board can show the age of: a number, not a flag, between 1970 and the year 10000."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value) and 0 <= value < 253402300800
+    except OverflowError:  # an integer too large to be a float
+        return False
 
 
 def on_this_machine(which: Optional[Callable[[str], Optional[str]]] = None) -> Sessions:

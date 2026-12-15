@@ -8,6 +8,7 @@ The commands are short Python scripts; the user's keys come from a pipe, not a t
 import fcntl
 import os
 import re
+import signal
 import struct
 import sys
 import tempfile
@@ -116,6 +117,40 @@ class RelayTest(unittest.TestCase):
         self.assertEqual((watched.says, watched.failed), ("left web-fix", False))
         self.assertIn(b"cleaned up", shown)
         self.assertTrue(shown.endswith(terminal.RESET), shown[-80:])
+
+    def test_a_long_paste_while_the_command_fills_its_screen_doesnt_hang_the_board(self) -> None:
+        # Arrange
+        script = ("import os, sys, tty; tty.setraw(0); os.write(1, b'raw\\r\\n' + b'x' * 2_000_000); got = 0\n"
+                  "while got < 300_000:\n    got += len(os.read(0, 65536))\n"
+                  "os.write(1, b'\\r\\nsession_AllTyped\\r\\n')")
+        previous = signal.signal(signal.SIGALRM, lambda *_: self.fail("the relay hung"))
+        signal.alarm(30)
+
+        # Act
+        try:
+            watched = self.press_once_shown(script, b"raw", b"k" * 300_000)
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, previous)
+
+        # Assert
+        self.assertEqual((watched.says, watched.found), ("", "session_AllTyped"))
+
+    def test_what_the_command_says_as_ctrl_z_ends_it_is_shown_however_long(self) -> None:
+        # Arrange
+        script = ("import signal, sys, time\n"
+                  "def bye(*_):\n    sys.stdout.write('y' * 200_000 + 'cleaned up'); sys.stdout.flush(); sys.exit(0)\n"
+                  "signal.signal(signal.SIGHUP, bye)\n"
+                  "print('ready', flush=True); time.sleep(30)")
+        started = time.monotonic()
+
+        # Act
+        watched = self.press_once_shown(script, b"ready", b"\x1a")
+
+        # Assert
+        self.assertEqual(watched.says, "left web-fix")
+        self.assertIn(b"cleaned up", self.shown.read_bytes())
+        self.assertLess(time.monotonic() - started, terminal.LEAVE_WAIT)
 
     def test_a_command_that_stops_is_ended_and_comes_back_with_what_it_showed(self) -> None:
         # Arrange

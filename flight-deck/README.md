@@ -241,7 +241,7 @@ they start, unless pinned. Picking `claude · cloud` in `n` starts one in front 
 since Flight Deck's skills aren't installed in the cloud: the board watches the screen for its link,
 and asks for it once you leave if it didn't see it. `a` adds one by its link, one started on
 claude.ai/code included. On a cloud session, Enter opens its page in the browser, where it goes on
-in the cloud; `m` sends it a message (`claude -p "…" --cloud <id>`); `t`, pressed twice, teleports it
+in the cloud; `m` sends it a message (`claude -p "…" --cloud <id>`); `t`, then Enter, teleports it
 into this terminal (`claude --teleport <id>`), one way, in the folder it started in, or for one added
 by its link, its project's, which has to be a checkout of its repo; and `x` takes it off the board,
 which leaves it running.

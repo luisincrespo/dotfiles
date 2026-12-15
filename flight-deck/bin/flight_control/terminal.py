@@ -52,12 +52,11 @@ class Watched(NamedTuple):
     """The last line it showed, which says why when it failed."""
 
 
-def run_in_front(command: list[str], cwd: Optional[Path], name: str) -> str:
+def run_in_front(command: list[str], cwd: Optional[Path], name: str) -> Watched:
     """Run a session's command in this terminal as a shell runs a job: in a process group of its
     own, which the terminal's keys go to, Ctrl+C and Ctrl+Z included. Ctrl+Z ends the command and
-    comes back here; that only leaves the session, which keeps running.
-
-    @returns what to tell the user; "" when the command ended cleanly.
+    comes back here; that only leaves the session, which keeps running. What it shows goes straight
+    to the terminal, unwatched.
     """
     tty_fd = sys.stdin.fileno()
     group = {"process_group": 0} if sys.version_info >= (3, 11) else {"preexec_fn": os.setpgrp}
@@ -68,14 +67,14 @@ def run_in_front(command: list[str], cwd: Optional[Path], name: str) -> str:
             _, status = os.waitpid(child.pid, os.WUNTRACED)
             if not os.WIFSTOPPED(status):
                 child.returncode = os.waitstatus_to_exitcode(status)
-                return ended(name, child.returncode)
+                return Watched(ended(name, child.returncode), "", bool(ended(name, child.returncode)), "")
             if os.WSTOPSIG(status) in (signal.SIGTTIN, signal.SIGTTOU):
                 give_terminal(tty_fd, child.pid)  # it reached for the terminal before it had it
                 os.killpg(child.pid, signal.SIGCONT)
                 continue
             give_terminal(tty_fd, os.getpgrp())
             child.returncode = end(child.pid)
-            return f"left {name}, which keeps running"
+            return Watched(f"left {name}, which keeps running", "", False, "")
     finally:
         give_terminal(tty_fd, os.getpgrp())
         write_all(sys.stdout.fileno(), RESET)
@@ -106,9 +105,13 @@ def run_watching(command: list[str], cwd: Optional[Path], name: str, find: Calla
             os._exit(127)
     interactive = os.isatty(keys)
     saved = termios.tcgetattr(keys) if interactive else None
-    size = None
-    shown, found = "", ""
-    reading = [screen, keys]
+    relay = Relay(screen, out, find)
+    size, typing = None, True
+
+    def leave() -> Watched:
+        end(pid, lambda: relay.pump(0.05))
+        relay.drain()
+        return Watched(f"left {name}", relay.found, False, last_line(relay.shown))
     try:
         if interactive:
             tty.setraw(keys)
@@ -117,31 +120,20 @@ def run_watching(command: list[str], cwd: Optional[Path], name: str, find: Calla
                 size = copy_size(keys, screen, size)
             done, status = os.waitpid(pid, os.WNOHANG | os.WUNTRACED)
             if done and os.WIFSTOPPED(status):
-                end(pid)
-                shown, found = relay_rest(screen, out, shown, found, find)
-                return Watched(f"left {name}", found, False, last_line(shown))
+                return leave()
             if done:
-                shown, found = relay_rest(screen, out, shown, found, find)
+                relay.drain()
                 code = os.waitstatus_to_exitcode(status)
-                return Watched(ended(name, code), found, bool(ended(name, code)), last_line(shown))
-            ready, _, _ = select.select(reading, [], [], 0.1)
-            if screen in ready:
-                data = read(screen)
-                if data is None:
-                    reading.remove(screen)  # it closed its terminal; its exit comes next
-                    continue
-                write_all(out, data)
-                shown, found = watch(shown, data, found, find)
-            if keys in ready:
-                data = os.read(keys, 1024)
-                if LEAVE.search(data):
-                    end(pid)
-                    shown, found = relay_rest(screen, out, shown, found, find)
-                    return Watched(f"left {name}", found, False, last_line(shown))
-                if data:
-                    write_all(screen, data)
-                else:
-                    reading.remove(keys)
+                return Watched(ended(name, code), relay.found, bool(ended(name, code)), last_line(relay.shown))
+            data = relay.pump(0.1, keys if typing else None)
+            if data is None:
+                continue
+            if LEAVE.search(data):
+                return leave()
+            if data:
+                relay.type(data)
+            else:
+                typing = False  # the keys have run out: what's left is the command's
     finally:
         write_all(out, RESET)
         if interactive:
@@ -149,24 +141,69 @@ def run_watching(command: list[str], cwd: Optional[Path], name: str, find: Calla
         os.close(screen)
 
 
-def relay_rest(screen: int, out: int, shown: str, found: str,
-               find: Callable[[str], str]) -> "tuple[str, str]":
-    """Show and watch what an ended command left on its terminal."""
-    while select.select([screen], [], [], 0)[0]:
-        data = read(screen)
+class Relay:
+    """A watched command's terminal, relayed both ways without ever waiting on it: keys it isn't
+    reading yet wait here, so what it shows can always be drained, and it never waits on the relay
+    while the relay waits on it."""
+
+    def __init__(self, screen: int, out: int, find: Callable[[str], str]) -> None:
+        os.set_blocking(screen, False)
+        self.screen, self.out, self.find = screen, out, find
+        self.shown, self.found = "", ""
+        self.waiting = b""
+        """Keys for the command that it hasn't taken yet."""
+        self.open = True
+        """Whether its terminal is: it closes once nothing has it open."""
+
+    def pump(self, timeout: float, keys: Optional[int] = None) -> Optional[bytes]:
+        """Relay what's ready, waiting at most `timeout` for something to be.
+
+        @returns the user's keys, when `keys` had some ready; b"" once it has run out; else None.
+        """
+        reading = ([self.screen] if self.open else []) + ([keys] if keys is not None else [])
+        writing = [self.screen] if self.open and self.waiting else []
+        if not reading and not writing:
+            time.sleep(timeout)
+            return None
+        readable, writable, _ = select.select(reading, writing, [], timeout)
+        if self.screen in readable:
+            self.show()
+        if self.screen in writable:
+            self.type(b"")
+        return os.read(keys, 1024) if keys is not None and keys in readable else None
+
+    def show(self) -> None:
+        """Show and watch the next of what the command shows."""
+        try:
+            data = os.read(self.screen, 65536)
+        except BlockingIOError:
+            return
+        except OSError:  # Linux says EIO once nothing has the terminal open
+            data = b""
         if not data:
-            break
-        write_all(out, data)
-        shown, found = watch(shown, data, found, find)
-    return shown, found
+            self.open = False
+            return
+        write_all(self.out, data)
+        self.shown, self.found = watch(self.shown, data, self.found, self.find)
 
+    def type(self, data: bytes) -> None:
+        """Pass keys to the command, as many as it takes now; the rest wait."""
+        self.waiting += data
+        if not self.waiting or not self.open:
+            return
+        try:
+            self.waiting = self.waiting[os.write(self.screen, self.waiting):]
+        except BlockingIOError:
+            pass
+        except OSError:
+            self.waiting = b""  # its terminal has closed: nobody is left to take them
 
-def read(screen: int) -> Optional[bytes]:
-    """@returns what the command showed next; None once its terminal has closed."""
-    try:
-        return os.read(screen, 65536) or None
-    except OSError:  # Linux says EIO once nothing has the terminal open
-        return None
+    def drain(self, limit: float = 1) -> None:
+        """Show what an ended command left on its terminal, for at most `limit` seconds: something
+        it started could go on writing."""
+        deadline = time.monotonic() + limit
+        while self.open and time.monotonic() < deadline and select.select([self.screen], [], [], 0)[0]:
+            self.show()
 
 
 def write_all(fd: int, data: bytes) -> None:
@@ -232,9 +269,11 @@ def give_terminal(tty_fd: int, group: int) -> None:
         signal.signal(signal.SIGTTOU, ignored)
 
 
-def end(pid: int) -> int:
+def end(pid: int, meanwhile: Optional[Callable[[], object]] = None) -> int:
     """End a stopped session's command, as closing its terminal would, and kill it if it won't.
 
+    @param meanwhile: what to do while it ends, a short wait at a time, such as relay what it shows
+        as it goes, so it isn't left waiting to show it; a short sleep when None.
     @returns its exit code.
     """
     send(pid, signal.SIGHUP)
@@ -244,7 +283,7 @@ def end(pid: int) -> int:
         done, status = os.waitpid(pid, os.WNOHANG)
         if done:
             return os.waitstatus_to_exitcode(status)
-        time.sleep(0.05)
+        (meanwhile or (lambda: time.sleep(0.05)))()
     send(pid, signal.SIGKILL)
     return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
 

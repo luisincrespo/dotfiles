@@ -324,16 +324,20 @@ class ViewTest(unittest.TestCase):
                          [view.ROW_KEYS, view.CLOUD_ROW_KEYS, view.ROW_KEYS, view.ROW_KEYS])
         self.assertEqual([view.ADD_KEY in line for line in keys], [True, True, True, False])
 
-    def test_a_line_too_long_to_show_whole_shows_its_end(self) -> None:
+    def test_a_line_too_long_to_show_whole_shows_its_end_and_as_much_of_its_label_as_fits(self) -> None:
         # Arrange
-        ask = view.Ask("message for web-fix", "the start " + "x" * 80 + " the end")
+        long_text = view.Ask("message for web-fix", "the start " + "x" * 80 + " the end")
+        long_label = view.Ask("the link to fd-fix-the-login-page-bug, which the board didn't see",
+                              "https://claude.ai/code/session_01Lqd1SDPe9LYEWWgELWKSgL")
 
         # Act
-        line = view.ask_line(ask, 60)
+        lines = [view.ask_line(long_text, 60), view.ask_line(long_label, 80)]
 
         # Assert
-        self.assertEqual((len(line) < 60, line.startswith("message for web-fix: …"), line.endswith("the end_")),
-                         (True, True, True))
+        self.assertTrue(all(len(line) < width for line, width in zip(lines, (60, 80))), lines)
+        self.assertTrue(lines[0].startswith("message for web-fix: …") and lines[0].endswith("the end_"), lines[0])
+        self.assertTrue(lines[1].startswith("the link to fd-") and lines[1].endswith("LWKSgL_"), lines[1])
+        self.assertIn("…: …", lines[1])
 
     def test_a_line_being_typed_shows_at_the_foot_above_its_keys(self) -> None:
         # Arrange

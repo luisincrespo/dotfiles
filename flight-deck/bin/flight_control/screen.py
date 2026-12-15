@@ -2,6 +2,7 @@
 
 import curses
 import os
+import sys
 import threading
 import time
 from pathlib import Path
@@ -11,7 +12,7 @@ from session_ops import CloudSessions, Sessions
 
 from . import actions
 from .deck import Deck, Row, build_board
-from .terminal import run_in_front, run_watching
+from .terminal import Watched, run_in_front, run_watching
 from .view import Ask, Form, render, selectable
 
 CTRL_T = "\x14"
@@ -41,7 +42,7 @@ class Screen:
         """What to tell the user when they leave the line being typed with Esc."""
         self.clouds = [harness for harness in harnesses if isinstance(harness, CloudSessions)]
         self.confirming = ""
-        """The row whose teleport waits for a second t."""
+        """The row whose teleport waits for Enter."""
         self.message = ""
         self.board = None
 
@@ -134,19 +135,19 @@ class Screen:
         elif key in (curses.KEY_DOWN, curses.KEY_UP) and rows:
             self.selected = (self.selected + (1 if key == curses.KEY_DOWN else -1)) % len(rows)
             self.selected_key = rows[self.selected].key
+        elif key in ("\n", "\r", curses.KEY_ENTER) and cloud and confirming == row.key:
+            self.attempt(lambda: self.teleport(cloud, row, stdscr))
         elif key in ("\n", "\r", curses.KEY_ENTER) and cloud:
             self.attempt(lambda: self.open_page(cloud, row))
         elif key in ("\n", "\r", curses.KEY_ENTER) and rows:
             self.attempt(lambda: self.enter(rows[self.selected], stdscr))
         elif key == "m" and cloud:
             self.prompt(f"message for {row.strip.name}", lambda text: self.send(cloud, row, text))
-        elif key == "t" and cloud and confirming == row.key:
-            self.attempt(lambda: self.teleport(cloud, row, stdscr))
         elif key == "t" and cloud and not cloud.teleport_command(row.strip):
             self.message = cloud.lacks("teleport a cloud session here").says
         elif key == "t" and cloud:
             self.confirming = row.key
-            self.message = f"t again teleports {row.strip.name} into {self.folder_of(row)}, one way: it leaves the cloud"
+            self.message = f"Enter teleports {row.strip.name} into {self.folder_of(row)}, one way: it leaves the cloud"
         elif key == "x" and cloud:
             self.attempt(lambda: self.forget(cloud, row))
         elif key == "a":
@@ -185,14 +186,23 @@ class Screen:
         self.in_front(stdscr, f"Opening {row.strip.name}. Leaving it, or Ctrl+Z, brings you back to the board.",
                       lambda: run_in_front(command, cwd, row.strip.name), command)
 
-    def in_front(self, stdscr, says: str, run: Callable[[], str], command: list[str]) -> None:
-        """Hand the terminal to a session's command, and take it back when it ends."""
+    def in_front(self, stdscr, says: str, run: Callable[[], Watched], command: list[str]) -> Optional[Watched]:
+        """Hand the terminal to a session's command, and take it back when it ends. When it fails and
+        the board didn't see why, wait for Enter, so what it said stays on the screen to read.
+
+        @returns how it went; None when it couldn't run.
+        """
         curses.def_prog_mode()
         curses.endwin()
         print(f"\n{says}\n", flush=True)
         self.feed.paused.set()
+        watched = None
         try:
-            self.message = run()
+            watched = run()
+            self.message = watched.says
+            if watched.failed and not watched.last:
+                print(f"\n{watched.says}. Enter goes back to the board.", flush=True)
+                sys.stdin.readline()
         except OSError as error:
             self.message = f"couldn't run {command[0]}: {error}"
         finally:
@@ -200,6 +210,7 @@ class Screen:
             curses.reset_prog_mode()
             stdscr.clear()
             self.feed.wake.set()
+        return watched
 
     def prompt(self, label: str, answer: Callable[[str], str], text: str = "", cancelled: str = "") -> None:
         """Ask the user to type a line at the foot of the board, for `answer` to act on. `answer`
@@ -252,12 +263,9 @@ class Screen:
     def teleport(self, cloud: CloudSessions, row: Row, stdscr) -> None:
         """Pull a cloud session into this terminal, in its folder."""
         command, cwd = cloud.teleport_command(row.strip), self.folder_of(row)
-
-        def run() -> str:
-            watched = run_watching(command, cwd, row.strip.name, lambda shown: "")
-            return f"{watched.says}: {watched.last}" if watched.failed and watched.last else watched.says
         self.in_front(stdscr, f"Teleporting {row.strip.name} into {cwd}, which has to be a checkout of its "
-                              "repo. Ctrl+Z brings you back to the board.", run, command)
+                              "repo. Ctrl+Z brings you back to the board.",
+                      lambda: run_in_front(command, cwd, row.strip.name), command)
 
     def add_cloud(self) -> None:
         if not self.clouds:
@@ -317,20 +325,18 @@ class Screen:
         if not command:
             self.message = cloud.lacks("start a cloud session").says
             return
-        watched = []
-
-        def run() -> str:
-            watched.append(run_watching(command, new.folder, new.name, cloud.link_in))
-            return watched[0].says
-        self.in_front(stdscr, f"Starting {new.name} in the cloud. Ctrl+Z brings you back to the board; "
-                              "it goes on in the cloud.", run, command)
+        watched = self.in_front(
+            stdscr, f"Starting {new.name} in the cloud. Ctrl+Z brings you back to the board; it goes on in "
+                    "the cloud.", lambda: run_watching(command, new.folder, new.name,
+                                                       lambda shown: cloud.link_in(shown, new.prompt)), command)
         if not watched:
             return  # it couldn't run: the message says why
-        self.message, ask = actions.after_cloud_start(new, watched[0])
+        self.message, ask = actions.after_cloud_start(new, watched)
         self.feed.wake.set()
         if not ask:
             return
-        label = f"the board didn't see the link to {new.name}; paste it from claude.ai/code"
+        self.message = f"the board didn't see the link to {new.name}"
+        label = "its link, from claude.ai/code"
 
         def record(text: str) -> str:
             found = cloud.session_id(text)
