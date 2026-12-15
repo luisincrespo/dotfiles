@@ -33,10 +33,12 @@ MOVES = {f"{PASSES}{old}.md": f"{PASSES}{new}.md" for old, new in NAMES.items()}
 COMMIT_MESSAGE = "Rename the design and docs passes (flight-deck migration 0010)"
 INLINE = re.compile(r"\[([^\]\n]*)\]\((<?)([^)\s>]+)")
 """A Markdown link: its text, an opening `<`, and its target."""
-DEFINITION = re.compile(r"^([ \t]*\[[^\]\n]+\]:[ \t]*<?)([^\s>]+)", re.M)
-"""A reference-style link's definition: up to its target, and the target."""
+DEFINITION = re.compile(r"^([ \t]*\[(?!\^)[^\]\n]+\]:[ \t]*<?)([^\s>]+)", re.M)
+"""A reference-style link's definition, a footnote's aside: up to its target, and the target."""
 PATH = re.compile(r"(?<![\w.-])((?:[\w.~-]+/)*fd-self-review/passes/)(design|docs)\.md\b")
 """A path to either pass, wherever it starts: in the repo, under ~/.claude/skills, or relative."""
+OWN_PATH = re.compile(r"(?<![\w/.-])(passes/)(design|docs)\.md\b")
+"""A path to either pass the way fd-self-review's own files write it, from the skill's folder."""
 
 
 def moved(target: str, rel: str) -> Optional[str]:
@@ -59,9 +61,15 @@ def moved(target: str, rel: str) -> Optional[str]:
 def renamed(text: str, rel: str) -> str:
     """@returns the text with its links and paths to either pass pointed at the new names, and a
     link's text too when it's the old file name."""
+    def paths(text: str) -> str:
+        text = PATH.sub(lambda match: f"{match[1]}{NAMES[match[2]]}.md", text)
+        if rel.startswith("skills/fd-self-review/"):
+            text = OWN_PATH.sub(lambda match: f"{match[1]}{NAMES[match[2]]}.md", text)
+        return text
+
     def inline(match: re.Match) -> str:
         label, opening, target = match.groups()
-        new = moved(target, rel)
+        new = moved(target, rel) or (paths(target) if paths(target) != target else None)
         if new is None:
             return match[0]
         old_name, new_name = (posixpath.basename(t.partition("#")[0]) for t in (target, new))
@@ -71,7 +79,7 @@ def renamed(text: str, rel: str) -> str:
 
     text = INLINE.sub(inline, text)
     text = DEFINITION.sub(lambda match: match[1] + (moved(match[2], rel) or match[2]), text)
-    return PATH.sub(lambda match: f"{match[1]}{NAMES[match[2]]}.md", text)
+    return paths(text)
 
 
 def files(ctx, private: Path) -> list[Path]:
@@ -118,8 +126,8 @@ def left_uncommitted(private: Path, edits: list[str]) -> tuple[list[str], list[s
     Without this, running `flight-deck migrate` again, as the failure says to, would find nothing
     left to move and record the migration with the move uncommitted. Only an edit that is exactly
     this migration's counts: a pass moved as it was, its links aside, or a file whose only change is
-    its links. Any other edit is the user's, and stays out of the commit; a moved pass edited since
-    is theirs to commit.
+    its links. Any other edit is the user's, and stays out of the commit; a moved pass edited since,
+    or a file whose links are rewritten and that has other edits too, is theirs to commit.
     """
     ours, edited = [], []
     for old, new in MOVES.items():
@@ -134,8 +142,12 @@ def left_uncommitted(private: Path, edits: list[str]) -> tuple[list[str], list[s
         if rel in MOVES or rel in MOVES.values():
             continue
         before, now = head(private, rel), read(private / rel)
-        if before is not None and now is not None and before != now and renamed(before, rel) == now:
+        if before is None or now is None or before == now or renamed(before, rel) == before:
+            continue
+        if renamed(before, rel) == now:
             ours.append(rel)
+        elif renamed(now, rel) == now:
+            edited.append(rel)
     return ours, edited
 
 
@@ -164,9 +176,10 @@ def companion(ctx) -> list:
     edits = ctx.local_edits(private)
     leftover, edited = left_uncommitted(private, edits)
     if edited:
-        return [ctx.ask(f"your companion has {', '.join(edited)} moved by an earlier run and not "
-                        "committed, with edits since: commit it, then run `flight-deck migrate`")]
-    dirty = sorted(rel for rel in {*moving, *links} if rel in edits)
+        return [ctx.ask(f"your companion has {', '.join(edited)} changed by an earlier run and not "
+                        "committed, with edits since: commit them, then run `flight-deck migrate`")]
+    # The earlier run's own changes aren't the user's edits, even where links are left to point.
+    dirty = sorted(rel for rel in {*moving, *links} if rel in edits and rel not in leftover)
     if dirty:
         return [ctx.ask(f"your companion has uncommitted edits in {', '.join(dirty)}, which this "
                         "changes: commit them, so the change carries them, then run "
@@ -174,9 +187,16 @@ def companion(ctx) -> list:
     if not (moving or links or leftover):
         return []
 
+    tracked = set(subprocess.run(["git", "-C", str(private), "ls-files", "-z", "--", *moving],
+                                 capture_output=True).stdout.decode("utf-8", "replace").split("\0"))
+
     def move() -> None:
         for old, new in moving.items():
-            ctx.git_mv(private, old, new)
+            if old in tracked:
+                ctx.git_mv(private, old, new)
+            else:
+                # A copy git ignores, kept out of the repo on purpose: moved, and left out of it.
+                (private / old).rename(private / new)
         for rel, text in links.items():
             ctx.write(private, moving.get(rel, rel), text)
         ctx.touch(private, *leftover)

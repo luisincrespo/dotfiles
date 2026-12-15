@@ -47,13 +47,22 @@ UNIT_LOGGERS = {"fd-maintain", "fd-land", "fd-own", "fd-pr-merge"}
 RENAMES = {"maintain-dotfiles": "fd-land"}
 """Skills renamed outright, old name to new (flight-deck migration 0005)."""
 PASS_RENAMES = {"design": "architecture", "docs": "written-docs"}
-"""Review passes renamed, old name to new (flight-deck migration 0010): the pass log keeps the name
-each run logged, so a pass's runs from before count under its new one."""
+"""Review passes renamed, old name to new (flight-deck migration 0010): the logs keep the name each
+run logged, so a pass's runs from before count under its new one."""
 REPEATED_MISS = 2
 """Misses of one file that make a pattern, not an accident."""
 IDLE_PASS_RUNS = 5
 """Runs a pass can apply and keep nothing before that's worth a look."""
 
+
+
+def current_file(name: str) -> str:
+    """@returns a skill file's name as it is now: a review pass's under its new name (`PASS_RENAMES`),
+    any other as it is."""
+    folder, _, base = name.rpartition("/")
+    if folder.endswith("fd-self-review/passes") and base.endswith(".md"):
+        return f"{folder}/{PASS_RENAMES.get(base[:-3], base[:-3])}.md"
+    return name
 
 @dataclass
 class SkillActivity:
@@ -330,17 +339,18 @@ def render(
             )
 
     hits: Counter = Counter()
+    # A miss or hit logged against a pass's old file counts against its new one.
     latest_change: dict[tuple, str] = {}
     misses: dict[str, list[dict]] = defaultdict(list)
     for run in runs:
         for hit in run.get("hits", []):
             if concerns(only, run.get("skill", ""), hit.get("file", "")):
-                key = (hit.get("file", ""), hit.get("rule", ""))
+                key = (current_file(hit.get("file", "")), hit.get("rule", ""))
                 hits[key] += 1
                 latest_change[key] = hit.get("changed", "")
         for miss in run.get("misses", []):
             if concerns(only, run.get("skill", ""), miss.get("should_have", "")):
-                misses[miss.get("should_have", "")].append(miss)
+                misses[current_file(miss.get("should_have", ""))].append(miss)
 
     lines += ["", "## Rules that changed a run", ""]
     if hits:

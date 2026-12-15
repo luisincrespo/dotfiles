@@ -30,5 +30,22 @@ class ReviewPassesTest(unittest.TestCase):
         self.assertNotIn("| docs |", text)
 
 
+class RunLogTest(unittest.TestCase):
+    def test_misses_of_a_renamed_pass_count_together_across_the_rename(self) -> None:
+        # Arrange
+        until = datetime(2026, 12, 15, tzinfo=timezone.utc)
+        at = until - timedelta(days=1)
+        runs = [{"_at": at, "skill": "fd-self-review",
+                 "misses": [{"by": "user", "should_have": f"fd-self-review/passes/{name}.md"}]}
+                for name in ("design", "architecture")]
+
+        # Act
+        text = report.render(since=until - timedelta(days=7), until=until, only="", activity={},
+                             runs=runs, passes=[], edits={}, ours={})
+
+        # Assert
+        self.assertIn("`fd-self-review/passes/architecture.md` missed 2 times", text)
+
+
 if __name__ == "__main__":
     unittest.main()

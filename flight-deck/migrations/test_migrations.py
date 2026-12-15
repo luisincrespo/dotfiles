@@ -27,6 +27,9 @@ _loader = SourceFileLoader("plugin_rename",
                            str(Path(__file__).with_name("0008-flight-deck-plugin.py")))
 plugin_rename = module_from_spec(spec_from_loader("plugin_rename", _loader))
 _loader.exec_module(plugin_rename)
+_loader = SourceFileLoader("pass_names", str(Path(__file__).with_name("0010-pass-names.py")))
+pass_names = module_from_spec(spec_from_loader("pass_names", _loader))
+_loader.exec_module(pass_names)
 
 
 class RenameTextTest(unittest.TestCase):
@@ -375,6 +378,63 @@ class FlightDeckPluginTest(unittest.TestCase):
         self.assertEqual(devin.changes(), [("install", "-y", "someone/dotfiles#flight-deck")])
         self.assertEqual(devin.plugins, [("dotfiles", self.FOLDER)])
 
+
+
+class PassNamesTextTest(unittest.TestCase):
+    """Links and paths to the renamed review passes (migration 0010)."""
+
+    PASSES = "skills/fd-self-review/passes/"
+
+    def test_each_form_of_a_link_to_a_pass_gets_the_new_name(self) -> None:
+        # Arrange
+        cases = [
+            ("skills/fd-write-code/refs/principles.md",
+             "[`design.md`](../../fd-self-review/passes/design.md)",
+             "[`architecture.md`](../../fd-self-review/passes/architecture.md)"),
+            (self.PASSES + "stack/go.md", "[`docs.md`](../docs.md#what-to-cut)",
+             "[`written-docs.md`](../written-docs.md#what-to-cut)"),
+            (self.PASSES + "ux.md", "[x](./design.md) and [y](<docs.md>)",
+             "[x](./architecture.md) and [y](<written-docs.md>)"),
+            (self.PASSES + "ux.md", "[ref]: design.md", "[ref]: architecture.md"),
+            ("skills/deploy/SKILL.md", "[design.md](~/.claude/skills/fd-self-review/passes/design.md)",
+             "[architecture.md](~/.claude/skills/fd-self-review/passes/architecture.md)"),
+            ("skills/fd-self-review/SKILL.md", "as `passes/docs.md` says",
+             "as `passes/written-docs.md` says"),
+        ]
+
+        # Act
+        got = [pass_names.renamed(text, rel) for rel, text, _ in cases]
+
+        # Assert
+        self.assertEqual(got, [want for _, _, want in cases])
+
+    def test_what_only_looks_like_a_pass_is_left_alone(self) -> None:
+        # Arrange
+        cases = [
+            (self.PASSES + "personal-conventions/go.md", "[a](docs.md) is a sibling here"),
+            (self.PASSES + "ux.md", "[^1]: design.md is a footnote"),
+            ("README.md", "docs/design.md and lint/passes/design.md"),
+            ("skills/fd-pr-review/SKILL.md", "its own `passes/docs.md`"),
+            ("README.md", "[`design.md`](https://example.com/passes/design.md)"),
+            (self.PASSES + "ux.md", "[up](../../../../../design.md) and [none]()"),
+        ]
+
+        # Act
+        got = [pass_names.renamed(text, rel) for rel, text in cases]
+
+        # Assert
+        self.assertEqual(got, [text for _, text in cases])
+
+    def test_renaming_twice_changes_nothing_more(self) -> None:
+        # Arrange
+        text = "[`design.md`](../../fd-self-review/passes/design.md), fd-self-review/passes/docs.md"
+        once = pass_names.renamed(text, "skills/fd-write-code/refs/principles.md")
+
+        # Act
+        twice = pass_names.renamed(once, "skills/fd-write-code/refs/principles.md")
+
+        # Assert
+        self.assertEqual(twice, once)
 
 if __name__ == "__main__":
     unittest.main()
