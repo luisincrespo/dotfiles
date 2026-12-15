@@ -186,6 +186,11 @@ adopted PR's description to seed `requirements`/`plan_summary` is fine, but don'
   point of asking. Detail belongs in a multi-unit or stacked breakdown, or a single unit past the
   size prompt, because the split is itself the decision: lay it out as `refs/breakdown.md` *At the
   plan checkpoint* says.
+- **Say what a surface shares with the one it copies.** When the change makes one surface do what
+  another already does, say whether the two share the component or only the data and helpers behind
+  it, and leave out of the plan what the shared code already does unchanged. Those are the user's
+  first questions ("is this the same component?", "is that line new work?"), and an existing
+  behaviour listed as a step reads as new work to approve.
 
 ## Phase B — Per-unit loop
 
