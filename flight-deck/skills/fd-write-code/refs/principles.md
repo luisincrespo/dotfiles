@@ -32,7 +32,9 @@
    become their own PR or a follow-up. That includes folding existing copies into a new shared
    helper: a few lines repeated in callers the change doesn't need cost less than pulling those
    files into its diff. → [`breakdown.md`](../../fd-deliver/refs/breakdown.md)
-6. **Every state the user can reach**, not only the success path.
+6. **Every state the user can reach**, not only the success path. When one consumer of a shared
+   pool picks before another (dedup, each item used once), decide what the second gets when the
+   first takes everything it would have had.
    → [`ux.md`](../../fd-self-review/passes/ux.md)
 7. **Handle errors where they can be acted on**, and let the rest propagate. Never swallow one
    silently, and handle them the same way throughout. Resilience is bounded: a failure that's rare
