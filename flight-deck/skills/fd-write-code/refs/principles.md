@@ -13,7 +13,10 @@
    project or the stack says change is on the way, and nowhere else.
    → [`design.md`](../../fd-self-review/passes/design.md)
 3. **Testable by construction.** Logic stays pure and apart from I/O, and dependencies are passed
-   in. Tests check behaviour, not implementation, each laid out as Arrange, Act, Assert.
+   in. Tests check behaviour, not implementation, each laid out as Arrange, Act, Assert. Code that
+   recognizes an item by some of its fields (across a refresh, or between two lists) is tested both
+   ways: it still matches once its other fields change, and no other item matches once it comes to
+   share those fields. Widening a match key fixes the first and can cause the second.
 4. **Start from the closest existing example, with judgment.** Reuse before writing new, and match
    how the surrounding code does things: a way that's better on its own but unlike everything
    around it usually costs more than it saves. Don't copy what's clearly wrong, though, such as a
