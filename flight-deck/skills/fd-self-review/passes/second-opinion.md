@@ -51,7 +51,8 @@ there. The Devin CLI ignores stdin. The payload:
 - **The full text of each changed file.** A **deleted** file's text is not in the tree: read it
   from `git show <base>:<path>`.
 - **What the change claims to do**, when there's a description (a PR's title and body), so it can
-  judge the change against it.
+  judge the change against it. Rebuild it from the current diff each round rather than reusing the
+  first round's: a description of something taken out since makes the reviewer flag its absence.
 
 > Why bother: a review CLI pointed at a working tree reads whatever it finds interesting.
 
