@@ -41,8 +41,10 @@ this setup puts their own principles at the same path in their private companion
 5. **Copy a user will read** (UI text, error and empty-state messages, replies a skill or prompt
    gives an agent to say): agree it with the user before writing it. Confirm first that the code
    can reach the case that shows it, then offer a few options written with a copywriter's care,
-   with a recommendation and why. Agent-facing output and PR text are out of scope:
-   `fd-my-voice` owns PR text.
+   with a recommendation and why. Read each option with the values it interpolates at their
+   awkward ends (a name ending in "s", a long one, an empty one): a possessive built on a name
+   someone else writes ("{name}'s") reads wrong for some, so phrase around it ("about {name}").
+   Agent-facing output and PR text are out of scope: `fd-my-voice` owns PR text.
 
 Where the repo's own rules disagree with a principle, the repo wins; say so once.
 
