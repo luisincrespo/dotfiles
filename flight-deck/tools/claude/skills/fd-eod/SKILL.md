@@ -54,7 +54,9 @@ Code, say this skill drives Claude Code's loop, cron and messaging tools, and st
    sight.
 
 Then wait. Until the user says they're back, a task notification or a message from another
-session changes nothing: note it for the morning, re-arm nothing, and reply in a line at most.
+session changes nothing: note it for the morning, re-arm nothing, and reply in a line at most. A
+role's session notes it in the role's notes, whole, not as a pointer to the resume note: a restart
+onto a new session reads the notes, and the job folder stays behind.
 
 ## Coming back
 
