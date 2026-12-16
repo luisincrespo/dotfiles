@@ -346,6 +346,33 @@ class StripsTest(HarnessTest):
         # Assert
         self.assertEqual(command, ["claude", "attach", "aaaa1111"])
 
+    def test_a_copy_of_a_background_session_writes_its_handoff_and_one_in_a_tab_cant(self) -> None:
+        # Arrange
+        self.job("aaaa1111", "area-lead", self.folder, state="working")
+        tab = {"kind": "interactive", "sessionId": "1234-abcd", "name": "in-a-tab", "cwd": "/elsewhere",
+               "status": "busy", "pid": 9}
+        harness = self.harness(FakeClaude([row("aaaa1111", "area-lead"), tab]))
+        background, in_a_tab = sorted(harness.strips(), key=lambda strip: strip.openable, reverse=True)
+
+        # Act
+        commands = (harness.handoff_command(background, "Write it"), harness.handoff_command(in_a_tab, "Write it"))
+
+        # Assert
+        self.assertEqual(commands, (["claude", "-p", "--resume", "aaaa1111-0000", "--fork-session", "Write it"], None))
+
+    def test_a_session_listed_without_its_id_has_its_jobs(self) -> None:
+        # Arrange
+        self.job("aaaa1111", "area-lead", self.folder)
+        listed = {field: value for field, value in row("aaaa1111", "area-lead").items() if field != "sessionId"}
+        harness = self.harness(FakeClaude([listed]))
+        [strip] = harness.strips()
+
+        # Act
+        command = harness.handoff_command(strip, "Write it")
+
+        # Assert
+        self.assertEqual(command, ["claude", "-p", "--resume", "aaaa1111-0000", "--fork-session", "Write it"])
+
     def test_a_skill_runs_as_its_slash_command(self) -> None:
         # Arrange
         harness = self.harness(FakeClaude([]))

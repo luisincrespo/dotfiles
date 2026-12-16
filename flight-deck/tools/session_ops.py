@@ -94,6 +94,8 @@ class Strip:
     """Whether the board can open it: not one running in a terminal of its own."""
     where: str = "local"
     """Where it runs: "local", on this machine, or "cloud"."""
+    session_id: str = ""
+    """The conversation it continues, which a copy of it resumes; "" when the harness doesn't say."""
 
 
 class Sessions:
@@ -165,6 +167,12 @@ class Sessions:
     def open_command(self, strip: Strip) -> Optional["list[str]"]:
         """@returns the command that opens a session in this terminal, and returns when the user
         leaves it; None when the harness can't."""
+        return None
+
+    def handoff_command(self, strip: Strip, request: str) -> Optional["list[str]"]:
+        """@returns the command that asks a copy of a session for `request` and prints its answer,
+        leaving the session as it was, as Flight Control asks for a handoff note before it moves one
+        to the cloud; None when the harness can't."""
         return None
 
     def skill_prompt(self, skill: str, request: str) -> str:

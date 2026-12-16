@@ -6,6 +6,7 @@ The harnesses are fakes; nothing here needs a terminal.
 """
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -16,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from flight_control import actions, deck, view  # noqa: E402
 from flight_control.terminal import Watched  # noqa: E402
 from session_ops import (DONE, IDLE, NEEDS_YOU, UNKNOWN, WORKING, CloudSessions, CloudSetup, Outcome,  # noqa: E402
-                         Sessions, Strip)
+                         Session, Sessions, Strip)
 
 NOW = 1797242400.0
 DAY = 86400
@@ -44,6 +45,16 @@ class FakeHarness(Sessions):
 
     def open_command(self, strip):
         return [self.key, "open", strip.id]
+
+    def handoff_command(self, strip, request):
+        return [self.key, "handoff", strip.id, request] if strip.openable else None
+
+    def list(self):
+        return [Session(s.name, s.id, s.session_id, s.cwd, True, False, False) for s in self.listed]
+
+    def stop(self, session, dry=False):
+        self.stopped = getattr(self, "stopped", []) + [session.job]
+        return Outcome(True, f"stopped {session.name} ({session.job})")
 
 
 def in_cloud(name: str, ago: float = 60) -> Strip:
@@ -81,6 +92,15 @@ def config(**extra) -> dict:
             "project_roles": {"linear:web": {"tracking": {"name": "web-tracking", "harness": "codex"},
                                              "lead": {"name": "web-lead", "launch_dir": "~/code/web"}}},
             **extra}
+
+
+IDENTITY = {"GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
+            "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com"}
+
+
+def git(folder: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(folder), "-c", "commit.gpgsign=false", *args], capture_output=True,
+                          text=True, check=True, env={**os.environ, **IDENTITY}).stdout.strip()
 
 
 class DeckTest(unittest.TestCase):
@@ -377,6 +397,18 @@ class ViewTest(unittest.TestCase):
         self.assertEqual(before[-1][0].split(" · ")[0], "o open settings")
         self.assertIn("2. picked: env_01abc; p picks another", [text.strip() for text, _ in after])
         self.assertEqual(after[-1][0].split(" · ")[:2], ["enter start it", "o open settings"])
+
+    def test_a_background_session_of_a_harness_with_a_cloud_offers_to_move_there(self) -> None:
+        # Arrange
+        board = self.board([strip("chat"), strip("in-a-tab", openable=False), strip("codex-one", harness="codex")])
+
+        # Act
+        keys = {row.strip.name: view.keys_for(board, 0, at, True, frozenset({"claude"})).split(" · ")[:2]
+                for at, row in enumerate(view.selectable(board, 0)) if row.strip}
+
+        # Assert
+        self.assertEqual(keys, {"chat": ["enter open", "t move to the cloud"], "in-a-tab": ["enter open", "n new"],
+                                "codex-one": ["enter open", "n new"]})
 
     def test_a_session_in_the_cloud_is_a_chat(self) -> None:
         # Arrange
@@ -690,6 +722,110 @@ class ActionsTest(unittest.TestCase):
         # Assert
         self.assertEqual((mac, remote, ran), (True, False, [(["pbcopy"], "echo hi")]))
         self.assertEqual(written, [b"\x1b]52;c;ZWNobyBoaQ==\x07"])
+
+    def checkout(self) -> Path:
+        """@returns a checkout on branch main, pushed to a remote of its own."""
+        remote, here = self.root / "remote.git", self.root / "here"
+        git(self.root, "init", "-q", "--bare", "-b", "main", str(remote))
+        git(self.root, "clone", "-q", str(remote), str(here))
+        git(here, "commit", "-q", "--allow-empty", "-m", "first")
+        git(here, "push", "-q", "-u", "origin", "main")
+        return here
+
+    def test_a_session_moves_to_the_cloud_only_once_its_branch_is_all_pushed(self) -> None:
+        # Arrange
+        here = self.checkout()
+        moving = strip("fix-retry", cwd=here)
+        local = FakeHarness("claude", [moving])
+        said = [actions.move_problem(moving, local)]
+
+        # Act
+        git(here, "commit", "-q", "--allow-empty", "-m", "second")
+        said.append(actions.move_problem(moving, local))
+        git(here, "commit", "-q", "--allow-empty", "-m", "third")
+        said.append(actions.move_problem(moving, local))
+        (here / "notes.md").write_text("draft")
+        said.append(actions.move_problem(moving, local))
+        (here / "notes.md").unlink()
+        git(here, "checkout", "-q", "-b", "new-idea")
+        said.append(actions.move_problem(moving, local))
+        git(here, "checkout", "-q", "--detach")
+        said.append(actions.move_problem(moving, local))
+
+        # Assert
+        self.assertEqual(said, [
+            ("main", ""),
+            ("main", "fix-retry's branch main has 1 commit not pushed: push it first"),
+            ("main", "fix-retry's branch main has 2 commits not pushed: push them first"),
+            ("", f"fix-retry has changes not committed in {here}: commit and push them first"),
+            ("new-idea", "fix-retry's branch new-idea isn't on its remote yet: push it first"),
+            ("", "fix-retry's checkout is on no branch: check one out and push it first")])
+
+    def test_a_branch_that_tracks_another_ones_hasnt_been_pushed(self) -> None:
+        # Arrange
+        here = self.checkout()
+        git(here, "checkout", "-q", "-b", "fix-retry", "--track", "origin/main")
+        moving = strip("fixer", cwd=here)
+
+        # Act
+        said = actions.move_problem(moving, FakeHarness("claude", [moving]))
+
+        # Assert
+        self.assertEqual(said, ("fix-retry", "fixer's branch fix-retry isn't on its remote yet: push it first"))
+
+    def test_only_a_background_session_in_a_checkout_moves_to_the_cloud(self) -> None:
+        # Arrange
+        in_a_tab = strip("in-a-tab", openable=False, cwd=self.root)
+        elsewhere = strip("elsewhere", cwd=self.root / "web")
+        local = FakeHarness("claude", [in_a_tab, elsewhere])
+
+        # Act
+        said = [actions.move_problem(in_a_tab, local)[1], actions.move_problem(elsewhere, local)[1]]
+
+        # Assert
+        self.assertEqual(said, ["in-a-tab runs in a terminal of its own: only a background session moves to the cloud",
+                                "elsewhere isn't in a git checkout: the cloud starts from a branch on GitHub"])
+
+    def test_the_handoff_is_what_the_copy_printed_or_why_it_printed_nothing(self) -> None:
+        # Arrange
+        def answers(code, out, err=""):
+            return lambda command, **_: subprocess.CompletedProcess(command, code, out, err)
+
+        # Act
+        notes = [actions.write_handoff(["claude"], self.root, answers(0, "  Task: fix the retry.\n")),
+                 actions.write_handoff(["claude"], self.root, answers(1, "", "warn\nNo conversation found\n")),
+                 actions.write_handoff(["claude"], self.root, answers(0, "\n"))]
+
+        # Assert
+        self.assertEqual([(note.done, note.says) for note in notes],
+                         [(True, "Task: fix the retry."), (False, "No conversation found"), (False, "it wrote nothing")])
+
+    def test_a_moved_session_stops_here_once_the_cloud_has_it(self) -> None:
+        # Arrange
+        moved, gone = strip("fix-retry"), strip("gone")
+        local = FakeHarness("claude", [moved])
+
+        # Act
+        said = [actions.stop_moved(local, moved, "session_01abc"), actions.stop_moved(local, gone, "session_02def")]
+
+        # Assert
+        self.assertEqual(local.stopped, ["id-fix-retry"])
+        self.assertEqual(said, [
+            "fix-retry moved to the cloud, as session_01abc, and stopped here: claude --resume opens it again",
+            "gone is in the cloud, as session_02def, but didn't stop here: it's no longer listed"])
+
+    def test_a_moved_session_that_couldnt_be_stopped_says_why(self) -> None:
+        # Arrange
+        moved = strip("fix-retry")
+        local = FakeHarness("claude", [moved])
+        local.stop = lambda session, dry=False: (_ for _ in ()).throw(FileNotFoundError("claude isn't installed"))
+
+        # Act
+        said = actions.stop_moved(local, moved, "session_01abc")
+
+        # Assert
+        self.assertEqual(said, "fix-retry is in the cloud, as session_01abc, but didn't stop here: claude isn't "
+                               "installed")
 
     def test_a_harness_whose_listing_fails_is_named_and_the_rest_still_show(self) -> None:
         # Arrange

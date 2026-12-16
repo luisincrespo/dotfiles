@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
-from session_ops import CloudSessions, CloudSetup, Sessions
+from session_ops import CloudSessions, CloudSetup, Outcome, Sessions, Strip
 
 from . import actions
 from .deck import Deck, Row, build_board
@@ -19,6 +19,20 @@ from .view import Ask, Form, render, selectable
 CTRL_T = "\x14"
 REFRESH = 0.5
 """How often, in seconds, the screen checks for a new listing while waiting for a key."""
+
+
+@dataclasses.dataclass
+class Walk:
+    """Setting a harness's cloud up, which a session waits on before it starts there."""
+
+    cloud: CloudSessions
+    setup: CloudSetup
+    folder: Optional[Path]
+    """Where the session starts, whose settings can pick the cloud environment."""
+    start: Callable[[], None]
+    """Starts the session, once the cloud is set up."""
+    skip: Callable[[], None]
+    """Starts it without that: `s`."""
 
 
 class Screen:
@@ -44,9 +58,17 @@ class Screen:
         self.clouds = [harness for harness in harnesses if isinstance(harness, CloudSessions)]
         self.confirming = ""
         """The row whose teleport waits for Enter."""
-        self.walk: Optional[tuple[actions.NewSession, CloudSetup]] = None
-        """A cloud session that waits on its harness's cloud being set up, and how to set it up. The
-        form stays behind it, for Esc to go back to."""
+        self.walk: Optional[Walk] = None
+        """A cloud session that waits on its harness's cloud being set up. A form stays behind it, for
+        Esc to go back to."""
+        self.ready: list[Callable[[], None]] = []
+        """What a thread has readied to run here, such as a move whose handoff is written: run once
+        no form, line or setup is open, since it may take the terminal."""
+        self.moving: set[str] = set()
+        """The local sessions whose move to the cloud is under way, by their row's key."""
+        self.movable = frozenset(cloud.key for cloud in self.clouds
+                                 if actions.by_key(harnesses, "local").get(cloud.key))
+        """The harnesses whose local sessions `t` moves to their cloud."""
         self.message = ""
         self.board = None
 
@@ -61,6 +83,8 @@ class Screen:
         names = [tab.name for tab in self.current_board().tabs]
         self.at = names.index(self.state.tab) if self.state.tab in names else (1 if self.deck.projects else 0)
         while True:
+            if self.ready and not (self.ask or self.walk or self.form):
+                self.attempt(self.ready.pop(0))
             self.draw(stdscr, styles)
             try:
                 key = stdscr.get_wch()
@@ -104,9 +128,9 @@ class Screen:
         self.selected_key = keys[self.selected] if keys else ""
         height, width = stdscr.getmaxyx()
         stdscr.erase()
-        setup = (self.walk[0].harness.harness, self.walk[1]) if self.walk else None
+        setup = (self.walk.cloud.harness, self.walk.setup) if self.walk else None
         lines = render(board, self.at, self.selected, time.time(), width, height, self.message, self.form,
-                       self.ask, bool(self.clouds), setup)
+                       self.ask, bool(self.clouds), setup, self.movable)
         for y, (text, style) in enumerate(lines):
             stdscr.addstr(y, 0, text, styles[style])
         self.paint_tabs(stdscr, board, styles, width)
@@ -134,6 +158,7 @@ class Screen:
         confirming, self.confirming = self.confirming, ""
         cloud = actions.harness_of(row.strip, self.harnesses) if row and row.strip and \
             row.strip.where != "local" else None
+        movable = bool(row and row.strip and row.strip.where == "local" and row.strip.harness in self.movable)
         if key in (curses.KEY_RIGHT, curses.KEY_LEFT):
             self.at = (self.at + (1 if key == curses.KEY_RIGHT else -1)) % len(self.board.tabs)
             self.state.tab = self.board.tabs[self.at].name
@@ -144,6 +169,8 @@ class Screen:
             self.selected_key = rows[self.selected].key
         elif key in ("\n", "\r", curses.KEY_ENTER) and cloud and confirming == row.key:
             self.attempt(lambda: self.teleport(cloud, row, stdscr))
+        elif key in ("\n", "\r", curses.KEY_ENTER) and movable and confirming == row.key:
+            self.attempt(lambda: self.move(row.key, row.strip, stdscr))
         elif key in ("\n", "\r", curses.KEY_ENTER) and cloud:
             self.attempt(lambda: self.open_page(cloud, row))
         elif key in ("\n", "\r", curses.KEY_ENTER) and rows:
@@ -155,6 +182,13 @@ class Screen:
         elif key == "t" and cloud:
             self.confirming = row.key
             self.message = f"Enter teleports {row.strip.name} into {self.folder_of(row)}, one way: it leaves the cloud"
+        elif key == "t" and movable and row.key in self.moving:
+            self.message = f"writing {row.strip.name}'s handoff…"
+        elif key == "t" and movable:
+            branch, problem = actions.move_problem(row.strip, actions.harness_of(row.strip, self.harnesses))
+            self.confirming = "" if problem else row.key
+            self.message = problem or (f"Enter moves {row.strip.name} to the cloud from {branch} as pushed: it stops "
+                                       "here once the cloud has it")
         elif key == "x" and cloud:
             self.attempt(lambda: self.forget(cloud, row))
         elif key == "a":
@@ -216,6 +250,7 @@ class Screen:
             self.feed.paused.clear()
             curses.reset_prog_mode()
             stdscr.clear()
+            stdscr.refresh()  # back in curses mode, should something take the terminal before the next draw
             self.feed.wake.set()
         return watched
 
@@ -322,7 +357,9 @@ class Screen:
         if new and isinstance(new.harness, CloudSessions):
             setup = new.harness.setup(new.folder)
             if actions.needs_setup(self.state, new.harness, setup):
-                self.walk = (new, setup)
+                chat = dataclasses.replace(new, prompt=" ".join(self.form.text.split()))
+                self.walk = Walk(new.harness, setup, new.folder, lambda: self.start_cloud(new, stdscr),
+                                 lambda: self.start_cloud(chat, stdscr))
                 self.copy_script()
                 return
             self.form = None
@@ -336,41 +373,101 @@ class Screen:
 
     def walk_key(self, key, stdscr) -> None:
         """Act on a key while the user sets a harness's cloud up: Esc goes back to the form."""
-        new, setup = self.walk
+        walk = self.walk
         if key == "\x1b":
             self.walk = None
-        elif key in ("\n", "\r", curses.KEY_ENTER) and setup.picked:
-            self.state.set_up(new.harness.key)
+        elif key in ("\n", "\r", curses.KEY_ENTER) and walk.setup.picked:
+            self.state.set_up(walk.cloud.key)
             self.walk = self.form = None
-            self.attempt(lambda: self.start_cloud(new, stdscr))
+            self.attempt(walk.start)
         elif key == "o":
-            self.message = actions.open_page(setup.page).says
+            self.message = actions.open_page(walk.setup.page).says
         elif key == "c":
             self.copy_script()
         elif key == "p":
             self.attempt(lambda: self.pick(stdscr))
         elif key == "s":
-            chat = dataclasses.replace(new, prompt=" ".join(self.form.text.split()))
             self.walk = self.form = None
-            self.attempt(lambda: self.start_cloud(chat, stdscr))
+            self.attempt(walk.skip)
 
     def copy_script(self) -> None:
-        self.message = ("the setup script is on your clipboard" if actions.copy_text(self.walk[1].script) else
+        self.message = ("the setup script is on your clipboard" if actions.copy_text(self.walk.setup.script) else
                         "couldn't reach the clipboard: copy the script from the screen")
 
     def pick(self, stdscr) -> None:
         """Run what picks the cloud environment, in front of the user, then read what they picked."""
-        new, setup = self.walk
-        command = setup.pick_command
-        if not self.in_front(stdscr, setup.picking, lambda: run_in_front(command, new.folder, setup.picker), command):
+        walk = self.walk
+        command = walk.setup.pick_command
+        if not self.in_front(stdscr, walk.setup.picking, lambda: run_in_front(command, walk.folder, walk.setup.picker),
+                             command):
             return  # it couldn't run: the message says why
-        setup = new.harness.setup(new.folder) or setup
-        self.walk = (new, setup)
-        self.message = "" if setup.picked else f"nothing picked yet: p runs {setup.picker} again"
+        walk.setup = walk.cloud.setup(walk.folder) or walk.setup
+        self.message = "" if walk.setup.picked else f"nothing picked yet: p runs {walk.setup.picker} again"
 
-    def start_cloud(self, new: actions.NewSession, stdscr) -> None:
+    def move(self, key: str, strip: Strip, stdscr) -> None:
+        """Move a local session to its harness's cloud, once all of its branch is pushed: a copy of
+        it writes a handoff note, which starts a session in the cloud, and the local one stops."""
+        local, cloud = actions.harness_of(strip, self.harnesses), actions.by_key(self.harnesses, "cloud")[strip.harness]
+        branch, problem = actions.move_problem(strip, local)
+        if problem:
+            self.message = problem
+            return
+        setup = cloud.setup(strip.cwd)
+        handoff = lambda: self.write_handoff(key, strip, local, cloud, branch, stdscr)  # noqa: E731
+        if actions.needs_setup(self.state, cloud, setup):
+            self.walk = Walk(cloud, setup, strip.cwd, handoff, handoff)
+            self.copy_script()
+            return
+        handoff()
+
+    def write_handoff(self, key: str, strip: Strip, local: Sessions, cloud: CloudSessions, branch: str,
+                      stdscr) -> None:
+        """Have a copy of the session write its handoff, away from the board, which carries on
+        meanwhile: the move goes on once it's written."""
+        if key in self.moving:
+            self.message = f"writing {strip.name}'s handoff…"
+            return
+        command = local.handoff_command(strip, actions.HANDOFF.format(branch=branch))
+        self.message = f"writing {strip.name}'s handoff…"
+        self.moving.add(key)
+
+        def write() -> None:
+            try:
+                outcome = actions.write_handoff(command, strip.cwd)
+            except Exception as error:  # noqa: BLE001: said on the board, which stays up
+                outcome = Outcome(False, str(error))
+            self.ready.append(lambda: self.carry_on(key, strip, local, cloud, branch, outcome, stdscr))
+            self.feed.wake.set()
+        threading.Thread(target=write, daemon=True).start()
+
+    def carry_on(self, key: str, strip: Strip, local: Sessions, cloud: CloudSessions, branch: str,
+                 outcome: Outcome, stdscr) -> None:
+        """Start the session that carries a local one on in the cloud, from its handoff, and stop
+        the local one once the cloud session is on the board. What it did while the handoff was
+        written has to be pushed too, or it stays here."""
+        self.moving.discard(key)
+        if not outcome.done:
+            self.message = f"couldn't write {strip.name}'s handoff: {outcome.says}"
+            return
+        now, problem = actions.move_problem(strip, local)
+        if problem or now != branch:  # its checkout moved on: Enter writes the handoff again, from there
+            self.confirming = "" if problem else key
+            self.message = problem or f"Enter moves {strip.name} to the cloud from {now} as pushed: it stops here " \
+                                      "once the cloud has it"
+            return
+        new = actions.NewSession(cloud, strip.name, strip.cwd, actions.moved_prompt(strip.name, branch, outcome.says))
+        self.start_cloud(new, stdscr, on_board=lambda id: actions.stop_moved(local, strip, id),
+                         cancelled=f"{strip.name} isn't on the board, and still runs here: a adds the cloud one by "
+                                   "its link")
+
+    def start_cloud(self, new: actions.NewSession, stdscr, on_board: Optional[Callable[[str], str]] = None,
+                    cancelled: str = "") -> None:
         """Start a cloud session in front of the user, the one way its harness starts one, and put
-        it on the board by the link it shows; else ask for the link."""
+        it on the board by the link it shows; else ask for the link.
+
+        @param on_board: what to do once it's on the board, given its id: returns what to say.
+        @param cancelled: what to say when the user leaves without giving its link.
+        """
         cloud = new.harness
         command = cloud.start_command(new.name, new.prompt)
         if not command:
@@ -384,6 +481,8 @@ class Screen:
             return  # it couldn't run: the message says why
         self.message, ask = actions.after_cloud_start(new, watched)
         self.feed.wake.set()
+        if watched.found and on_board:
+            self.message = on_board(watched.found)
         if not ask:
             return
         self.message = f"the board didn't see the link to {new.name}"
@@ -395,8 +494,8 @@ class Screen:
                 self.prompt(label, record, text, cancelled)
                 return f"that isn't a cloud session's link: {text or 'nothing typed'}"
             cloud.add(found, new.name, new.folder)
-            return f"{new.name} is on the board, as {found}"
-        cancelled = f"{new.name} isn't on the board: a adds it by its link"
+            return on_board(found) if on_board else f"{new.name} is on the board, as {found}"
+        cancelled = cancelled or f"{new.name} isn't on the board: a adds it by its link"
         self.prompt(label, record, cancelled=cancelled)
 
 

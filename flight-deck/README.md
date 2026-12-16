@@ -252,6 +252,12 @@ by its link, its project's, which has to be a checkout of its repo, and takes it
 unless it fails: `/bg` in it keeps it running, with the local sessions; and `x` takes it off the
 board, which leaves it running.
 
+The other way, `t`, then Enter, on a local Claude Code session in the background moves it to the
+cloud, which Claude Code can't do itself: once all of its branch is pushed, a copy of it (`claude -p
+--resume <id> --fork-session`) writes a handoff note, which starts a session in the cloud from that
+branch, as `n` would, and the local one stops once the cloud one is on the board. The copy leaves the
+session as it was, and `claude --resume` opens it again.
+
 | Harness | Lists | Opens with |
 |---|---|---|
 | Claude Code | `claude agents`: its background sessions, and the ones open in a terminal, which it can't open | `claude attach` |

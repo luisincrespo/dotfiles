@@ -14,6 +14,7 @@ CLOUD_ROW_KEYS = "enter its page · m message · t teleport · x forget"
 """The keys on a session in the cloud."""
 BOARD_KEYS = "n new · ctrl+t pin · r refresh · ←/→ project · ↑/↓ move · q quit"
 ADD_KEY = "a add by link"
+MOVE_KEY = "t move to the cloud"
 """The key that puts a cloud session on the board, when a harness here has them."""
 FORM_KEYS = "enter start · tab next field · ←/→ change · esc cancel"
 ASK_KEYS = "enter ok · esc cancel"
@@ -118,7 +119,8 @@ def tabs_line(tabs: tuple[Tab, ...], at: int) -> list[tuple[str, bool]]:
 
 def render(board: Board, at: int, selected: int, now: float, width: int, height: int,
            message: str = "", form: Optional[Form] = None, ask: Optional[Ask] = None,
-           clouds: bool = False, setup: "Optional[tuple[str, CloudSetup]]" = None) -> list[Line]:
+           clouds: bool = False, setup: "Optional[tuple[str, CloudSetup]]" = None,
+           movable: "frozenset[str]" = frozenset()) -> list[Line]:
     """@returns the screen's lines, at most `height`, each fitted to `width`: the keys last.
 
     @param at: the tab shown.
@@ -127,6 +129,7 @@ def render(board: Board, at: int, selected: int, now: float, width: int, height:
     @param clouds: whether a harness here has cloud sessions, which `a` adds.
     @param setup: the harness whose cloud the user is setting up, by its name, and how; it shows in
         place of the form.
+    @param movable: the harnesses whose local sessions move to their cloud, as `keys_for` takes them.
     """
     tab = board.tabs[at]
     lines: list[Line] = []
@@ -141,7 +144,7 @@ def render(board: Board, at: int, selected: int, now: float, width: int, height:
     if ask:
         footer.append((ask_line(ask, width), "row-on"))
     footer.append((fit(ASK_KEYS if ask else setup_keys(setup[1]) if setup else FORM_KEYS if form else
-                       keys_for(board, at, selected, clouds), width), "dim"))
+                       keys_for(board, at, selected, clouds, movable), width), "dim"))
     room = height - len(lines) - len(footer)
     if setup:
         body = setup_lines(*setup, width)
@@ -169,13 +172,19 @@ def render(board: Board, at: int, selected: int, now: float, width: int, height:
     return (lines + footer)[:height]
 
 
-def keys_for(board: Board, at: int, selected: int, clouds: bool = False) -> str:
+def keys_for(board: Board, at: int, selected: int, clouds: bool = False,
+             movable: "frozenset[str]" = frozenset()) -> str:
     """@returns the keys line: the selected row's own first, a cloud session's being its own, then
     the board's, `a` among them when a harness here has cloud sessions. A narrow terminal cuts the
-    end."""
+    end.
+
+    @param movable: the harnesses whose local sessions move to their cloud, one in the background.
+    """
     rows = selectable(board, at)
     row = rows[selected] if 0 <= selected < len(rows) else None
     own = CLOUD_ROW_KEYS if row and row.strip and row.strip.where != "local" else ROW_KEYS
+    if row and row.strip and row.strip.where == "local" and row.strip.openable and row.strip.harness in movable:
+        own = f"{ROW_KEYS} · {MOVE_KEY}"
     board_keys = BOARD_KEYS.replace("n new · ", f"n new · {ADD_KEY} · ") if clouds else BOARD_KEYS
     return f"{own} · {board_keys}"
 

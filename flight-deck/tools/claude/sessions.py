@@ -144,7 +144,8 @@ class Harness(Sessions):
             found.append(Strip(self.key, job, row.get("name") or state.get("name") or job, status,
                                cwd=Path(cwd) if cwd else None,
                                asks=question if status == NEEDS_YOU else str(state.get("detail") or ""),
-                               updated=parse_time(state.get("updatedAt")) or started(row)))
+                               updated=parse_time(state.get("updatedAt")) or started(row),
+                               session_id=str(row.get("sessionId") or state.get("sessionId") or "")))
         return found
 
     def rows(self) -> "list[dict]":
@@ -166,6 +167,12 @@ class Harness(Sessions):
 
     def skill_prompt(self, skill: str, request: str) -> str:
         return f"/{skill} {request}".strip()
+
+    def handoff_command(self, strip: Strip, request: str) -> Optional["list[str]"]:
+        """A copy, `--fork-session`, so the session itself is neither interrupted nor changed."""
+        if not strip.openable or not strip.session_id:
+            return None
+        return ["claude", "-p", "--resume", strip.session_id, "--fork-session", request]
 
     # Quoted: in this class, `list` is the method above, and Python before 3.14 reads an
     # annotation when it defines the method.

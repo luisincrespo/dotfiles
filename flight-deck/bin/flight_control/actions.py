@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from session_ops import CloudSessions, CloudSetup, Outcome, Sessions, Strip
+from session_ops import CloudSessions, CloudSetup, Outcome, Session, Sessions, Strip
 
 from .deck import Deck, Owner, Project, Row, session_name
 from .terminal import Watched
@@ -239,6 +239,85 @@ def copy_text(text: str, which: Callable[[str], Optional[str]] = shutil.which, r
     except OSError:
         pass
     return False
+
+
+HANDOFF = ("Write a handoff note for a new session that will carry on this work in the cloud, from a fresh clone of "
+           "branch {branch} as pushed. Say what the task is, what's done, the decisions made and why, what's left, "
+           "and anything to watch out for. Reply with the note alone.")
+"""What a copy of a local session is asked for, before the session moves to the cloud."""
+
+
+def run_git(args: list[str], folder: Path) -> Optional[str]:
+    """@returns what `git` prints in a folder, stripped; None when it fails."""
+    try:
+        run = subprocess.run(["git", "-C", str(folder), *args], stdin=subprocess.DEVNULL, capture_output=True,
+                             text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return run.stdout.strip() if run.returncode == 0 else None
+
+
+def move_problem(strip: Strip, local: Sessions,
+                 git: Callable[[list[str], Path], Optional[str]] = run_git) -> "tuple[str, str]":
+    """@returns the branch a local session's checkout is on, and why it can't move to the cloud yet:
+    "" when it can. The cloud starts from the branch as pushed, so all of it has to be."""
+    name, folder = strip.name, strip.cwd
+    if not strip.openable:
+        return "", f"{name} runs in a terminal of its own: only a background session moves to the cloud"
+    if not local.handoff_command(strip, ""):
+        return "", local.lacks("write a session's handoff").says
+    if not folder or git(["rev-parse", "--is-inside-work-tree"], folder) != "true":
+        return "", f"{name} isn't in a git checkout: the cloud starts from a branch on GitHub"
+    if git(["status", "--porcelain"], folder):
+        return "", f"{name} has changes not committed in {folder}: commit and push them first"
+    branch = git(["symbolic-ref", "--short", "-q", "HEAD"], folder)
+    if not branch:
+        return "", f"{name}'s checkout is on no branch: check one out and push it first"
+    # The cloud clones the branch by its name, so only a remote branch of the same name counts.
+    upstream = git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], folder) or ""
+    remote = upstream if upstream.partition("/")[2] == branch else (
+        f"origin/{branch}" if git(["rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}"], folder) else "")
+    if not remote:
+        return branch, f"{name}'s branch {branch} isn't on its remote yet: push it first"
+    ahead = int(git(["rev-list", "--count", f"{remote}..HEAD"], folder) or 0)
+    if ahead:
+        commits, them = ("commits", "them") if ahead > 1 else ("commit", "it")
+        return branch, f"{name}'s branch {branch} has {ahead} {commits} not pushed: push {them} first"
+    return branch, ""
+
+
+def write_handoff(command: list[str], folder: Optional[Path], run: Callable = subprocess.run) -> Outcome:
+    """Ask a copy of a session for its handoff note. @returns the note, or why there's none."""
+    try:
+        done = run(command, cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=600)
+    except subprocess.TimeoutExpired:
+        return Outcome(False, "it took over 10 minutes")
+    except (OSError, subprocess.SubprocessError) as error:
+        return Outcome(False, str(error))
+    note = (done.stdout or "").strip()
+    if done.returncode == 0 and note:
+        return Outcome(True, note)
+    said = ((done.stderr or "").strip() or note).splitlines()
+    return Outcome(False, said[-1] if said else "it wrote nothing" if done.returncode == 0 else
+                   f"exit code {done.returncode}")
+
+
+def moved_prompt(name: str, branch: str, note: str) -> str:
+    """@returns the first message of the cloud session that carries a local one on."""
+    return (f"This carries on {name}, a session moved here from a local machine, on branch {branch}. "
+            f"Its handoff note:\n\n{note}\n\nCarry on from there.")
+
+
+def stop_moved(local: Sessions, strip: Strip, id: str) -> str:
+    """Stop a local session the cloud has taken over. @returns what to tell the user."""
+    try:
+        session: Optional[Session] = next((s for s in local.list() or [] if s.job == strip.id), None)
+        outcome = local.stop(session) if session else Outcome(False, "it's no longer listed")
+    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+        outcome = Outcome(False, str(error))
+    if outcome.done:
+        return f"{strip.name} moved to the cloud, as {id}, and stopped here: claude --resume opens it again"
+    return f"{strip.name} is in the cloud, as {id}, but didn't stop here: {outcome.says.split(': ', 1)[-1]}"
 
 
 def after_teleport(cloud: CloudSessions, strip: Strip) -> str:
