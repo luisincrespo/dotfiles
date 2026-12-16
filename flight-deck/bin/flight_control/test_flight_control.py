@@ -55,6 +55,7 @@ class FakeCloud(CloudSessions):
     def __init__(self, key: str = "claude", prefix: str = "session_", skills: bool = False) -> None:
         self.key, self.prefix, self.runs_skills = key, prefix, skills
         self.added: list[tuple[str, str, object]] = []
+        self.forgotten: list[str] = []
 
     def session_id(self, text: str) -> str:
         found = [word.rsplit("/", 1)[-1] for word in text.split() if self.prefix in word]
@@ -62,6 +63,9 @@ class FakeCloud(CloudSessions):
 
     def add(self, id, name, folder, when=None) -> None:
         self.added.append((id, name, folder))
+
+    def forget(self, id) -> None:
+        self.forgotten.append(id)
 
 
 def config(**extra) -> dict:
@@ -495,6 +499,18 @@ class ActionsTest(unittest.TestCase):
         self.assertEqual((form.chat_only, form.kind), (frozenset({"codex · cloud"}), "task"))
         self.assertEqual((new.harness, new.prompt, why),
                          (harnesses[0], "Use the fd-deliver skill: Fix the retry", ""))
+
+    def test_a_teleported_session_leaves_the_cloud_list_saying_where_it_was(self) -> None:
+        # Arrange
+        cloud = FakeCloud()
+        teleported = Strip("claude", "session_01abc", "web-fix-the-retry", UNKNOWN, where="cloud")
+
+        # Act
+        says = actions.after_teleport(cloud, teleported)
+
+        # Assert
+        self.assertEqual((cloud.forgotten, says),
+                         (["session_01abc"], "teleported web-fix-the-retry, so it's off the cloud list: session_01abc"))
 
     def test_a_cloud_session_added_by_its_link_joins_the_tab_its_added_on(self) -> None:
         # Arrange

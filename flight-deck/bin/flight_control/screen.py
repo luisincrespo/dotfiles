@@ -261,11 +261,16 @@ class Screen:
         return row.strip.cwd if row.strip.cwd and row.strip.cwd.is_dir() else self.here
 
     def teleport(self, cloud: CloudSessions, row: Row, stdscr) -> None:
-        """Pull a cloud session into this terminal, in its folder."""
+        """Pull a cloud session into this terminal, in its folder. Unless that fails, it leaves the
+        cloud list: run in the background, it joins the local sessions."""
         command, cwd = cloud.teleport_command(row.strip), self.folder_of(row)
-        self.in_front(stdscr, f"Teleporting {row.strip.name} into {cwd}, which has to be a checkout of its "
-                              "repo. Ctrl+Z brings you back to the board.",
-                      lambda: run_in_front(command, cwd, row.strip.name), command)
+        watched = self.in_front(stdscr, f"Teleporting {row.strip.name} into {cwd}, which has to be a checkout "
+                                        "of its repo. /bg there keeps it running, on the board with the local "
+                                        "sessions; Ctrl+Z ends it.",
+                                lambda: run_in_front(command, cwd, row.strip.name), command)
+        if watched and not watched.failed:
+            self.message = actions.after_teleport(cloud, row.strip)
+            self.feed.wake.set()
 
     def add_cloud(self) -> None:
         if not self.clouds:

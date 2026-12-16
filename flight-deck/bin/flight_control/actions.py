@@ -195,6 +195,16 @@ def after_cloud_start(new: NewSession, watched: Watched) -> "tuple[str, bool]":
     return "", True
 
 
+def after_teleport(cloud: CloudSessions, strip: Strip) -> str:
+    """Take a session that teleported here off the cloud list: it goes on in this terminal, and run
+    in the background (`/bg`), with the local sessions.
+
+    @returns what to tell the user, its page included, should it not have got as far.
+    """
+    cloud.forget(strip.id)
+    return f"teleported {strip.name}, so it's off the cloud list: {cloud.page(strip) or strip.id}"
+
+
 def add_cloud(text: str, project: Optional[Project], clouds: "list[CloudSessions]",
               folder: Optional[Path]) -> Outcome:
     """Put a cloud session on the board by its link or id, then a name if the user gave one: in the

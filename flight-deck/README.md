@@ -244,8 +244,9 @@ and asks for it once you leave if it didn't see it. `a` adds one by its link, on
 claude.ai/code included. On a cloud session, Enter opens its page in the browser, where it goes on
 in the cloud; `m` sends it a message (`claude -p "…" --cloud <id>`); `t`, then Enter, teleports it
 into this terminal (`claude --teleport <id>`), one way, in the folder it started in, or for one added
-by its link, its project's, which has to be a checkout of its repo; and `x` takes it off the board,
-which leaves it running.
+by its link, its project's, which has to be a checkout of its repo, and takes it off the cloud list
+unless it fails: `/bg` in it keeps it running, with the local sessions; and `x` takes it off the
+board, which leaves it running.
 
 | Harness | Lists | Opens with |
 |---|---|---|
