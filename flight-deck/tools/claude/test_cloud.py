@@ -195,5 +195,95 @@ class CloudTest(unittest.TestCase):
         self.assertEqual(none, [])
 
 
+class SetupTest(unittest.TestCase):
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.folder = self.root / "web"
+        (self.folder / ".claude").mkdir(parents=True)
+        (self.root / "home" / ".claude").mkdir(parents=True)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def cloud(self, remote: str = "git@github.com:someone/dotfiles.git", inside: str = "flight-deck/"):
+        (self.root / inside).mkdir(parents=True, exist_ok=True)
+        answers = {"remote": remote, "rev-parse": str(self.root)}
+        return cloud.Cloud(self.root / "claude-cloud.json", FakeClaude(), config=self.root / "home" / ".claude",
+                           root=self.root / inside, git=lambda args, cwd: answers[args[0]],
+                           managed=self.root / "managed-settings.json")
+
+    def pick(self, path: Path, environment: str) -> None:
+        path.write_text(json.dumps({"remote": {"defaultEnvironmentId": environment}}), encoding="utf-8")
+
+    def test_a_remote_becomes_an_address_that_clones_it_signed_out(self) -> None:
+        # Arrange
+        remotes = ["git@github.com:someone/dotfiles.git", "ssh://git@github.com/someone/dotfiles.git",
+                   "https://github.com/someone/dotfiles", "ssh://git@github.com:2222/someone/dotfiles.git",
+                   "https://someone:token@example.com/someone/dotfiles.git", "not a remote"]
+
+        # Act
+        urls = [cloud.public_url(remote) for remote in remotes]
+
+        # Assert
+        self.assertEqual(urls, ["https://github.com/someone/dotfiles"] * 4 + ["https://example.com/someone/dotfiles", ""])
+
+    def test_the_setup_script_clones_this_checkouts_repo_and_installs_from_flight_decks_folder(self) -> None:
+        # Arrange
+        here = self.cloud()
+
+        # Act
+        setup = here.setup(self.folder)
+
+        # Assert
+        self.assertEqual(setup.script.splitlines()[2:6], [
+            "repo=https://github.com/someone/dotfiles", "here=~/code/dotfiles",
+            '{ [ -d "$here" ] || git clone -q --depth 1 "$repo" "$here"; } \\',
+            '  && "$here"/flight-deck/tools/claude/install.sh \\'])
+        self.assertLess(max(len(line) for line in setup.script.splitlines()), 72)
+        self.assertIn("and github.com allowed in its network", setup.add)
+        self.assertEqual((setup.page, setup.pick_command),
+                         ("https://claude.ai/settings/claude-code#cloud-environments", ["claude", "/remote-env"]))
+
+    def test_should_git_not_answer_flight_deck_is_taken_to_be_a_folder_of_its_repo(self) -> None:
+        # Arrange
+        (self.root / "flight-deck").mkdir()
+        here = cloud.Cloud(self.root / "claude-cloud.json", FakeClaude(), root=self.root / "flight-deck",
+                           git=lambda args, cwd: "", managed=self.root / "managed-settings.json")
+
+        # Act
+        script = here.setup(None).script
+
+        # Assert
+        self.assertIn('  && "$here"/flight-deck/tools/claude/install.sh \\', script.splitlines())
+        self.assertEqual(script.splitlines()[2], "repo='https://github.com/<you>/dotfiles'")
+
+    def test_nothing_is_picked_until_remote_env_saves_a_pick(self) -> None:
+        # Arrange
+        here = self.cloud()
+        (self.root / "home" / ".claude" / "settings.json").write_text('{"remote": {}}', encoding="utf-8")
+
+        # Act
+        setup = here.setup(self.folder)
+
+        # Assert
+        self.assertEqual(setup.picked, "")
+
+    def test_the_folders_own_pick_comes_before_the_users_and_the_organizations_before_both(self) -> None:
+        # Arrange
+        here = self.cloud()
+        self.pick(self.root / "home" / ".claude" / "settings.json", "env_user")
+        self.pick(self.folder / ".claude" / "settings.json", "env_project")
+
+        # Act
+        picks = [here.setup(self.folder).picked, here.setup(None).picked]
+        self.pick(self.root / "managed-settings.json", "env_org")
+        picks.append(here.setup(self.folder).picked)
+
+        # Assert
+        self.assertEqual(picks, ["env_project", "env_user", "env_org"])
+
+
 if __name__ == "__main__":
     unittest.main()

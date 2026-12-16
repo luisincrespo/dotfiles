@@ -1,6 +1,7 @@
 """The board in the terminal: draws what `view` renders, and turns keys into actions."""
 
 import curses
+import dataclasses
 import os
 import sys
 import threading
@@ -8,7 +9,7 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
-from session_ops import CloudSessions, Sessions
+from session_ops import CloudSessions, CloudSetup, Sessions
 
 from . import actions
 from .deck import Deck, Row, build_board
@@ -43,6 +44,9 @@ class Screen:
         self.clouds = [harness for harness in harnesses if isinstance(harness, CloudSessions)]
         self.confirming = ""
         """The row whose teleport waits for Enter."""
+        self.walk: Optional[tuple[actions.NewSession, CloudSetup]] = None
+        """A cloud session that waits on its harness's cloud being set up, and how to set it up. The
+        form stays behind it, for Esc to go back to."""
         self.message = ""
         self.board = None
 
@@ -64,6 +68,8 @@ class Screen:
                 continue  # no key before the timeout: draw again, with the latest listing
             if self.ask:
                 self.ask_key(key)
+            elif self.walk:
+                self.walk_key(key, stdscr)
             elif self.form:
                 self.form_key(key, stdscr)
             elif self.key(key, stdscr) is False:
@@ -98,8 +104,9 @@ class Screen:
         self.selected_key = keys[self.selected] if keys else ""
         height, width = stdscr.getmaxyx()
         stdscr.erase()
+        setup = (self.walk[0].harness.harness, self.walk[1]) if self.walk else None
         lines = render(board, self.at, self.selected, time.time(), width, height, self.message, self.form,
-                       self.ask, bool(self.clouds))
+                       self.ask, bool(self.clouds), setup)
         for y, (text, style) in enumerate(lines):
             stdscr.addstr(y, 0, text, styles[style])
         self.paint_tabs(stdscr, board, styles, width)
@@ -313,6 +320,11 @@ class Screen:
         project = self.board.tabs[self.at].project
         new, why = actions.new_session(self.form, project, self.harnesses)
         if new and isinstance(new.harness, CloudSessions):
+            setup = new.harness.setup(new.folder)
+            if actions.needs_setup(self.state, new.harness, setup):
+                self.walk = (new, setup)
+                self.copy_script()
+                return
             self.form = None
             self.start_cloud(new, stdscr)
             return
@@ -321,6 +333,40 @@ class Screen:
         if outcome and outcome.done:
             self.form = None
             self.feed.wake.set()
+
+    def walk_key(self, key, stdscr) -> None:
+        """Act on a key while the user sets a harness's cloud up: Esc goes back to the form."""
+        new, setup = self.walk
+        if key == "\x1b":
+            self.walk = None
+        elif key in ("\n", "\r", curses.KEY_ENTER) and setup.picked:
+            self.state.set_up(new.harness.key)
+            self.walk = self.form = None
+            self.attempt(lambda: self.start_cloud(new, stdscr))
+        elif key == "o":
+            self.message = actions.open_page(setup.page).says
+        elif key == "c":
+            self.copy_script()
+        elif key == "p":
+            self.attempt(lambda: self.pick(stdscr))
+        elif key == "s":
+            chat = dataclasses.replace(new, prompt=" ".join(self.form.text.split()))
+            self.walk = self.form = None
+            self.attempt(lambda: self.start_cloud(chat, stdscr))
+
+    def copy_script(self) -> None:
+        self.message = ("the setup script is on your clipboard" if actions.copy_text(self.walk[1].script) else
+                        "couldn't reach the clipboard: copy the script from the screen")
+
+    def pick(self, stdscr) -> None:
+        """Run what picks the cloud environment, in front of the user, then read what they picked."""
+        new, setup = self.walk
+        command = setup.pick_command
+        if not self.in_front(stdscr, setup.picking, lambda: run_in_front(command, new.folder, setup.picker), command):
+            return  # it couldn't run: the message says why
+        setup = new.harness.setup(new.folder) or setup
+        self.walk = (new, setup)
+        self.message = "" if setup.picked else f"nothing picked yet: p runs {setup.picker} again"
 
     def start_cloud(self, new: actions.NewSession, stdscr) -> None:
         """Start a cloud session in front of the user, the one way its harness starts one, and put

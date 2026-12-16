@@ -18,7 +18,10 @@ board starts tasks there as on this machine.
 Seen on 2.1.347: a new cloud session refuses `--print`, and takes `-n` for its name.
 """
 
+import json
+import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -27,7 +30,7 @@ from typing import Callable, Optional
 _TOOLS = Path(__file__).resolve().parent.parent
 if str(_TOOLS) not in sys.path:
     sys.path.insert(0, str(_TOOLS))
-from session_ops import CloudSessions, Outcome, Strip  # noqa: E402
+from session_ops import CloudSessions, CloudSetup, Outcome, Strip  # noqa: E402
 
 COMMAND = "claude"
 """The command that says Claude Code is installed."""
@@ -43,6 +46,17 @@ SHOWN = re.compile(r"(?:claude\.ai/code/|(?i:cloud session):?\s+)((?:session|cse
 "cloud session". Only there: what else the screen shows, the user's request included, can hold
 words that look like one, such as `session_handler`."""
 
+ENVIRONMENTS = "https://claude.ai/settings/claude-code#cloud-environments"
+"""Where a personal cloud environment is made, with its setup script and network."""
+
+FLIGHT_DECK = _TOOLS.parent
+"""This checkout of Flight Deck, whose repo the setup script clones."""
+
+MANAGED = {"darwin": Path("/Library/Application Support/ClaudeCode/managed-settings.json")}
+"""An organization's settings for Claude Code, by platform; on any other, the Linux path."""
+
+LINUX_MANAGED = Path("/etc/claude-code/managed-settings.json")
+
 Runner = Callable[[list[str], Optional[Path]], subprocess.CompletedProcess]
 """Runs `claude` with the arguments, in the folder when one's given."""
 
@@ -53,6 +67,55 @@ def run_claude(args: list[str], cwd: Optional[Path]) -> subprocess.CompletedProc
                           text=True, timeout=60)
 
 
+def run_git(args: list[str], cwd: Path) -> str:
+    """@returns what `git` prints in a folder, the way `Cloud` reads this checkout; "" when it fails."""
+    try:
+        run = subprocess.run(["git", "-C", str(cwd), *args], stdin=subprocess.DEVNULL, capture_output=True,
+                             text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return run.stdout.strip() if run.returncode == 0 else ""
+
+
+def public_url(remote: str) -> str:
+    """@returns the address that clones a repo over HTTPS, signed out, from its remote's: any
+    credentials in that are left out. "" when it isn't a repo's address."""
+    remote = remote.strip()
+    found = (re.fullmatch(r"https?://(?P<user>[^@/]+@)?(?P<host>[\w.-]+(:\d+)?)/(?P<path>.+?)(\.git)?/?", remote)
+             or re.fullmatch(r"ssh://(?P<user>[^@/]+@)?(?P<host>[\w.-]+)(:\d+)?/(?P<path>.+?)(\.git)?/?", remote)
+             or re.fullmatch(r"[\w.-]+@(?P<host>[\w.-]+):(?P<path>.+?)(\.git)?/?", remote))
+    return f"https://{found.group('host')}/{found.group('path')}" if found else ""
+
+
+def setup_script(url: str, inside: str) -> str:
+    """@returns a cloud environment's setup script that installs Flight Deck into `~/.claude` from
+    the repo at `url`, where it's in the folder `inside` ("" at the top): one that can't install it
+    still lets the session start."""
+    name = re.sub(r"[^\w.-]", "", url.rstrip("/").rsplit("/", 1)[-1]) or "flight-deck"
+    return ("# Flight Deck's public skills and rules, into ~/.claude.\n"
+            "# Without them a session still starts.\n"
+            f"repo={shlex.quote(url)}\n"
+            f"here=~/code/{name}\n"
+            '{ [ -d "$here" ] || git clone -q --depth 1 "$repo" "$here"; } \\\n'
+            f'  && "$here"/{shlex.quote(inside + "tools/claude/install.sh")} \\\n'
+            "  || echo \"Flight Deck wasn't installed: sessions start without it\"\n")
+
+
+def picked_in(paths: "list[Path]") -> str:
+    """@returns the cloud environment the first of these settings files picks for `claude --cloud`,
+    in `remote.defaultEnvironmentId` as `/remote-env` saves it; "" when none does."""
+    for path in paths:
+        try:
+            settings = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        remote = settings.get("remote") if isinstance(settings, dict) else None
+        found = remote.get("defaultEnvironmentId") if isinstance(remote, dict) else None
+        if isinstance(found, str) and found:
+            return found
+    return ""
+
+
 class Cloud(CloudSessions):
     """Claude Code's cloud sessions, on the board's record."""
 
@@ -61,9 +124,15 @@ class Cloud(CloudSessions):
     """In an environment whose setup script installs Flight Deck: see Cloud sessions in
     `tools/claude/README.md`. In another, a task's session won't find `fd-deliver`."""
 
-    def __init__(self, record: Path, claude: Runner = run_claude) -> None:
+    def __init__(self, record: Path, claude: Runner = run_claude, config: Optional[Path] = None,
+                 root: Path = FLIGHT_DECK, git: Callable[[list[str], Path], str] = run_git,
+                 managed: Optional[Path] = None) -> None:
         super().__init__(record)
         self.claude = claude
+        self.config = config or Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+        """Claude Code's own folder, where the user's settings are."""
+        self.root, self.git = root, git
+        self.managed = managed or MANAGED.get(sys.platform, LINUX_MANAGED)
 
     def session_id(self, text: str) -> str:
         found = TYPED.search(text)
@@ -93,3 +162,38 @@ class Cloud(CloudSessions):
             return Outcome(False, f"couldn't send it to {strip.name}: "
                                   f"{said[-1] if said else f'exit code {run.returncode}'}")
         return Outcome(True, f"sent to {strip.name}: it answers on its page")
+
+    def setup(self, folder: Optional[Path]) -> CloudSetup:
+        url = public_url(self.git(["remote", "get-url", "origin"], self.root)) or "https://github.com/<you>/dotfiles"
+        return CloudSetup(
+            why="Its sessions run Flight Deck's skills in an environment that installs them, and only claude.ai "
+                "makes those:",
+            add=f"claude.ai's environment settings: add one with this setup script, on your clipboard, and "
+                f"{url.split('/')[2]} allowed in its network",
+            page=ENVIRONMENTS,
+            script=setup_script(url, self.inside()),
+            pick="/remote-env here: pick that environment, then /exit comes back",
+            picker="/remote-env",
+            pick_command=["claude", "/remote-env"],
+            picking="Opening /remote-env: pick the environment you added. If no picker shows, type /remote-env. "
+                    "/exit comes back to the board.",
+            picked=picked_in(self.settings(folder)))
+
+    def inside(self) -> str:
+        """@returns the folder of its repo this checkout of Flight Deck is in, as a path ending in /;
+        "" at its top. Should git not say, a folder with no .git of its own is taken to be one down."""
+        top = self.git(["rev-parse", "--show-toplevel"], self.root)
+        try:
+            found = self.root.resolve().relative_to(Path(top).resolve()).as_posix() if top else None
+        except ValueError:
+            found = None
+        if found is None:
+            found = "." if (self.root / ".git").exists() else self.root.name
+        return "" if found == "." else found + "/"
+
+    def settings(self, folder: Optional[Path]) -> "list[Path]":
+        """@returns the settings files that can pick a cloud environment for a session started in
+        `folder`, the one Claude Code heeds first: the organization's, the folder's own, then the
+        user's."""
+        local = [folder / ".claude" / "settings.local.json", folder / ".claude" / "settings.json"] if folder else []
+        return [self.managed, *local, self.config / "settings.json"]

@@ -264,6 +264,38 @@ class CloudSessions(Sessions):
         """Queue a message into a session, without waiting for its answer."""
         return self.lacks("send a cloud session a message")
 
+    def setup(self, folder: Optional[Path]) -> Optional["CloudSetup"]:
+        """@returns how to set this cloud up to run Flight Deck's skills, for a session started in
+        `folder`, as the board walks the user through it; None when there's nothing to set up."""
+        return None
+
+
+@dataclass(frozen=True)
+class CloudSetup:
+    """How a harness's cloud gets Flight Deck's skills: an environment that installs them, made
+    where only the harness's site can make one, then picked for the sessions started here. The
+    board walks the user through it the first time it starts a session there, and whenever nothing
+    is picked."""
+
+    why: str
+    """Why it's needed, ending in a colon before the steps."""
+    add: str
+    """The first step, after "o opens": where to make the environment, and how."""
+    page: str
+    """Where the first step makes it."""
+    script: str
+    """The setup script that installs Flight Deck there, which the board puts on the clipboard."""
+    pick: str
+    """The second step, after "p runs": how to pick the environment made."""
+    picker: str
+    """What picks it, as the keys name it."""
+    pick_command: "list[str]"
+    """The command that picks it, run in front of the user."""
+    picking: str
+    """What to tell the user as that command starts."""
+    picked: str
+    """The environment picked for sessions started there; "" when there's none."""
+
 
 def a_time(value: object) -> bool:
     """@returns whether a value read from a file is a time in seconds since the epoch, which the

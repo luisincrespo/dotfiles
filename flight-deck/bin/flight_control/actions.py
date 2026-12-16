@@ -1,6 +1,7 @@
 """What the board does with a session: open it, start a role's, start a new one; and what it keeps
 between runs, its pins and the tab last shown."""
 
+import base64
 import json
 import os
 import shutil
@@ -12,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from session_ops import CloudSessions, Outcome, Sessions, Strip
+from session_ops import CloudSessions, CloudSetup, Outcome, Sessions, Strip
 
 from .deck import Deck, Owner, Project, Row, session_name
 from .terminal import Watched
@@ -64,7 +65,8 @@ class Feed:
 
 
 class State:
-    """What the board keeps between runs, in a file of its own: the pins and the tab last shown."""
+    """What the board keeps between runs, in a file of its own: the pins, the tab last shown, and
+    the harnesses whose cloud the user set up here."""
 
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -72,14 +74,22 @@ class State:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             data = {}
+        data = data if isinstance(data, dict) else {}
         self.pins: set[str] = set(data.get("pins") or [])
         self.tab: str = data.get("tab") or ""
+        self.cloud_set_up: set[str] = {key for key in data.get("cloud_set_up") or [] if isinstance(key, str)}
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile("w", dir=self.path.parent, delete=False, encoding="utf-8") as out:
-            json.dump({"pins": sorted(self.pins), "tab": self.tab}, out, indent=2)
+            json.dump({"pins": sorted(self.pins), "tab": self.tab, "cloud_set_up": sorted(self.cloud_set_up)},
+                      out, indent=2)
         os.replace(out.name, self.path)
+
+    def set_up(self, harness: str) -> None:
+        """Remember that the user set a harness's cloud up here."""
+        self.cloud_set_up.add(harness)
+        self.save()
 
     def toggle_pin(self, key: str) -> bool:
         """@returns whether the session is pinned now."""
@@ -193,6 +203,42 @@ def after_cloud_start(new: NewSession, watched: Watched) -> "tuple[str, bool]":
     if watched.failed:
         return f"{watched.says}: {watched.last}" if watched.last else watched.says, False
     return "", True
+
+
+def needs_setup(state: State, cloud: CloudSessions, setup: Optional[CloudSetup]) -> bool:
+    """@returns whether to walk the user through setting a cloud up before a session starts there:
+    the first time, and whenever nothing is picked for it."""
+    return bool(setup) and (cloud.key not in state.cloud_set_up or not setup.picked)
+
+
+def copy_text(text: str, which: Callable[[str], Optional[str]] = shutil.which, run: Callable = subprocess.run,
+              platform: str = sys.platform, environ: "dict[str, str]" = os.environ,
+              terminal: Optional[Callable[[bytes], object]] = None) -> bool:
+    """Put text on the user's clipboard, with the desktop's own command, else through the terminal
+    (OSC 52), which reaches the clipboard of the machine the user sits at, over SSH too, if the
+    terminal lets it.
+
+    @param terminal: writes to the user's terminal; standard output when None.
+    @returns whether a desktop command put it there: a terminal doesn't say whether it did.
+    """
+    commands = [["pbcopy"]] if platform == "darwin" else (
+        ([["wl-copy"]] if environ.get("WAYLAND_DISPLAY") else [])
+        + ([["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"]] if environ.get("DISPLAY") else []))
+    for command in commands:
+        if which(command[0]):
+            try:
+                # Not captured: xclip and wl-copy leave a child holding the clipboard, and their output.
+                if run(command, input=text, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       timeout=5).returncode == 0:
+                    return True
+            except (OSError, subprocess.SubprocessError):
+                pass
+    write = terminal or (lambda data: os.write(sys.stdout.fileno(), data))
+    try:
+        write(b"\x1b]52;c;" + base64.b64encode(text.encode()) + b"\x07")
+    except OSError:
+        pass
+    return False
 
 
 def after_teleport(cloud: CloudSessions, strip: Strip) -> str:

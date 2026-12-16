@@ -6,6 +6,7 @@ The harnesses are fakes; nothing here needs a terminal.
 """
 
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -14,7 +15,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from flight_control import actions, deck, view  # noqa: E402
 from flight_control.terminal import Watched  # noqa: E402
-from session_ops import DONE, IDLE, NEEDS_YOU, UNKNOWN, WORKING, CloudSessions, Outcome, Sessions, Strip  # noqa: E402
+from session_ops import (DONE, IDLE, NEEDS_YOU, UNKNOWN, WORKING, CloudSessions, CloudSetup, Outcome,  # noqa: E402
+                         Sessions, Strip)
 
 NOW = 1797242400.0
 DAY = 86400
@@ -66,6 +68,11 @@ class FakeCloud(CloudSessions):
 
     def forget(self, id) -> None:
         self.forgotten.append(id)
+
+
+def setup(picked: str) -> CloudSetup:
+    return CloudSetup("Why it's needed:", "the settings: add one", "https://example.com/settings", "echo install\n",
+                      "/pick here", "/pick", ["pick"], "Picking.", picked)
 
 
 def config(**extra) -> dict:
@@ -354,6 +361,23 @@ class ViewTest(unittest.TestCase):
         # Assert
         self.assertEqual(lines[-2:], [("message for here: and the tests_", "row-on"), (view.ASK_KEYS, "dim")])
 
+    def test_the_setup_shows_its_steps_and_enter_starts_only_once_an_environment_is_picked(self) -> None:
+        # Arrange
+        board = self.board([])
+
+        # Act
+        before = view.render(board, 0, 0, NOW, 100, 20, setup=("Claude Code's cloud", setup("")))
+        after = view.render(board, 0, 0, NOW, 100, 20, setup=("Claude Code's cloud", setup("env_01abc")))
+
+        # Assert
+        texts = [text.strip() for text, _ in before if text.strip()]
+        start = texts.index("Claude Code's cloud, set up once for Flight Deck")
+        self.assertEqual(texts[start:start + 5], ["Claude Code's cloud, set up once for Flight Deck", "Why it's needed:",
+                                      "1. o opens the settings: add one", "echo install", "2. p runs /pick here"])
+        self.assertEqual(before[-1][0].split(" · ")[0], "o open settings")
+        self.assertIn("2. picked: env_01abc; p picks another", [text.strip() for text, _ in after])
+        self.assertEqual(after[-1][0].split(" · ")[:2], ["enter start it", "o open settings"])
+
     def test_a_session_in_the_cloud_is_a_chat(self) -> None:
         # Arrange
         form = view.Form(None, ["claude · local", "claude · cloud"], [Path("/a")],
@@ -623,6 +647,49 @@ class ActionsTest(unittest.TestCase):
 
         # Assert
         self.assertEqual((state.pins, state.tab), (set(), ""))
+
+    def test_a_cloud_set_up_here_is_remembered_and_a_hand_edited_list_keeps_only_names(self) -> None:
+        # Arrange
+        path = self.root / "state" / "board.json"
+        actions.State(path).set_up("claude")
+        edited = self.root / "edited.json"
+        edited.write_text('{"cloud_set_up": ["codex", 3, null]}')
+
+        # Act
+        again, read = actions.State(path), actions.State(edited)
+
+        # Assert
+        self.assertEqual((again.cloud_set_up, read.cloud_set_up), ({"claude"}, {"codex"}))
+
+    def test_the_setup_walks_through_the_first_time_and_whenever_nothing_is_picked(self) -> None:
+        # Arrange
+        state, cloud = actions.State(self.root / "board.json"), FakeCloud()
+        picked, unpicked = setup("env_01abc"), setup("")
+
+        # Act
+        first = actions.needs_setup(state, cloud, picked)
+        state.set_up("claude")
+        after = [actions.needs_setup(state, cloud, picked), actions.needs_setup(state, cloud, unpicked),
+                 actions.needs_setup(state, cloud, None)]
+
+        # Assert
+        self.assertEqual((first, after), (True, [False, True, False]))
+
+    def test_the_script_goes_to_the_desktops_clipboard_else_through_the_terminal_which_cant_say(self) -> None:
+        # Arrange
+        ran, written = [], []
+
+        def run(command, **given):
+            ran.append((command, given["input"]))
+            return subprocess.CompletedProcess(command, 0)
+
+        # Act
+        mac = actions.copy_text("echo hi", lambda name: "/usr/bin/" + name, run, "darwin", {}, written.append)
+        remote = actions.copy_text("echo hi", lambda name: None, run, "linux", {}, written.append)
+
+        # Assert
+        self.assertEqual((mac, remote, ran), (True, False, [(["pbcopy"], "echo hi")]))
+        self.assertEqual(written, [b"\x1b]52;c;ZWNobyBoaQ==\x07"])
 
     def test_a_harness_whose_listing_fails_is_named_and_the_rest_still_show(self) -> None:
         # Arrange

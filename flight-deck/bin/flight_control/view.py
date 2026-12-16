@@ -1,10 +1,11 @@
 """The board as lines of text, each with a style the screen paints: no terminal needed to test it."""
 
+import textwrap
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from session_ops import NEEDS_YOU, UNKNOWN
+from session_ops import NEEDS_YOU, UNKNOWN, CloudSetup
 
 from .deck import Board, Row, Tab
 
@@ -16,6 +17,8 @@ ADD_KEY = "a add by link"
 """The key that puts a cloud session on the board, when a harness here has them."""
 FORM_KEYS = "enter start · tab next field · ←/→ change · esc cancel"
 ASK_KEYS = "enter ok · esc cancel"
+SETUP_KEYS = "o open settings · c copy the script · p pick with {picker} · s skip: a chat this time · esc back"
+START_KEY = "enter start it · "
 
 Line = tuple[str, str]
 """A line's text, and its style: "title", "tab", "tab-on", "head", "row", "row-on", "alert",
@@ -115,13 +118,15 @@ def tabs_line(tabs: tuple[Tab, ...], at: int) -> list[tuple[str, bool]]:
 
 def render(board: Board, at: int, selected: int, now: float, width: int, height: int,
            message: str = "", form: Optional[Form] = None, ask: Optional[Ask] = None,
-           clouds: bool = False) -> list[Line]:
+           clouds: bool = False, setup: "Optional[tuple[str, CloudSetup]]" = None) -> list[Line]:
     """@returns the screen's lines, at most `height`, each fitted to `width`: the keys last.
 
     @param at: the tab shown.
     @param selected: the selected row: 0 is the Air Boss when there is one, then the tab's rows.
     @param ask: the line the user is typing at the foot, if any.
     @param clouds: whether a harness here has cloud sessions, which `a` adds.
+    @param setup: the harness whose cloud the user is setting up, by its name, and how; it shows in
+        place of the form.
     """
     tab = board.tabs[at]
     lines: list[Line] = []
@@ -135,10 +140,12 @@ def render(board: Board, at: int, selected: int, now: float, width: int, height:
     footer = [(fit(message, width), "alert")] if message else []
     if ask:
         footer.append((ask_line(ask, width), "row-on"))
-    footer.append((fit(ASK_KEYS if ask else FORM_KEYS if form else keys_for(board, at, selected, clouds), width),
-                   "dim"))
+    footer.append((fit(ASK_KEYS if ask else setup_keys(setup[1]) if setup else FORM_KEYS if form else
+                       keys_for(board, at, selected, clouds), width), "dim"))
     room = height - len(lines) - len(footer)
-    if form:
+    if setup:
+        body = setup_lines(*setup, width)
+    elif form:
         body = form_lines(form, width)
     else:
         body, at_line = [], 0
@@ -189,6 +196,24 @@ def ask_line(ask: Ask, width: int) -> str:
 def selectable(board: Board, at: int) -> list[Row]:
     """@returns the rows the selection moves over: the Air Boss, then the tab's."""
     return ([board.air_boss] if board.air_boss else []) + board.tabs[at].rows
+
+
+def setup_lines(harness: str, setup: CloudSetup, width: int) -> list[Line]:
+    """@returns the steps that set a harness's cloud up, the setup script among them as it is."""
+    def wrapped(text: str, first: str, rest: str) -> list[Line]:
+        return [(fit(line, width), "row") for line in
+                textwrap.wrap(text, max(20, width - 1), initial_indent=first, subsequent_indent=rest)]
+    step = f"picked: {setup.picked}; p picks another" if setup.picked else f"p runs {setup.pick}"
+    return ([(fit(f"{harness}, set up once for Flight Deck", width), "head")]
+            + wrapped(setup.why, "  ", "  ")
+            + wrapped(f"o opens {setup.add}", "  1. ", "     ")
+            + [(fit("       " + line, width), "dim") for line in setup.script.splitlines()]
+            + wrapped(step, "  2. ", "     "))
+
+
+def setup_keys(setup: CloudSetup) -> str:
+    """@returns the setup's keys line: Enter starts the session once an environment is picked."""
+    return (START_KEY if setup.picked else "") + SETUP_KEYS.format(picker=setup.picker)
 
 
 def form_lines(form: Form, width: int) -> list[Line]:

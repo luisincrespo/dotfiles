@@ -208,9 +208,12 @@ A Claude Code cloud session (claude.ai/code) starts from the repos it's given: n
   environment's network:
 
   ```shell
-  # Flight Deck's public skills and rules, into ~/.claude. Without them a session still starts.
-  { [ -d ~/code/dotfiles ] || git clone -q --depth 1 https://github.com/<you>/dotfiles ~/code/dotfiles; } \
-    && ~/code/dotfiles/flight-deck/tools/claude/install.sh \
+  # Flight Deck's public skills and rules, into ~/.claude.
+  # Without them a session still starts.
+  repo=https://github.com/<you>/dotfiles
+  here=~/code/dotfiles
+  { [ -d "$here" ] || git clone -q --depth 1 "$repo" "$here"; } \
+    && "$here"/flight-deck/tools/claude/install.sh \
     || echo "Flight Deck wasn't installed: sessions start without it"
   ```
 
@@ -220,7 +223,9 @@ A Claude Code cloud session (claude.ai/code) starts from the repos it's given: n
   `claude --cloud` brings only the repo of the folder it runs in, so the sessions it starts, Flight
   Control's included, get the public half; it starts them in the environment `/remote-env` picks.
   Claude Code keeps what the script installed and runs it again only when the script or the
-  network changes, or after about two days, so a session can be that far behind. A cloud session
+  network changes, or after about two days, so a session can be that far behind. Flight Control
+  walks you through all this the first time it starts a cloud session, the script on your clipboard
+  with this checkout's repo in it. A cloud session
   loads `~/.claude/skills` at start the way a local one does: confirm with `/skills` in the first
   session after adding the script. The desktop preferences it merges (fullscreen, the notification
   channel) do nothing there.

@@ -239,8 +239,12 @@ Claude Code's cloud sessions show too, the ones the board started or was given a
 Code can't list them, nor say what they're doing, so they show without a status for a week after
 they start, unless pinned. Picking `claude · cloud` in `n` starts one in front of you, a task or a
 chat; a task needs the environment to install Flight Deck, as [Cloud
-sessions](tools/claude/README.md#cloud-sessions) says. The board watches the screen for its link,
-and asks for it once you leave if it didn't see it. `a` adds one by its link, one started on
+sessions](tools/claude/README.md#cloud-sessions) says. The first time, and whenever no environment
+is picked, the board walks you through making one before it starts: `o` opens claude.ai's
+environment settings, with the setup script for this checkout's repo on your clipboard, `p` runs
+`/remote-env` to pick it, and Enter starts the session once one's picked; `s` starts it as a chat
+instead. The board watches the screen for its link, and asks for it once you leave if it didn't see
+it. `a` adds one by its link, one started on
 claude.ai/code included. On a cloud session, Enter opens its page in the browser, where it goes on
 in the cloud; `m` sends it a message (`claude -p "…" --cloud <id>`); `t`, then Enter, teleports it
 into this terminal (`claude --teleport <id>`), one way, in the folder it started in, or for one added
@@ -258,8 +262,8 @@ Config, in `~/.agents/local/config.json`: `flight_control.harness` is where a se
 its project or role says otherwise (`claude` if unset); `flight_control.projects`, keyed like
 `project_roles`, gives a project its own `harness` and the `folder` its sessions start in; a role
 takes a `harness` and a `launch_dir` of its own. The board writes only its own files, in
-`~/.agents/local/state/flight-control/`: its pins and the tab last shown, in `board.json`, and the
-cloud sessions it knows, in `claude-cloud.json`. Nothing else runs it: the installers
+`~/.agents/local/state/flight-control/`: its pins, the tab last shown and the clouds you set up, in
+`board.json`, and the cloud sessions it knows, in `claude-cloud.json`. Nothing else runs it: the installers
 and the skills work as they did, and so does `start`, except that it leaves a role config puts on
 another harness to the board.
 
