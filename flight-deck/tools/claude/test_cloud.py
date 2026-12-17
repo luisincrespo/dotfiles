@@ -6,11 +6,13 @@ The `claude` command is a fake; the record is a file of the test's own.
 """
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 TOOLS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TOOLS))
@@ -217,6 +219,31 @@ class SetupTest(unittest.TestCase):
     def pick(self, path: Path, environment: str) -> None:
         path.write_text(json.dumps({"remote": {"defaultEnvironmentId": environment}}), encoding="utf-8")
 
+    def test_a_session_starts_in_the_cloud_only_from_a_repo_on_github(self) -> None:
+        # Arrange
+        def checkout(name: str, *remote: str) -> Path:
+            folder = self.root / "code" / name
+            folder.mkdir(parents=True)
+            subprocess.run(["git", "init", "-q", str(folder)], check=True)
+            if remote:
+                subprocess.run(["git", "-C", str(folder), "remote", "add", *remote], check=True)
+            return folder
+
+        folders = [checkout("web", "origin", "git@github.com:someone/web.git"),
+                   checkout("api", "origin", "https://gitlab.com/someone/api.git"),
+                   checkout("ops", "mirror", "/srv/git/ops.git"), checkout("notes"), self.root / "code"]
+        claude_cloud = cloud.Cloud(self.root / "claude-cloud.json", FakeClaude(), config=self.root / "home")
+
+        # Act
+        with mock.patch.dict(os.environ, {"HOME": str(self.root)}):
+            said = [claude_cloud.cant_start_in(folder) for folder in folders]
+
+        # Assert
+        only = "Claude Code's cloud clones only from GitHub, and"
+        self.assertEqual(said, ["", f"{only} ~/code/api's remote is gitlab.com", f"{only} ~/code/ops's remote is "
+                                "/srv/git/ops.git", f"{only} ~/code/notes has no remote",
+                                f"{only} ~/code isn't in a git checkout"])
+
     def test_a_remote_becomes_an_address_that_clones_it_signed_out(self) -> None:
         # Arrange
         remotes = ["git@github.com:someone/dotfiles.git", "ssh://git@github.com/someone/dotfiles.git",
@@ -253,11 +280,12 @@ class SetupTest(unittest.TestCase):
                            git=lambda args, cwd: "", managed=self.root / "managed-settings.json")
 
         # Act
-        script = here.setup(None).script
+        setup = here.setup(None)
 
         # Assert
-        self.assertIn('  && "$here"/flight-deck/tools/claude/install.sh \\', script.splitlines())
-        self.assertEqual(script.splitlines()[2], "repo='https://github.com/<you>/dotfiles'")
+        self.assertIn('  && "$here"/flight-deck/tools/claude/install.sh \\', setup.script.splitlines())
+        self.assertEqual(setup.script.splitlines()[2], "repo='https://<host>/<you>/dotfiles'")
+        self.assertTrue(setup.add.endswith("and <host> allowed in its network"))
 
     def test_nothing_is_picked_until_remote_env_saves_a_pick(self) -> None:
         # Arrange

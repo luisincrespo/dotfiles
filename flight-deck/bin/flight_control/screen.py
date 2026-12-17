@@ -185,7 +185,8 @@ class Screen:
         elif key == "t" and movable and row.key in self.moving:
             self.message = f"writing {row.strip.name}'s handoff…"
         elif key == "t" and movable:
-            branch, problem = actions.move_problem(row.strip, actions.harness_of(row.strip, self.harnesses))
+            branch, problem = actions.move_problem(row.strip, actions.harness_of(row.strip, self.harnesses),
+                                                   actions.by_key(self.harnesses, "cloud")[row.strip.harness])
             self.confirming = "" if problem else row.key
             self.message = problem or (f"Enter moves {row.strip.name} to the cloud from {branch} as pushed: it stops "
                                        "here once the cloud has it")
@@ -355,6 +356,10 @@ class Screen:
         project = self.board.tabs[self.at].project
         new, why = actions.new_session(self.form, project, self.harnesses)
         if new and isinstance(new.harness, CloudSessions):
+            cant = new.harness.cant_start_in(new.folder)
+            if cant:
+                self.message = cant
+                return
             setup = new.harness.setup(new.folder)
             if actions.needs_setup(self.state, new.harness, setup):
                 chat = dataclasses.replace(new, prompt=" ".join(self.form.text.split()))
@@ -408,7 +413,7 @@ class Screen:
         """Move a local session to its harness's cloud, once all of its branch is pushed: a copy of
         it writes a handoff note, which starts a session in the cloud, and the local one stops."""
         local, cloud = actions.harness_of(strip, self.harnesses), actions.by_key(self.harnesses, "cloud")[strip.harness]
-        branch, problem = actions.move_problem(strip, local)
+        branch, problem = actions.move_problem(strip, local, cloud)
         if problem:
             self.message = problem
             return
@@ -449,7 +454,7 @@ class Screen:
         if not outcome.done:
             self.message = f"couldn't write {strip.name}'s handoff: {outcome.says}"
             return
-        now, problem = actions.move_problem(strip, local)
+        now, problem = actions.move_problem(strip, local, cloud)
         if problem or now != branch:  # its checkout moved on: Enter writes the handoff again, from there
             self.confirming = "" if problem else key
             self.message = problem or f"Enter moves {strip.name} to the cloud from {now} as pushed: it stops here " \

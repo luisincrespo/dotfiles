@@ -272,6 +272,11 @@ class CloudSessions(Sessions):
         """Queue a message into a session, without waiting for its answer."""
         return self.lacks("send a cloud session a message")
 
+    def cant_start_in(self, folder: Optional[Path]) -> str:
+        """@returns why no session in this cloud can start from `folder`'s repo, as said to the user;
+        "" when one can."""
+        return ""
+
     def setup(self, folder: Optional[Path]) -> Optional["CloudSetup"]:
         """@returns how to set this cloud up to run Flight Deck's skills, for a session started in
         `folder`, as the board walks the user through it; None when there's nothing to set up."""

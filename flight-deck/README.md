@@ -238,7 +238,8 @@ in its folder unless you change them. `--print` shows every tab once and stops.
 Claude Code's cloud sessions show too, the ones the board started or was given a link to: Claude
 Code can't list them, nor say what they're doing, so they show without a status for a week after
 they start, unless pinned. Picking `claude · cloud` in `n` starts one in front of you, a task or a
-chat; a task needs the environment to install Flight Deck, as [Cloud
+chat, from a repo on GitHub, the only host Claude Code's cloud clones from: the board says so for a
+folder whose remote is elsewhere, and starts nothing. A task needs the environment to install Flight Deck, as [Cloud
 sessions](tools/claude/README.md#cloud-sessions) says. The first time, and whenever no environment
 is picked, the board walks you through making one before it starts: `o` opens claude.ai's
 environment settings, with the setup script for this checkout's repo on your clipboard, `p` runs

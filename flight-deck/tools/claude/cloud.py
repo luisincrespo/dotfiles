@@ -101,6 +101,14 @@ def setup_script(url: str, inside: str) -> str:
             "  || echo \"Flight Deck wasn't installed: sessions start without it\"\n")
 
 
+def shown(folder: Path) -> str:
+    """@returns a folder as the user would write it, with ~ for their home."""
+    try:
+        return "~/" + folder.relative_to(Path.home()).as_posix()
+    except ValueError:
+        return str(folder)
+
+
 def picked_in(paths: "list[Path]") -> str:
     """@returns the cloud environment the first of these settings files picks for `claude --cloud`,
     in `remote.defaultEnvironmentId` as `/remote-env` saves it; "" when none does."""
@@ -163,8 +171,25 @@ class Cloud(CloudSessions):
                                   f"{said[-1] if said else f'exit code {run.returncode}'}")
         return Outcome(True, f"sent to {strip.name}: it answers on its page")
 
+    def cant_start_in(self, folder: Optional[Path]) -> str:
+        """Claude Code's cloud clones a session's repo from GitHub, at the branch the folder's on:
+        from anywhere else it takes a copy of it, which its work can't be pushed back from."""
+        if not folder:
+            return ""
+        only = "Claude Code's cloud clones only from GitHub, and"
+        if self.git(["rev-parse", "--is-inside-work-tree"], folder) != "true":
+            return f"{only} {shown(folder)} isn't in a git checkout"
+        upstream = self.git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], folder)
+        names = [upstream.split("/", 1)[0]] if upstream else []
+        names += ["origin", *self.git(["remote"], folder).split()]
+        remote = next((url for url in (self.git(["remote", "get-url", name], folder) for name in names) if url), "")
+        if not remote:
+            return f"{only} {shown(folder)} has no remote"
+        host = public_url(remote).split("/")[2] if public_url(remote) else remote
+        return "" if host == "github.com" else f"{only} {shown(folder)}'s remote is {host}"
+
     def setup(self, folder: Optional[Path]) -> CloudSetup:
-        url = public_url(self.git(["remote", "get-url", "origin"], self.root)) or "https://github.com/<you>/dotfiles"
+        url = public_url(self.git(["remote", "get-url", "origin"], self.root)) or "https://<host>/<you>/dotfiles"
         return CloudSetup(
             why="Its sessions run Flight Deck's skills in an environment that installs them, and only claude.ai "
                 "makes those:",

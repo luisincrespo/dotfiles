@@ -736,21 +736,21 @@ class ActionsTest(unittest.TestCase):
         # Arrange
         here = self.checkout()
         moving = strip("fix-retry", cwd=here)
-        local = FakeHarness("claude", [moving])
-        said = [actions.move_problem(moving, local)]
+        local, cloud = FakeHarness("claude", [moving]), FakeCloud()
+        said = [actions.move_problem(moving, local, cloud)]
 
         # Act
         git(here, "commit", "-q", "--allow-empty", "-m", "second")
-        said.append(actions.move_problem(moving, local))
+        said.append(actions.move_problem(moving, local, cloud))
         git(here, "commit", "-q", "--allow-empty", "-m", "third")
-        said.append(actions.move_problem(moving, local))
+        said.append(actions.move_problem(moving, local, cloud))
         (here / "notes.md").write_text("draft")
-        said.append(actions.move_problem(moving, local))
+        said.append(actions.move_problem(moving, local, cloud))
         (here / "notes.md").unlink()
         git(here, "checkout", "-q", "-b", "new-idea")
-        said.append(actions.move_problem(moving, local))
+        said.append(actions.move_problem(moving, local, cloud))
         git(here, "checkout", "-q", "--detach")
-        said.append(actions.move_problem(moving, local))
+        said.append(actions.move_problem(moving, local, cloud))
 
         # Assert
         self.assertEqual(said, [
@@ -768,10 +768,23 @@ class ActionsTest(unittest.TestCase):
         moving = strip("fixer", cwd=here)
 
         # Act
-        said = actions.move_problem(moving, FakeHarness("claude", [moving]))
+        said = actions.move_problem(moving, FakeHarness("claude", [moving]), FakeCloud())
 
         # Assert
         self.assertEqual(said, ("fix-retry", "fixer's branch fix-retry isn't on its remote yet: push it first"))
+
+    def test_a_session_moves_only_to_a_cloud_that_can_start_from_its_repo(self) -> None:
+        # Arrange
+        here = self.checkout()
+        moving = strip("fix-retry", cwd=here)
+        cloud = FakeCloud()
+        cloud.cant_start_in = lambda folder: f"this cloud clones only from elsewhere, and {folder.name} isn't"
+
+        # Act
+        said = actions.move_problem(moving, FakeHarness("claude", [moving]), cloud)
+
+        # Assert
+        self.assertEqual(said, ("", "this cloud clones only from elsewhere, and here isn't"))
 
     def test_only_a_background_session_in_a_checkout_moves_to_the_cloud(self) -> None:
         # Arrange
@@ -780,11 +793,12 @@ class ActionsTest(unittest.TestCase):
         local = FakeHarness("claude", [in_a_tab, elsewhere])
 
         # Act
-        said = [actions.move_problem(in_a_tab, local)[1], actions.move_problem(elsewhere, local)[1]]
+        said = [actions.move_problem(in_a_tab, local, FakeCloud())[1],
+                actions.move_problem(elsewhere, local, FakeCloud())[1]]
 
         # Assert
         self.assertEqual(said, ["in-a-tab runs in a terminal of its own: only a background session moves to the cloud",
-                                "elsewhere isn't in a git checkout: the cloud starts from a branch on GitHub"])
+                                "elsewhere isn't in a git checkout: the cloud starts from its branch as pushed"])
 
     def test_the_handoff_is_what_the_copy_printed_or_why_it_printed_nothing(self) -> None:
         # Arrange

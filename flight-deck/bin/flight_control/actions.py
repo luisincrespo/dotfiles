@@ -257,7 +257,7 @@ def run_git(args: list[str], folder: Path) -> Optional[str]:
     return run.stdout.strip() if run.returncode == 0 else None
 
 
-def move_problem(strip: Strip, local: Sessions,
+def move_problem(strip: Strip, local: Sessions, cloud: CloudSessions,
                  git: Callable[[list[str], Path], Optional[str]] = run_git) -> "tuple[str, str]":
     """@returns the branch a local session's checkout is on, and why it can't move to the cloud yet:
     "" when it can. The cloud starts from the branch as pushed, so all of it has to be."""
@@ -266,8 +266,11 @@ def move_problem(strip: Strip, local: Sessions,
         return "", f"{name} runs in a terminal of its own: only a background session moves to the cloud"
     if not local.handoff_command(strip, ""):
         return "", local.lacks("write a session's handoff").says
+    cant = cloud.cant_start_in(folder)
+    if cant:
+        return "", cant
     if not folder or git(["rev-parse", "--is-inside-work-tree"], folder) != "true":
-        return "", f"{name} isn't in a git checkout: the cloud starts from a branch on GitHub"
+        return "", f"{name} isn't in a git checkout: the cloud starts from its branch as pushed"
     if git(["status", "--porcelain"], folder):
         return "", f"{name} has changes not committed in {folder}: commit and push them first"
     branch = git(["symbolic-ref", "--short", "-q", "HEAD"], folder)

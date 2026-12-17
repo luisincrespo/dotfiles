@@ -200,17 +200,19 @@ The copy holds the private examples, so it stays in your account, shared with no
 
 ## Cloud sessions
 
-A Claude Code cloud session (claude.ai/code) starts from the repos it's given: nothing under
-`~/.claude` on your machine reaches it, so neither the rules nor these skills do. Two ways in:
+A Claude Code cloud session (claude.ai/code) starts from the repos it's given, which it clones from
+GitHub: from another host, `claude --cloud` uploads a copy its work can't be pushed back to, so
+Flight Control starts none from one. Nothing under `~/.claude` on your machine reaches it, so neither
+the rules nor these skills do. Two ways in:
 
 - **The environment's setup script**, which runs as root before Claude starts and can fetch a
-  public repo, so it can run the installer as a machine would. With `github.com` allowed in the
-  environment's network:
+  public repo, so it can run the installer as a machine would. With your Flight Deck repo's host,
+  `<host>` below, allowed in the environment's network:
 
   ```shell
   # Flight Deck's public skills and rules, into ~/.claude.
   # Without them a session still starts.
-  repo=https://github.com/<you>/dotfiles
+  repo=https://<host>/<you>/dotfiles
   here=~/code/dotfiles
   { [ -d "$here" ] || git clone -q --depth 1 "$repo" "$here"; } \
     && "$here"/flight-deck/tools/claude/install.sh \
