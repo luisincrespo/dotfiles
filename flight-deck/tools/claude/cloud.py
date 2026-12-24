@@ -174,7 +174,9 @@ class Cloud(CloudSessions):
 
     def cant_start_in(self, folder: Optional[Path]) -> str:
         """Claude Code's cloud clones a session's repo from GitHub, at the branch the folder's on:
-        from anywhere else it takes a copy of it, which its work can't be pushed back from."""
+        from anywhere else it takes a copy of it, which its work can't be pushed back from. A name for
+        GitHub in the user's SSH config counts as anywhere else: its docs say it can't tell the host
+        from one."""
         if not folder:
             return ""
         only = "Claude Code's cloud clones only from GitHub, and"
@@ -187,7 +189,7 @@ class Cloud(CloudSessions):
         if not remote:
             return f"{only} {shown(folder)} has no remote"
         host = public_url(remote).split("/")[2] if public_url(remote) else remote
-        return "" if host == "github.com" else f"{only} {shown(folder)}'s remote is {host}"
+        return "" if host.lower() == "github.com" else f"{only} {shown(folder)}'s remote is {host}"
 
     def setup(self, folder: Optional[Path]) -> CloudSetup:
         url = public_url(self.git(["remote", "get-url", "origin"], self.root)) or "https://<host>/<you>/dotfiles"

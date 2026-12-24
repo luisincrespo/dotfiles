@@ -69,6 +69,25 @@ def read_key(stdscr) -> "str | int | Paste":
     return Paste("".join(letter for letter in line if letter.isprintable()))
 
 
+def fit_terminal(stdscr) -> None:
+    """Take the terminal's size as it is now: while a session has the terminal, the board isn't told
+    that it changed."""
+    try:
+        columns, lines = os.get_terminal_size(sys.stdout.fileno())
+        if (lines, columns) != stdscr.getmaxyx():
+            curses.resizeterm(lines, columns)
+    except (OSError, curses.error):
+        pass  # a terminal that won't say keeps the size it had
+
+
+def put(stdscr, y: int, x: int, text: str, style: int) -> None:
+    """Draw text, or nothing where the terminal is too small to have the place."""
+    try:
+        stdscr.addstr(y, x, text, style)
+    except curses.error:
+        pass
+
+
 def mark_pastes(on: bool) -> None:
     sys.stdout.write(PASTE_ON if on else PASTE_OFF)
     sys.stdout.flush()
@@ -144,6 +163,8 @@ class Screen:
                 key = read_key(stdscr)
             except curses.error:
                 continue  # no key before the timeout: draw again, with the latest listing
+            if key == curses.KEY_RESIZE:
+                continue  # not one the user pressed: draw again, at the new size
             if isinstance(key, Paste):
                 self.paste(key)
             elif self.ask:
@@ -195,7 +216,7 @@ class Screen:
         lines = render(board, self.at, self.selected, time.time(), width, height, self.message, self.form,
                        self.ask, bool(self.clouds), setup, self.movable)
         for y, (text, style) in enumerate(lines):
-            stdscr.addstr(y, 0, text, styles[style])
+            put(stdscr, y, 0, text, styles[style])
         self.paint_tabs(stdscr, board, styles, width)
         stdscr.refresh()
 
@@ -208,7 +229,7 @@ class Screen:
             if x + len(label) >= width:
                 break
             if i == self.at:
-                stdscr.addstr(y, x, label, styles["tab-on"])
+                put(stdscr, y, x, label, styles["tab-on"])
             x += len(label) + 2
 
     def key(self, key, stdscr) -> Optional[bool]:
@@ -224,8 +245,7 @@ class Screen:
         movable = bool(row and row.strip and row.strip.where == "local" and row.strip.harness in self.movable)
         if key in (curses.KEY_RIGHT, curses.KEY_LEFT):
             self.at = (self.at + (1 if key == curses.KEY_RIGHT else -1)) % len(self.board.tabs)
-            self.state.tab = self.board.tabs[self.at].name
-            self.state.save()
+            self.state.show_tab(self.board.tabs[self.at].name)
             self.selected, self.selected_key = (1 if self.board.air_boss else 0), ""
         elif key in (curses.KEY_DOWN, curses.KEY_UP) and rows:
             self.selected = (self.selected + (1 if key == curses.KEY_DOWN else -1)) % len(rows)
@@ -313,6 +333,7 @@ class Screen:
         finally:
             self.feed.paused.clear()
             curses.reset_prog_mode()
+            fit_terminal(stdscr)
             mark_pastes(True)  # the session's command turned it off, or the board did after it
             stdscr.clear()
             stdscr.refresh()  # back in curses mode, should something take the terminal before the next draw

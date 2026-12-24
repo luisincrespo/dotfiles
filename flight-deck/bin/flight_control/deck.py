@@ -151,10 +151,9 @@ def place(strip: Strip, deck: Deck) -> tuple[Optional[Project], Optional[Owner]]
         for owner in project.owners:
             if strip.name == owner.name and strip.where == "local":
                 return project, owner
-    for project in deck.projects:
-        if strip.name.startswith(f"{project.short}-"):
-            return project, None
-    return None, None
+    named = [project for project in deck.projects if strip.name.startswith(f"{project.short}-")]
+    # One short name can start another's, as "web" does "web-admin": the longest is the session's.
+    return max(named, key=lambda project: len(project.short), default=None), None
 
 
 def build_board(deck: Deck, strips: list[Strip], pins: set[str], now: float) -> Board:

@@ -42,6 +42,14 @@ class DaemonError(RuntimeError):
     """The daemon didn't answer, or answered with an error."""
 
 
+class NoDaemon(DaemonError):
+    """No daemon listens on the socket: one that crashed, or a restart, leaves it behind."""
+
+
+class Refused(DaemonError):
+    """The daemon answered a request with an error."""
+
+
 class Daemon:
     """A JSON-RPC connection to Codex's daemon, over a WebSocket on its Unix socket."""
 
@@ -66,7 +74,8 @@ class Daemon:
             head, _, self.buffer = self.buffer.partition(b"\r\n\r\n")
         except OSError as error:
             self.close()
-            raise DaemonError(f"Codex's daemon didn't answer: {error}") from error
+            kind = NoDaemon if isinstance(error, (ConnectionRefusedError, FileNotFoundError)) else DaemonError
+            raise kind(f"Codex's daemon didn't answer: {error}") from error
         if b" 101 " not in head.split(b"\r\n")[0]:
             self.close()
             raise DaemonError("Codex's daemon refused the connection")
@@ -89,7 +98,8 @@ class Daemon:
     def call(self, method: str, params: dict) -> dict:
         """@returns the result of a request; notifications that come first are skipped.
 
-        @raises DaemonError: when it answers with an error, or not at all.
+        @raises Refused: when it answers with an error.
+        @raises DaemonError: when it doesn't answer.
         """
         self.next_id += 1
         self.send({"jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params})
@@ -99,8 +109,8 @@ class Daemon:
                 if message.get("id") != self.next_id or "method" in message:
                     continue
                 if "error" in message:
-                    raise DaemonError(f"Codex's daemon refused {method}: "
-                                      f"{(message['error'] or {}).get('message', message['error'])}")
+                    raise Refused(f"Codex's daemon refused {method}: "
+                                  f"{(message['error'] or {}).get('message', message['error'])}")
                 return message.get("result") or {}
         except (OSError, ValueError) as error:
             raise DaemonError(f"Codex's daemon stopped answering {method}: {error}") from error
@@ -192,7 +202,12 @@ class Harness(Sessions):
                     "thread/list", {"limit": LISTED, "sortKey": "updated_at"}).get("data") or []}
                 for loaded in daemon.call("thread/loaded/list", {}).get("data") or []:
                     if loaded not in threads:
-                        threads[loaded] = daemon.call("thread/read", {"threadId": loaded}).get("thread") or {}
+                        try:
+                            threads[loaded] = daemon.call("thread/read", {"threadId": loaded}).get("thread") or {}
+                        except Refused:
+                            pass  # it closed since it was listed: the rest still show
+        except NoDaemon:
+            return []
         except DaemonError as error:
             raise RuntimeError(str(error)) from error
         return [self.strip(thread) for thread in threads.values()
@@ -224,20 +239,44 @@ class Harness(Sessions):
             return Outcome(False, f"can't start {name} in {folder}: the folder isn't there")
         if dry:
             return Outcome(True, f"would start {name} in {folder}")
-        if not self.socket.exists():
-            run = self.codex(["app-server", "daemon", "start"])
-            if run.returncode != 0:
-                return Outcome(False, f"couldn't start Codex's daemon: {said(run)}")
-        try:
-            with self.connect(self.socket) as daemon:
-                thread = daemon.call("thread/start", {"cwd": str(folder)}).get("thread") or {}
-                job = thread.get("id") or ""
-                if not job:
-                    return Outcome(False, f"couldn't start {name}: Codex gave the session no id")
+        why: object = ""
+        for again in (False, True):
+            if again or not self.socket.exists():
+                run = self.codex(["app-server", "daemon", "start"])
+                if run.returncode != 0:
+                    return Outcome(False, f"couldn't start Codex's daemon: {said(run)}")
+            try:
+                return self.start_thread(name, folder, prompt)
+            except NoDaemon as error:
+                why = error  # only its socket is left: start one, and try again
+            except DaemonError as error:
+                why = error
+                break
+        return Outcome(False, f"couldn't start {name} in {folder}: {why}")
+
+    def start_thread(self, name: str, folder: Path, prompt: str) -> Outcome:
+        """Start a thread, and leave none behind that never got its first message.
+
+        @raises DaemonError: when the daemon fails before there's a thread.
+        """
+        with self.connect(self.socket) as daemon:
+            thread = daemon.call("thread/start", {"cwd": str(folder)}).get("thread") or {}
+            job = thread.get("id") or ""
+            if not job:
+                return Outcome(False, f"couldn't start {name}: Codex gave the session no id")
+            try:
                 daemon.call("thread/name/set", {"threadId": job, "name": name})
                 daemon.call("turn/start", {"threadId": job, "input": [{"type": "text", "text": prompt}]})
-        except DaemonError as error:
-            return Outcome(False, f"couldn't start {name} in {folder}: {error}")
+            except Refused as error:
+                left = ""
+                try:
+                    daemon.call("thread/archive", {"threadId": job})
+                except DaemonError:
+                    left = f"; an empty session is left behind, {job}"
+                return Outcome(False, f"couldn't start {name} in {folder}: {error}{left}")
+            except DaemonError:  # it may have the message, so trying again could start a second one
+                return Outcome(True, f"started {name} ({job}) in {folder}, but Codex didn't confirm its first "
+                                     "message: open it to check", job)
         return Outcome(True, f"started {name} ({job}) in {folder}", job)
 
 

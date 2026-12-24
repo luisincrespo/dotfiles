@@ -242,7 +242,9 @@ class SetupTest(unittest.TestCase):
 
         folders = [checkout("web", "origin", "git@github.com:someone/web.git"),
                    checkout("api", "origin", "https://gitlab.com/someone/api.git"),
-                   checkout("ops", "mirror", "/srv/git/ops.git"), checkout("notes"), self.root / "code"]
+                   checkout("ops", "mirror", "/srv/git/ops.git"), checkout("notes"), self.root / "code",
+                   checkout("shop", "origin", "https://GitHub.com/someone/shop"),
+                   checkout("job", "origin", "git@github-work:someone/job.git")]
         claude_cloud = cloud.Cloud(self.root / "claude-cloud.json", FakeClaude(), config=self.root / "home")
 
         # Act
@@ -253,7 +255,8 @@ class SetupTest(unittest.TestCase):
         only = "Claude Code's cloud clones only from GitHub, and"
         self.assertEqual(said, ["", f"{only} ~/code/api's remote is gitlab.com", f"{only} ~/code/ops's remote is "
                                 "/srv/git/ops.git", f"{only} ~/code/notes has no remote",
-                                f"{only} ~/code isn't in a git checkout"])
+                                f"{only} ~/code isn't in a git checkout", "",
+                                f"{only} ~/code/job's remote is github-work"])
 
     def test_a_remote_becomes_an_address_that_clones_it_signed_out(self) -> None:
         # Arrange

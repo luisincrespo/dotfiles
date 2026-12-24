@@ -13,7 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from session_ops import DONE, WORKING, CloudSessions, CloudSetup, Outcome, Session, Sessions, Strip
+from session_ops import (DONE, WORKING, CloudSessions, CloudSetup, Outcome, Session, Sessions, Strip,
+                         locked)
 
 from .deck import Deck, Owner, Project, Row, session_name
 from .terminal import Watched
@@ -75,32 +76,54 @@ class State:
 
     def __init__(self, path: Path) -> None:
         self.path = path
+        self.pins: set[str] = set()
+        self.tab = ""
+        self.cloud_set_up: set[str] = set()
+        self.read()
+
+    def read(self) -> None:
+        """Take what the file holds; nothing when it can't be read."""
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             data = {}
         data = data if isinstance(data, dict) else {}
-        self.pins: set[str] = set(data.get("pins") or [])
-        self.tab: str = data.get("tab") or ""
-        self.cloud_set_up: set[str] = {key for key in data.get("cloud_set_up") or [] if isinstance(key, str)}
+        self.pins = names_in(data.get("pins"))
+        self.tab = data["tab"] if isinstance(data.get("tab"), str) else ""
+        self.cloud_set_up = names_in(data.get("cloud_set_up"))
 
-    def save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile("w", dir=self.path.parent, delete=False, encoding="utf-8") as out:
-            json.dump({"pins": sorted(self.pins), "tab": self.tab, "cloud_set_up": sorted(self.cloud_set_up)},
-                      out, indent=2)
-        os.replace(out.name, self.path)
+    def change(self, edit: Callable[[], object]) -> None:
+        """Make one change to what the file holds now, not to what it held when this board opened:
+        another board may have changed it since."""
+        with locked(self.path):
+            self.read()
+            edit()
+            with tempfile.NamedTemporaryFile("w", dir=self.path.parent, delete=False, encoding="utf-8") as out:
+                json.dump({"pins": sorted(self.pins), "tab": self.tab, "cloud_set_up": sorted(self.cloud_set_up)},
+                          out, indent=2)
+            os.replace(out.name, self.path)
+
+    def show_tab(self, name: str) -> None:
+        """Remember the tab last shown."""
+        self.change(lambda: setattr(self, "tab", name))
 
     def set_up(self, harness: str) -> None:
         """Remember that the user set a harness's cloud up here."""
-        self.cloud_set_up.add(harness)
-        self.save()
+        self.change(lambda: self.cloud_set_up.add(harness))
 
     def toggle_pin(self, key: str) -> bool:
-        """@returns whether the session is pinned now."""
-        self.pins ^= {key}
-        self.save()
-        return key in self.pins
+        """Pin a session this board shows unpinned, or unpin one it shows pinned.
+
+        @returns whether it's pinned now.
+        """
+        pinned = key not in self.pins
+        self.change(lambda: self.pins.add(key) if pinned else self.pins.discard(key))
+        return pinned
+
+
+def names_in(value: object) -> set[str]:
+    """@returns the names in a list read from a file, leaving out what isn't one."""
+    return {name for name in value if isinstance(name, str)} if isinstance(value, list) else set()
 
 
 def harness_of(strip: Strip, harnesses: list[Sessions]) -> Optional[Sessions]:

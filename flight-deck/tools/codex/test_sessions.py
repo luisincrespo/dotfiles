@@ -40,8 +40,15 @@ class FakeDaemon:
         self.reads = reads or {}
         self.calls: list[tuple[str, dict]] = []
         self.refuse = ""
+        """A method it answers with an error."""
+        self.drop = ""
+        """A method it stops answering at."""
+        self.dead = False
+        """Whether only its socket is left."""
 
     def __call__(self, path: Path) -> "FakeDaemon":
+        if self.dead:
+            raise codex_sessions.NoDaemon("Codex's daemon didn't answer: [Errno 111] Connection refused")
         return self
 
     def __enter__(self) -> "FakeDaemon":
@@ -53,7 +60,9 @@ class FakeDaemon:
     def call(self, method: str, params: dict) -> dict:
         self.calls.append((method, params))
         if method == self.refuse:
-            raise codex_sessions.DaemonError(f"Codex's daemon refused {method}: no")
+            raise codex_sessions.Refused(f"Codex's daemon refused {method}: no")
+        if method == self.drop:
+            raise codex_sessions.DaemonError(f"Codex's daemon stopped answering {method}: timed out")
         return {"thread/list": {"data": self.threads}, "thread/loaded/list": {"data": self.loaded},
                 "thread/read": {"thread": self.reads.get(params.get("threadId"))},
                 "thread/start": {"thread": {"id": "new-thread"}}}.get(method, {})
@@ -194,6 +203,76 @@ class HarnessTest(unittest.TestCase):
         self.assertTrue(outcome.done)
         self.assertEqual(ran, [["app-server", "daemon", "start"]])
 
+    def test_a_daemon_that_left_its_socket_behind_is_none_to_list_and_is_started_again_to_start(self) -> None:
+        # Arrange
+        daemon = FakeDaemon([])
+        daemon.dead = True
+        ran = []
+
+        def codex(args):
+            ran.append(args)
+            daemon.dead = False
+            return subprocess.CompletedProcess(args, 0, "", "")
+        harness = self.harness(daemon, codex=codex)
+
+        # Act
+        listed = harness.strips()
+        outcome = harness.start("x", self.home, "hi")
+
+        # Assert
+        self.assertEqual((listed, outcome.done, ran), ([], True, [["app-server", "daemon", "start"]]))
+
+    def test_a_daemon_that_wont_come_back_is_started_once_and_says_why(self) -> None:
+        # Arrange
+        daemon = FakeDaemon([])
+        daemon.dead = True
+        ran = []
+
+        # Act
+        outcome = self.harness(daemon, codex=lambda args: ran.append(args) or subprocess.CompletedProcess(
+            args, 0, "", "")).start("x", self.home, "hi")
+
+        # Assert
+        self.assertEqual((outcome.done, len(ran)), (False, 1))
+        self.assertIn("Connection refused", outcome.says)
+
+    def test_a_loaded_thread_that_cant_be_read_leaves_the_rest_on_the_board(self) -> None:
+        # Arrange
+        daemon = FakeDaemon([thread("t1", {"type": "idle"})], loaded=["t9"])
+        daemon.refuse = "thread/read"
+
+        # Act
+        found = self.harness(daemon).strips()
+
+        # Assert
+        self.assertEqual([s.id for s in found], ["t1"])
+
+    def test_a_start_whose_message_is_refused_leaves_no_empty_thread(self) -> None:
+        # Arrange
+        daemon = FakeDaemon([])
+        daemon.refuse = "turn/start"
+
+        # Act
+        outcome = self.harness(daemon).start("x", self.home, "hi")
+
+        # Assert
+        self.assertEqual((outcome.done, outcome.says),
+                         (False, f"couldn't start x in {self.home}: Codex's daemon refused turn/start: no"))
+        self.assertEqual(daemon.calls[-1], ("thread/archive", {"threadId": "new-thread"}))
+
+    def test_a_start_whose_message_isnt_confirmed_counts_as_started_and_says_so(self) -> None:
+        # Arrange
+        daemon = FakeDaemon([])
+        daemon.drop = "turn/start"
+
+        # Act
+        outcome = self.harness(daemon).start("x", self.home, "hi")
+
+        # Assert
+        self.assertEqual((outcome.done, outcome.job), (True, "new-thread"))
+        self.assertIn("Codex didn't confirm its first message", outcome.says)
+        self.assertNotIn("thread/archive", [method for method, _ in daemon.calls])
+
     def test_a_start_in_a_missing_folder_is_refused_before_anything_starts(self) -> None:
         # Arrange
         daemon = FakeDaemon([])
@@ -323,7 +402,7 @@ class DaemonTest(unittest.TestCase):
         self.path.touch()
 
         # Act / Assert
-        with self.assertRaisesRegex(codex_sessions.DaemonError, "didn't answer"):
+        with self.assertRaisesRegex(codex_sessions.NoDaemon, "didn't answer"):
             with codex_sessions.Daemon(self.path, timeout=5):
                 pass
 

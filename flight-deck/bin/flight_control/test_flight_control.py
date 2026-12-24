@@ -129,6 +129,61 @@ class Typed:
             return found
 
 
+class SmallScreen:
+    """Stands in for a terminal of a given size, which refuses to draw past its last line or column."""
+
+    def __init__(self, lines: int, columns: int) -> None:
+        self.size = (lines, columns)
+        self.drawn: list[int] = []
+
+    def getmaxyx(self):
+        return self.size
+
+    def erase(self) -> None:
+        self.drawn = []
+
+    def addstr(self, y, x, text, style) -> None:
+        if y >= self.size[0] or x + len(text) > self.size[1]:
+            raise curses.error("addwstr() returned ERR")
+        self.drawn.append(y)
+
+    def refresh(self) -> None:
+        pass
+
+
+class SizeTest(unittest.TestCase):
+    def test_the_board_draws_in_a_terminal_of_any_size(self) -> None:
+        # Arrange
+        here = Path("/")
+        config = {"flight_deck": {"air_boss": {"name": "air-boss"}}, "session_name_prefixes": {"linear:p1": "web"}}
+        board = screen.Screen(deck.read_deck(config, here), [], actions.State(here / "none.json"), here,
+                              actions.Feed([]))
+        styles = dict.fromkeys(("title", "tab", "tab-on", "head", "row", "row-on", "alert", "dim"), 0)
+        sizes = [SmallScreen(lines, columns) for lines in (1, 2, 3, 24) for columns in (1, 2, 5, 80)]
+
+        # Act
+        for size in sizes:
+            board.draw(size, styles)
+
+        # Assert
+        self.assertEqual([size.size for size in sizes if not size.drawn], [])
+
+    def test_a_terminal_resized_while_a_session_had_it_is_taken_at_its_new_size(self) -> None:
+        # Arrange
+        resized = []
+        now = {(30, 160): (90, 20), (20, 90): (90, 20)}
+
+        # Act
+        for before, terminal in now.items():
+            with mock.patch.object(os, "get_terminal_size", lambda fd: terminal), \
+                    mock.patch.object(sys, "stdout", mock.Mock(fileno=lambda: 1)), \
+                    mock.patch.object(curses, "resizeterm", lambda *size: resized.append(size)):
+                screen.fit_terminal(SmallScreen(*before))
+
+        # Assert
+        self.assertEqual(resized, [(20, 90)])
+
+
 class KeysTest(unittest.TestCase):
     def test_a_paste_is_one_line_of_text_and_never_keys(self) -> None:
         # Arrange
@@ -237,6 +292,16 @@ class DeckTest(unittest.TestCase):
                           for name, (p, o) in places.items()},
                          {"web-tracking": ("web", "web-tracking"), "web-fix-retry": ("web", None),
                           "ops-deploy": ("ops", None), "webapp-x": (None, None), "chat": (None, None)})
+
+    def test_a_session_belongs_to_the_project_with_the_longest_short_name_it_starts_with(self) -> None:
+        # Arrange
+        read = deck.read_deck({"session_name_prefixes": {"linear:p1": "web", "linear:p2": "web-admin"}}, Path("/deck"))
+
+        # Act
+        placed = [deck.place(strip(name), read)[0] for name in ("web-admin-fix-login", "web-fix-login", "webby")]
+
+        # Assert
+        self.assertEqual([project and project.short for project in placed], ["web-admin", "web", None])
 
     def test_a_projects_tab_has_its_owners_then_pins_then_sessions_by_what_theyre_doing(self) -> None:
         # Arrange
@@ -758,8 +823,7 @@ class ActionsTest(unittest.TestCase):
         state.toggle_pin("claude:a")
         state.toggle_pin("codex:b")
         state.toggle_pin("claude:a")
-        state.tab = "web"
-        state.save()
+        state.show_tab("web")
         again = actions.State(path)
 
         # Assert
@@ -775,6 +839,23 @@ class ActionsTest(unittest.TestCase):
 
         # Assert
         self.assertEqual((state.pins, state.tab), (set(), ""))
+
+    def test_two_boards_open_at_once_keep_each_others_changes(self) -> None:
+        # Arrange
+        path = self.root / "state" / "board.json"
+        actions.State(path).toggle_pin("claude:old")
+        first, second = actions.State(path), actions.State(path)
+
+        # Act: each changes something the other doesn't show yet.
+        first.toggle_pin("claude:a")
+        first.set_up("claude")
+        second.show_tab("web")
+        unpinned = second.toggle_pin("claude:old")
+        again = actions.State(path)
+
+        # Assert
+        self.assertFalse(unpinned)
+        self.assertEqual((again.pins, again.tab, again.cloud_set_up), ({"claude:a"}, "web", {"claude"}))
 
     def test_a_cloud_set_up_here_is_remembered_and_a_hand_edited_list_keeps_only_names(self) -> None:
         # Arrange

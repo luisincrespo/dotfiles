@@ -13,6 +13,7 @@ Flight Control (`flight-deck control`) shows every installed harness's sessions 
 harness runs in the cloud, as `CloudSessions`. The rest use `on_this_machine`.
 """
 
+import fcntl
 import json
 import math
 import os
@@ -20,10 +21,11 @@ import shutil
 import sys
 import tempfile
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Iterator, Optional
 
 TOOLS = Path(__file__).resolve().parent
 
@@ -191,6 +193,16 @@ class Sessions:
         return Outcome(False, f"{self.harness} can't {what}")
 
 
+@contextmanager
+def locked(path: Path) -> "Iterator[None]":
+    """Hold a file for reading it, changing it and writing it back, so another board doing the same
+    at once doesn't undo the change. The lock is a file beside it, since writing replaces the file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_name(path.name + ".lock"), "w", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 class CloudSessions(Sessions):
     """A harness's sessions in the cloud, as Flight Control keeps them: no harness here lists them,
     so the board keeps a record, in a file of its own, of the ones it started or was given a link
@@ -237,11 +249,13 @@ class CloudSessions(Sessions):
         """Put a session on record, in place of one with the same id."""
         entry = {"id": id, "name": name, "folder": str(folder) if folder else None,
                  "started": when if when is not None else time.time()}
-        self.save([e for e in self.entries() if e["id"] != id] + [entry])
+        with locked(self.record):
+            self.save([e for e in self.entries() if e["id"] != id] + [entry])
 
     def forget(self, id: str) -> None:
         """Take a session off the record. It goes on in the cloud."""
-        self.save([entry for entry in self.entries() if entry["id"] != id])
+        with locked(self.record):
+            self.save([entry for entry in self.entries() if entry["id"] != id])
 
     def strips(self) -> "list[Strip]":
         return [Strip(self.key, entry["id"], entry["name"], UNKNOWN,
