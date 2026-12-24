@@ -518,16 +518,18 @@ class Screen:
             self.message = f"writing {strip.name}'s handoff…"
             return
         command = local.handoff_command(strip, actions.HANDOFF.format(branch=branch))
-        commit = actions.run_git(["rev-parse", "HEAD"], strip.workplace)
         self.message = f"writing {strip.name}'s handoff…"
         self.moving.add(key)
 
         def write() -> None:
+            before, commit = strip, None
             try:
+                before = actions.as_listed_now(strip, local) or strip  # what the note will have in it
+                commit = actions.run_git(["rev-parse", "HEAD"], before.workplace)
                 outcome = actions.write_handoff(command, strip.cwd)
             except Exception as error:  # noqa: BLE001: said on the board, which stays up
                 outcome = Outcome(False, str(error))
-            self.ready.append(lambda: self.carry_on(key, strip, local, cloud, branch, commit, outcome, stdscr))
+            self.ready.append(lambda: self.carry_on(key, before, local, cloud, branch, commit, outcome, stdscr))
             self.feed.wake.set()
         threading.Thread(target=write, daemon=True).start()
 
@@ -540,18 +542,21 @@ class Screen:
         if not outcome.done:
             self.message = f"couldn't write {strip.name}'s handoff: {outcome.says}"
             return
-        name, strip = strip.name, actions.as_listed_now(strip, local)
+        name, updated, strip = strip.name, strip.updated, actions.as_listed_now(strip, local)
         if not strip:
             self.message = f"{name} is no longer listed, so it didn't move to the cloud"
             return
         now, problem = actions.move_problem(strip, local, cloud)
-        if problem or (now, actions.run_git(["rev-parse", "HEAD"], strip.workplace)) != (branch, commit):
-            # Its checkout moved on: Enter writes the handoff again, from there.
+        went_on = (now, actions.run_git(["rev-parse", "HEAD"], strip.workplace), strip.updated) != (
+            branch, commit, updated)
+        if problem or went_on:  # Enter writes the handoff again, from there
             self.confirming = "" if problem else key
             self.message = problem or f"Enter moves {strip.name} to the cloud from {now} as pushed: it stops here " \
                                       "once the cloud has it"
             return
-        new = actions.NewSession(cloud, strip.name, strip.workplace, actions.moved_prompt(strip.name, branch, outcome.says))
+        new = actions.NewSession(cloud, strip.name, strip.workplace,
+                                 actions.moved_prompt(strip.name, branch, outcome.says),
+                                 actions.main_checkout(strip.workplace) if strip.moved_to else None)
         self.start_cloud(new, stdscr, on_board=lambda id: actions.stop_moved(local, strip, id),
                          cancelled=f"{strip.name} isn't on the board, and still runs here: a adds the cloud one by "
                                    "its link")
@@ -589,7 +594,7 @@ class Screen:
             if not found:
                 self.prompt(label, record, text, cancelled)
                 return f"that isn't a cloud session's link: {text or 'nothing typed'}"
-            cloud.add(found, new.name, new.folder)
+            cloud.add(found, new.name, new.home or new.folder)
             return on_board(found) if on_board else f"{new.name} is on the board, as {found}"
         cancelled = cancelled or f"{new.name} isn't on the board: a adds it by its link"
         self.prompt(label, record, cancelled=cancelled)

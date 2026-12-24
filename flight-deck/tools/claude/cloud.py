@@ -41,11 +41,12 @@ PAGE = "https://claude.ai/code/"
 TYPED = re.compile(r"(?<![\w-])((?:session|cse)_[A-Za-z0-9]{6,})(?![\w-])")
 """A cloud session's id, alone or at the end of its link, as the user types or pastes it."""
 
-SHOWN = re.compile(r"(?:claude\.ai/code/|(?i:cloud session):?\s+)((?:session|cse)_[A-Za-z0-9]{16,})(?=[^\w\x1b-])")
+SHOWN = re.compile(r"(?:claude\.ai/code/|(?i:cloud session):?\s+)((?:session|cse)_[A-Za-z0-9]{16,})"
+                   r"(?![\w-]|\Z|\x1b(?:\[[0-9;:?<=>]*[ -/]*|[()])?\Z)")
 """A cloud session's id as Claude Code shows it on starting one: in its link, or right after
 "cloud session". Only there: what else the screen shows, the user's request included, can hold
-words that look like one, such as `session_handler`. Something has to follow it, other than the
-start of a control sequence: what's shown is read as it comes, and can stop in the middle of an id."""
+words that look like one, such as `session_handler`. Something has to follow it, more than the start
+of a control sequence: what's shown is read as it comes, and can stop in the middle of an id."""
 
 ENVIRONMENTS = "https://claude.ai/settings/claude-code#cloud-environments"
 """Where a personal cloud environment is made, with its setup script and network."""

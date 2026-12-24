@@ -670,20 +670,20 @@ class ActionsTest(unittest.TestCase):
         self.assertEqual((boss.done, boss.says),
                          (False, "air-boss runs on claude, which isn't installed here"))
 
-    def test_an_owner_whose_session_runs_already_isnt_started_twice(self) -> None:
+    def test_an_owner_that_has_a_session_isnt_started_twice(self) -> None:
         # Arrange: the board still shows it as not running.
         owner = deck.Owner("air-boss", "flight-deck", self.root, "claude")
         running = FakeHarness("claude", [strip("air-boss", IDLE)])
         finished = FakeHarness("claude", [strip("air-boss", DONE)])
-        failing = FakeHarness("claude")
+        none, failing = FakeHarness("claude", [strip("other", IDLE)]), FakeHarness("claude")
         failing.strips = lambda: (_ for _ in ()).throw(RuntimeError("`claude agents` failed: timed out"))
 
         # Act
-        said = [actions.start_owner(owner, [harness]).says for harness in (running, finished, failing)]
+        said = [actions.start_owner(owner, [harness]).says for harness in (running, finished, none, failing)]
 
         # Assert
-        self.assertEqual([len(harness.started) for harness in (running, finished, failing)], [0, 1, 0])
-        self.assertEqual(said, ["air-boss is running already", "started air-boss",
+        self.assertEqual([len(harness.started) for harness in (running, finished, none, failing)], [0, 0, 1, 0])
+        self.assertEqual(said, ["air-boss has a session already: Enter opens it"] * 2 + ["started air-boss",
                                 "couldn't tell whether air-boss is running already: `claude agents` failed: timed out"])
 
     def test_the_form_offers_the_cloud_last_and_a_session_there_takes_the_request_as_it_is(self) -> None:
@@ -857,6 +857,20 @@ class ActionsTest(unittest.TestCase):
         self.assertFalse(unpinned)
         self.assertEqual((again.pins, again.tab, again.cloud_set_up), ({"claude:a"}, "web", {"claude"}))
 
+    def test_a_state_file_broken_while_the_board_is_open_doesnt_cost_it_the_pins(self) -> None:
+        # Arrange
+        path = self.root / "board.json"
+        state = actions.State(path)
+        state.toggle_pin("claude:a")
+        path.write_text('{"pins": ["claude:a"],}')
+
+        # Act
+        state.show_tab("web")
+        again = actions.State(path)
+
+        # Assert
+        self.assertEqual((again.pins, again.tab), ({"claude:a"}, "web"))
+
     def test_a_cloud_set_up_here_is_remembered_and_a_hand_edited_list_keeps_only_names(self) -> None:
         # Arrange
         path = self.root / "state" / "board.json"
@@ -993,23 +1007,27 @@ class ActionsTest(unittest.TestCase):
 
     def test_a_session_in_the_middle_of_a_turn_stays_here(self) -> None:
         # Arrange
-        moving = strip("fixer", WORKING, cwd=self.checkout())
+        here = self.checkout()
+        waiting, working, asking = (strip("fixer", NEEDS_YOU, cwd=here, mid_turn=True),
+                                    strip("fixer", WORKING, cwd=here, mid_turn=True), strip("fixer", NEEDS_YOU, cwd=here))
 
         # Act
-        said = actions.move_problem(moving, FakeHarness("claude", [moving]), FakeCloud())
+        said = [actions.move_problem(moving, FakeHarness("claude", [moving]), FakeCloud())
+                for moving in (waiting, working, asking)]
 
-        # Assert
-        self.assertEqual(said, ("", "fixer is in the middle of a turn: move it once that's done"))
+        # Assert: one whose turn ended on a question can go.
+        self.assertEqual(said, [("", "fixer is in the middle of a turn: move it once that's done")] * 2 + [("main", "")])
 
     def test_a_move_stops_when_the_session_went_on_while_its_handoff_was_written(self) -> None:
-        # Arrange: it pushed another commit, started a turn, or ended.
+        # Arrange: it pushed another commit, did a turn without one, is in one, or was removed.
         here = self.checkout()
         before = git(here, "rev-parse", "HEAD")
         asked = strip("fixer", IDLE, cwd=here)
         said, started = [], []
 
         # Act
-        for listed, commit in (([asked], "0" * 40), ([strip("fixer", WORKING, cwd=here)], before), ([], before)):
+        for listed, commit in (([asked], "0" * 40), ([strip("fixer", IDLE, ago=5, cwd=here)], before),
+                               ([strip("fixer", WORKING, cwd=here, mid_turn=True)], before), ([], before)):
             local, cloud = FakeHarness("claude", listed), FakeCloud()
             board = screen.Screen(deck.read_deck({}, here), [local, cloud], actions.State(self.root / "b.json"),
                                   here, actions.Feed([]))
@@ -1021,8 +1039,26 @@ class ActionsTest(unittest.TestCase):
         self.assertEqual(started, [])
         self.assertEqual(said, [
             "Enter moves fixer to the cloud from main as pushed: it stops here once the cloud has it",
+            "Enter moves fixer to the cloud from main as pushed: it stops here once the cloud has it",
             "fixer is in the middle of a turn: move it once that's done",
             "fixer is no longer listed, so it didn't move to the cloud"])
+
+    def test_a_session_moved_from_a_worktree_teleports_back_into_the_checkout_it_came_from(self) -> None:
+        # Arrange
+        here = self.checkout()
+        tree = self.root / "tree"
+        git(here, "worktree", "add", "-q", "-b", "fix-retry", str(tree))
+        cloud = FakeCloud()
+        new = actions.NewSession(cloud, "fixer", tree, "carry on", actions.main_checkout(tree))
+
+        # Act
+        actions.after_cloud_start(new, Watched("", "session_01abc", False, ""))
+        elsewhere = actions.main_checkout(self.root)
+
+        # Assert
+        self.assertEqual([(id, name, Path(folder).resolve()) for id, name, folder in cloud.added],
+                         [("session_01abc", "fixer", here.resolve())])
+        self.assertEqual(elsewhere, self.root)
 
     def test_the_handoff_is_what_the_copy_printed_or_why_it_printed_nothing(self) -> None:
         # Arrange
@@ -1040,19 +1076,24 @@ class ActionsTest(unittest.TestCase):
 
     def test_a_moved_session_stops_here_once_the_cloud_has_it(self) -> None:
         # Arrange
-        moved, gone, busy = strip("fix-retry", IDLE), strip("gone", IDLE), strip("busy", WORKING)
-        local = FakeHarness("claude", [moved, busy])
+        moved, done, gone, busy = (strip("fix-retry", IDLE), strip("done", DONE), strip("gone", IDLE),
+                                   strip("busy", WORKING, mid_turn=True))
+        local = FakeHarness("claude", [moved, done, busy, strip("went-on", IDLE, ago=5)])
 
         # Act
         said = [actions.stop_moved(local, moved, "session_01abc"), actions.stop_moved(local, gone, "session_02def"),
-                actions.stop_moved(local, busy, "session_03ghi")]
+                actions.stop_moved(local, busy, "session_03ghi"),
+                actions.stop_moved(local, strip("went-on", IDLE), "session_04jkl"),
+                actions.stop_moved(local, done, "session_05mno")]
 
-        # Assert
-        self.assertEqual(local.stopped, ["id-fix-retry"])
+        # Assert: one that finished its turn can still have a process, so it's stopped too.
+        self.assertEqual(local.stopped, ["id-fix-retry", "id-done"])
         self.assertEqual(said, [
             "fix-retry moved to the cloud, as session_01abc, and stopped here: claude --resume opens it again",
             "gone is in the cloud, as session_02def, but didn't stop here: it's no longer listed",
-            "busy is in the cloud, as session_03ghi, but didn't stop here: it's in the middle of a turn"])
+            "busy is in the cloud, as session_03ghi, but didn't stop here: it's in the middle of a turn",
+            "went-on is in the cloud, as session_04jkl, but didn't stop here: it went on working after its handoff",
+            "done moved to the cloud, as session_05mno, and stopped here: claude --resume opens it again"])
 
     def test_a_moved_session_that_couldnt_be_stopped_says_why(self) -> None:
         # Arrange

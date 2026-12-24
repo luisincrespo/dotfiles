@@ -321,6 +321,24 @@ class StripsTest(HarnessTest):
                           ("claude", "eeee5555", "done", "", self.folder)])
         self.assertEqual(found[0].updated, 1797242400.0)
 
+    def test_a_session_waiting_for_an_approval_needs_you_in_the_middle_of_its_turn(self) -> None:
+        # Arrange: as Claude Code records them, one paused in its turn and one whose turn ended on a question.
+        self.job("aaaa1111", "approve", self.folder, state="working", tempo="blocked", needs="approve Bash: touch x")
+        self.job("bbbb2222", "asks", self.folder, state="blocked", tempo="blocked", needsAsk={"text": "Red or blue?"})
+        self.job("cccc3333", "turning", self.folder, state="working", tempo="active")
+        in_a_tab = {"kind": "interactive", "sessionId": "1234-abcd", "name": "in-a-tab", "status": "waiting"}
+        claude = FakeClaude([row("aaaa1111", "approve", status="waiting"), row("bbbb2222", "asks"),
+                             row("cccc3333", "turning", state="working", status="busy"), in_a_tab])
+
+        # Act
+        found = self.harness(claude).strips()
+
+        # Assert
+        self.assertEqual([(s.name, s.status, s.mid_turn) for s in found],
+                         [("approve", "needs you", True), ("asks", "needs you", False), ("turning", "working", True),
+                          ("in-a-tab", "needs you", False)])
+        self.assertEqual([s.asks for s in found[:2]], ["approve Bash: touch x", "Red or blue?"])
+
     def test_a_session_that_entered_a_worktree_works_there_and_started_elsewhere(self) -> None:
         # Arrange: its job records where it was launched, and the listing where it is now.
         tree = self.folder / "tree"

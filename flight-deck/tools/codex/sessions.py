@@ -229,7 +229,7 @@ class Harness(Sessions):
         preview = " ".join(str(thread.get("preview") or "").split())
         return Strip(self.key, thread["id"], thread.get("name") or preview[:40] or thread["id"][:8],
                      shown, cwd=Path(thread["cwd"]) if thread.get("cwd") else None,
-                     asks=asks or preview, updated=thread.get("updatedAt"))
+                     asks=asks or preview, updated=thread.get("updatedAt"), mid_turn=kind == "active")
 
     def open_command(self, strip: Strip) -> Optional[list[str]]:
         return ["codex", "resume", strip.id]
@@ -264,8 +264,10 @@ class Harness(Sessions):
             job = thread.get("id") or ""
             if not job:
                 return Outcome(False, f"couldn't start {name}: Codex gave the session no id")
+            sent = False
             try:
                 daemon.call("thread/name/set", {"threadId": job, "name": name})
+                sent = True
                 daemon.call("turn/start", {"threadId": job, "input": [{"type": "text", "text": prompt}]})
             except Refused as error:
                 left = ""
@@ -274,7 +276,11 @@ class Harness(Sessions):
                 except DaemonError:
                     left = f"; an empty session is left behind, {job}"
                 return Outcome(False, f"couldn't start {name} in {folder}: {error}{left}")
-            except DaemonError:  # it may have the message, so trying again could start a second one
+            except DaemonError as error:
+                if not sent:
+                    return Outcome(False, f"couldn't start {name} in {folder}: {error}; an empty session is left "
+                                          f"behind, {job}")
+                # It may have the message, so trying again could start a second one.
                 return Outcome(True, f"started {name} ({job}) in {folder}, but Codex didn't confirm its first "
                                      "message: open it to check", job)
         return Outcome(True, f"started {name} ({job}) in {folder}", job)

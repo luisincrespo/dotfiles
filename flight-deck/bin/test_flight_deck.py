@@ -589,6 +589,25 @@ class ResumeTest(unittest.TestCase):
         self.assertEqual(report.running, ["billing-lead: runs on codex, so `flight-deck control` "
                                           "starts it, not `start`", "air-boss: resumed"])
 
+    def test_a_role_the_board_doesnt_show_isnt_left_to_it(self) -> None:
+        # Arrange: its project has no short name, so it has no tab there.
+        self.notes("linear-p2", "dashboards")
+        self.config["project_roles"]["linear:p2"] = {"dashboards": {"name": "dashboards", "harness": "codex"}}
+        (self.local / "config.json").write_text(json.dumps(self.config))
+        report = fd.Report()
+
+        # Act
+        with mock.patch.object(fd, "local_dir", return_value=self.local), \
+                mock.patch.object(fd.shutil, "which", return_value="/usr/bin/claude"), \
+                mock.patch.object(fd, "running_names", return_value=set()), \
+                mock.patch.object(fd.subprocess, "run") as run:
+            fd.resume(False, report, start=True)
+
+        # Assert
+        run.assert_not_called()
+        self.assertEqual((report.running, report.needs_you),
+                         ([], ["dashboards: its project has no short name in session_name_prefixes"]))
+
     def test_start_and_the_board_agree_on_each_roles_name_and_harness(self) -> None:
         # Arrange: roles with no name, one on its project's harness, and a project with no short name.
         from flight_control.deck import read_deck

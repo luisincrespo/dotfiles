@@ -273,6 +273,18 @@ class HarnessTest(unittest.TestCase):
         self.assertIn("Codex didn't confirm its first message", outcome.says)
         self.assertNotIn("thread/archive", [method for method, _ in daemon.calls])
 
+    def test_a_start_cut_off_before_its_message_failed_and_names_what_it_left(self) -> None:
+        # Arrange
+        daemon = FakeDaemon([])
+        daemon.drop = "thread/name/set"
+
+        # Act
+        outcome = self.harness(daemon).start("x", self.home, "hi")
+
+        # Assert
+        self.assertFalse(outcome.done)
+        self.assertIn("an empty session is left behind, new-thread", outcome.says)
+
     def test_a_start_in_a_missing_folder_is_refused_before_anything_starts(self) -> None:
         # Arrange
         daemon = FakeDaemon([])

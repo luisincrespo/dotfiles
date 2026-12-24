@@ -1732,10 +1732,11 @@ def resume(dry: bool, report: Report, start: bool) -> None:
                                      "`/fd-own flight-deck` in a Claude Code session; `start` resumes it after")
         return
     for role in wanted:
-        if role.harness != "claude":
+        if role.harness != "claude" and role.command:
             report.running.append(f"{role.name}: runs on {role.harness}, so `flight-deck control` starts "
                                   "it, not `start`")
-    wanted = [role for role in wanted if role.harness == "claude"]
+    # One whose project has no short name isn't on the board either: it's said below.
+    wanted = [role for role in wanted if role.harness == "claude" or not role.command]
     if not wanted:
         return
     if not shutil.which("claude"):

@@ -13,10 +13,11 @@ The records Claude Code doesn't document are each written by one script, which t
 session's name by `fd-session-name`'s `name.py`, the pins by its `pin.py`. Seen on 2.1.346.
 
 What a session is doing comes from its job's `state.json` too, as `fd-respawn`'s `status.py` reads
-it: `state` "blocked" when it waits on the user, with the question in `needsAsk`; "done" or
-"stopped" once it's finished; else "working", with `tempo` "active" while a turn runs. The listing
-also has the interactive sessions, each open in a terminal of its own, which `claude attach` can't
-reach.
+it: `state` "blocked" when its turn ended on a question, which is in `needsAsk`; "done" or
+"stopped" once it's finished; else "working", with `tempo` "active" while a turn runs, and "blocked"
+while the turn waits for an approval, which `needs` names and the listing's `status` "waiting" says
+too. `updatedAt` stays as it is between turns (seen on 2.1.358). The listing also has the
+interactive sessions, each open in a terminal of its own, which `claude attach` can't reach.
 """
 
 import json
@@ -119,7 +120,7 @@ class Harness(Sessions):
         for row in self.rows():
             if row.get("kind") == "interactive":
                 found.append(Strip(self.key, row.get("sessionId") or "", row.get("name") or "",
-                                   WORKING if row.get("status") == "busy" else IDLE,
+                                   {"busy": WORKING, "waiting": NEEDS_YOU}.get(row.get("status"), IDLE),
                                    cwd=Path(row["cwd"]) if row.get("cwd") else None,
                                    updated=started(row), openable=False))
                 continue
@@ -132,7 +133,8 @@ class Harness(Sessions):
                 state = {}
             recorded = state.get("state") or row.get("state") or ""
             question = str((state.get("needsAsk") or {}).get("text") or state.get("needs") or "")
-            if recorded == "blocked":
+            waits = row.get("status") == "waiting" or (recorded == "working" and state.get("tempo") == "blocked")
+            if recorded == "blocked" or waits:
                 status = NEEDS_YOU
             elif recorded in ("done", "stopped"):
                 status = DONE
@@ -146,6 +148,7 @@ class Harness(Sessions):
                                asks=question if status == NEEDS_YOU else str(state.get("detail") or ""),
                                updated=parse_time(state.get("updatedAt")) or started(row),
                                session_id=str(row.get("sessionId") or state.get("sessionId") or ""),
+                               mid_turn=waits or status == WORKING,
                                moved_to=Path(now) if now and now != cwd else None))
         return found
 

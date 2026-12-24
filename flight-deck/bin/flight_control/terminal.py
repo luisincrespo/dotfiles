@@ -31,12 +31,13 @@ not turned off: bracketed paste, which would make a paste on the board read as k
 mouse reports; and the keyboard modes that tell keys apart. A terminal ignores what it doesn't
 have."""
 
-_SGR = re.compile(r"\x1b\[[0-9;:]*m")
-"""A change of colour or weight, which can fall inside a word."""
+_SGR = re.compile(r"\x1b\[[0-9;:]*m|\x1b[()][0-9A-Za-z]")
+"""A change of colour, weight or character set, which can fall inside a word."""
 
-_CONTROL = re.compile(r"\x1b\[[0-9;:?<=>]*[ -/]*[@-~]|\x1b\]8;[^;\x07\x1b]*;|\x1b\\|\x07|\x1b[@-Z^_]")
-"""Any other control sequence: a cursor move, which stands between words, and a hyperlink's
-markers, around the address it keeps."""
+_CONTROL = re.compile(r"\x1b\][0-7][0-9]*;[^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;:?<=>]*[ -/]*[@-~]"
+                      r"|\x1b\]8;[^;\x07\x1b]*;|\x1b\\|\x07|\x1b[@-Z^_78=>]")
+"""Any other control sequence: the window's title; a cursor move, which stands between words; and a
+hyperlink's markers, around the address it keeps."""
 
 
 class Watched(NamedTuple):

@@ -13,8 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from session_ops import (DONE, WORKING, CloudSessions, CloudSetup, Outcome, Session, Sessions, Strip,
-                         locked)
+from session_ops import CloudSessions, CloudSetup, Outcome, Session, Sessions, Strip, locked
 
 from .deck import Deck, Owner, Project, Row, session_name
 from .terminal import Watched
@@ -82,12 +81,13 @@ class State:
         self.read()
 
     def read(self) -> None:
-        """Take what the file holds; nothing when it can't be read."""
+        """Take what the file holds; when it can't be read, keep what this board has."""
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            data = {}
-        data = data if isinstance(data, dict) else {}
+            return
+        if not isinstance(data, dict):
+            return
         self.pins = names_in(data.get("pins"))
         self.tab = data["tab"] if isinstance(data.get("tab"), str) else ""
         self.cloud_set_up = names_in(data.get("cloud_set_up"))
@@ -159,8 +159,8 @@ def start_owner(owner: Owner, harnesses: list[Sessions]) -> Outcome:
         listed = harness.strips() or []
     except Exception as error:  # noqa: BLE001: whatever failed, starting could make a second one
         return Outcome(False, f"couldn't tell whether {owner.name} is running already: {error}")
-    if any(strip.name == owner.name and strip.status != DONE for strip in listed):
-        return Outcome(False, f"{owner.name} is running already")
+    if any(strip.name == owner.name for strip in listed):
+        return Outcome(False, f"{owner.name} has a session already: Enter opens it")
     return harness.start(owner.name, owner.folder, harness.skill_prompt("fd-own", owner.request))
 
 
@@ -198,6 +198,9 @@ class NewSession:
     name: str
     folder: Path
     prompt: str
+    home: Optional[Path] = None
+    """The checkout it teleports into later, when that isn't where it starts: a worktree can be gone
+    by then."""
 
 
 def new_session(form: Form, project: Optional[Project],
@@ -232,7 +235,7 @@ def after_cloud_start(new: NewSession, watched: Watched) -> "tuple[str, bool]":
         one, and the start didn't fail.
     """
     if watched.found:
-        new.harness.add(watched.found, new.name, new.folder)
+        new.harness.add(watched.found, new.name, new.home or new.folder)
         return f"{new.name} is on the board, as {watched.found}", False
     if watched.failed:
         return f"{watched.says}: {watched.last}" if watched.last else watched.says, False
@@ -299,7 +302,7 @@ def move_problem(strip: Strip, local: Sessions, cloud: CloudSessions,
     name, folder = strip.name, strip.workplace
     if not strip.openable:
         return "", f"{name} runs in a terminal of its own: only a background session moves to the cloud"
-    if strip.status == WORKING:
+    if strip.mid_turn:
         return "", f"{name} is in the middle of a turn: move it once that's done"
     if not local.handoff_command(strip, ""):
         return "", local.lacks("write a session's handoff").says
@@ -332,6 +335,16 @@ def as_listed_now(strip: Strip, local: Sessions) -> Optional[Strip]:
     return next((s for s in local.strips() or [] if s.id == strip.id), None)
 
 
+def main_checkout(folder: Optional[Path]) -> Optional[Path]:
+    """@returns the checkout a worktree was made from, which outlives it; the folder itself when it
+    isn't in one."""
+    listed = run_git(["worktree", "list", "--porcelain"], folder) if folder else None
+    first, _, rest = (listed or "").partition("\n")
+    if not first.startswith("worktree ") or rest.startswith("bare"):
+        return folder
+    return Path(first.removeprefix("worktree "))
+
+
 def write_handoff(command: list[str], folder: Optional[Path], run: Callable = subprocess.run) -> Outcome:
     """Ask a copy of a session for its handoff note. @returns the note, or why there's none."""
     try:
@@ -355,11 +368,22 @@ def moved_prompt(name: str, branch: str, note: str) -> str:
 
 
 def stop_moved(local: Sessions, strip: Strip, id: str) -> str:
-    """Stop a local session the cloud has taken over. @returns what to tell the user."""
+    """Stop a local session the cloud has taken over, unless it went on since: that part isn't there.
+
+    @param strip: the session as it was when its handoff was checked.
+    @returns what to tell the user.
+    """
     try:
-        session: Optional[Session] = next((s for s in local.list() or [] if s.job == strip.id), None)
-        outcome = Outcome(False, "it's no longer listed") if not session else (
-            Outcome(False, "it's in the middle of a turn") if session.busy else local.stop(session))
+        now = as_listed_now(strip, local)
+        if not now:
+            outcome = Outcome(False, "it's no longer listed")
+        elif now.mid_turn:
+            outcome = Outcome(False, "it's in the middle of a turn")
+        elif now.updated != strip.updated:
+            outcome = Outcome(False, "it went on working after its handoff")
+        else:
+            outcome = local.stop(Session(now.name, now.id, now.session_id, now.cwd or Path.home(), running=True,
+                                         busy=False, pinned=False))
     except (RuntimeError, OSError, subprocess.SubprocessError) as error:
         outcome = Outcome(False, str(error))
     if outcome.done:
