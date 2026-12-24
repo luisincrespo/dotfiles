@@ -4,7 +4,7 @@ A task's ledger is `~/.agents/local/state/tasks/<repo-with-slashes-as-dashes>-<t
 When the user chose a shared state backend (the `fd-shared-state` skill), it travels with the rest
 of that state, so any session that reaches the backend can read the task and resume it: another
 session on this machine, another machine, a cloud session. Without one it stays on this machine.
-`ledger.py`, in this skill's folder, does the parts that need care; its docstring has the usage.
+`ledger.py`, in `fd-deliver`'s folder, does the parts that need care; its docstring has the usage.
 
 ## Keeping it in step
 

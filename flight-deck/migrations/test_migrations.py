@@ -30,6 +30,9 @@ _loader.exec_module(plugin_rename)
 _loader = SourceFileLoader("pass_names", str(Path(__file__).with_name("0010-pass-names.py")))
 pass_names = module_from_spec(spec_from_loader("pass_names", _loader))
 _loader.exec_module(pass_names)
+_loader = SourceFileLoader("shared_files", str(Path(__file__).with_name("0011-shared-files.py")))
+shared_files = module_from_spec(spec_from_loader("shared_files", _loader))
+_loader.exec_module(shared_files)
 
 
 class RenameTextTest(unittest.TestCase):
@@ -435,6 +438,49 @@ class PassNamesTextTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(twice, once)
+
+
+class SharedFilesTextTest(unittest.TestCase):
+    """Paths to the files the skills share (migration 0011)."""
+
+    def test_each_form_of_a_path_to_a_shared_file_gets_its_new_place(self) -> None:
+        # Arrange
+        cases = [
+            ("skills/fd-own/refs/yours.md", "as `../fd-deliver/refs/ledger.md` says",
+             "as `../fd-refs/ledger.md` says"),
+            ("skills/fd-own/refs/yours.md", "[the log](../../fd-usage-insights/refs/run-log.md#runs)",
+             "[the log](../../fd-refs/run-log.md#runs)"),
+            ("", "~/.claude/skills/fd-deliver/refs/shared-checkout.md",
+             "~/.claude/skills/fd-refs/shared-checkout.md"),
+            ("skills/fd-deliver/refs/yours.md", "besides `refs/harness.md`",
+             "besides `../fd-refs/harness.md`"),
+            ("skills/fd-usage-insights/refs/yours.md", "see refs/run-log.md.",
+             "see ../fd-refs/run-log.md."),
+        ]
+
+        # Act
+        got = [shared_files.pointed(text, rel) for rel, text, _ in cases]
+        again = [shared_files.pointed(text, rel) for (rel, _, _), text in zip(cases, got)]
+
+        # Assert
+        self.assertEqual(got, [want for _, _, want in cases])
+        self.assertEqual(again, got)
+
+    def test_what_only_looks_like_a_shared_file_is_left_alone(self) -> None:
+        # Arrange
+        cases = [
+            ("skills/fd-deliver/refs/yours.md", "a bare `ledger.md`, and `refs/yours.md`"),
+            ("skills/fd-own/SKILL.md", "its own `refs/ledger.md`"),
+            ("", "fd-deliver/refs/run-log.md and my-fd-deliver/refs/ledger.md"),
+            ("", "fd-deliver/ledger.py, fd-deliver/refs/ledger.mdx"),
+        ]
+
+        # Act
+        got = [shared_files.pointed(text, rel) for rel, text in cases]
+
+        # Assert
+        self.assertEqual(got, [text for _, text in cases])
+
 
 if __name__ == "__main__":
     unittest.main()

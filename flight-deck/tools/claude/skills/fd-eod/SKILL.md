@@ -69,7 +69,7 @@ onto a new session reads the notes, and the job folder stays behind.
 On "I'm back", "resume", or `/fd-eod --back`: read the note, re-arm each thing it lists with its
 recorded arguments, mention anything that arrived overnight, then carry on from the next step.
 Re-arm nothing for an `fd-deliver` task another session took over meanwhile: check the hold first,
-as `../fd-deliver/refs/ledger.md` says. Delete the note, and report in a line what you re-armed and
+as `../fd-refs/ledger.md` says. Delete the note, and report in a line what you re-armed and
 each task you left alone, with the session that took it over and the machine `hold` named. With
 no note, nothing was paused here: say so in a line and end the turn as the last one ended, on
 `result:` for a finished task.
@@ -78,8 +78,8 @@ no note, nothing was paused here: say so in a line and end the turn as the last 
 
 A stop and a return are a run each. Ask once, before Stopping's summary (it stays the last message)
 and after Coming back's report, whether the run warrants a durable edit: usually not, said in a
-line. Route one as `../fd-deliver/refs/self-educate.md` says. Then log the run as
-`../fd-usage-insights/refs/run-log.md` says: a stop that leaves a role's re-arm only in the job
+line. Route one as `../fd-refs/self-educate.md` says. Then log the run as
+`../fd-refs/run-log.md` says: a stop that leaves a role's re-arm only in the job
 folder, or a return that re-arms the wrong thing, otherwise surfaces only when another session
 trips on it.
 

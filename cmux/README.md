@@ -38,12 +38,18 @@ macOS banner. With `terminal_bell` the session rings the bell and cmux shows not
 window; `ghostty` sends the desktop-notification sequence cmux understands, and that becomes the
 banner.
 
-So the setting that makes this work is `preferredNotifChannel: "ghostty"`, and it's carried by
-[`flight-deck/tools/claude/settings.stable.json`](../flight-deck/tools/claude/settings.stable.json):
-`install.sh` merges it in on every machine, with nothing to set by hand. Two consequences:
+So the setting that makes this work is `preferredNotifChannel: "ghostty"`. It only suits some
+terminals, so Flight Deck doesn't set it for everyone. Put it in `tools/claude/settings.stable.json`
+in your private companion, and Flight Deck's `install.sh` merges it in on every machine you use:
 
-- **A per-machine `/config` change to it doesn't stick.** The next `install.sh` merges the repo's
-  value back over it. Change it in `settings.stable.json` instead.
+```json
+{ "preferredNotifChannel": "ghostty" }
+```
+
+Two consequences:
+
+- **A per-machine `/config` change to it doesn't stick.** The next `install.sh` merges the
+  companion's value back over it. Change it there instead.
 - **It assumes cmux.** In a terminal that doesn't understand the `ghostty` sequence, a session
   needing you may signal nothing at all. Moving off cmux means revisiting this key.
 

@@ -39,7 +39,7 @@ the default.
 | `commit-denylist.txt`, `placeholder-roster.txt` | |
 | `state/sharing/` (the user's yes to each backend) | |
 
-Widening the set is consequential (`../fd-deliver/refs/self-educate.md`): it changes what leaves the
+Widening the set is consequential (`../fd-refs/self-educate.md`): it changes what leaves the
 machine.
 
 ## Choosing a backend
@@ -138,7 +138,7 @@ Never run `agree` on anything but their answer to this question.
 - **`fd-merge-freeze`'s `freeze.py` syncs itself**: every command pulls first and every change
   pushes. A `check` that can't reach the backend holds the PR, as an unreadable record does.
 - **`fd-deliver`'s `ledger.py` syncs the ledgers**: holding a task and listing them pull first,
-  and a turn that changed a ledger ends by pushing it (`fd-deliver/refs/ledger.md`).
+  and a turn that changed a ledger ends by pushing it (`fd-refs/ledger.md`).
 - **Pull before reading what another machine may have changed**: a role's load and each wake
   (`fd-own` Step 1, its inbox), and before acting on config another session may have updated.
 - **Push right after writing shared state**: role notes and inbox notes (`fd-own` Step 4,

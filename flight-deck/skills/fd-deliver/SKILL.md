@@ -60,7 +60,8 @@ sub-skills.
   **glob patterns**: a bare name matches exactly, `*` matches any run of characters. A branch is
   protected if it matches any entry.
 - **Task ledger**: `~/.agents/local/state/tasks/<repo-with-slashes-as-dashes>-<task-slug>.json`,
-  which the shared state carries to the user's other machines and cloud sessions (`refs/ledger.md`)
+  which the shared state carries to the user's other machines and cloud sessions
+  (`../fd-refs/ledger.md`)
   ```json
   {"repo":null,"task_ref":null,"project_ref":null,"session":null,"touches":[],"requirements":null,"acceptance":null,"plan_summary":null,"phase":"understand","worktree":null,"paused":null,
    "deferred_items":[],"e2e_friction":[],"carried_over":[],
@@ -72,8 +73,8 @@ sub-skills.
   `{tracker, id, url, current_status}` when the task has an associated ticket, else `null`.
   `project_ref` holds `{url, title, source}` when the task has a project background page (see
   `fd-understand-task` Step 1), else `null`. `session` names the session holding the task,
-  written only by `ledger.py hold` (`refs/ledger.md`), and `touches` the files and contracts (APIs, schemas, events, flags) its units change: they're how
-  sibling tasks on the same project find and read each other (`refs/sibling-sessions.md`). A
+  written only by `ledger.py hold` (`../fd-refs/ledger.md`), and `touches` the files and contracts (APIs, schemas, events, flags) its units change: they're how
+  sibling tasks on the same project find and read each other (`../fd-refs/sibling-sessions.md`). A
   unit's `status` goes `pending` → `executing` → `open` → `merged` or `closed`: move it with
   `ledger.py unit`, which refuses a move that order doesn't allow. A closed PR's unit stays in
   flight until the user says what becomes of its work: reworked, reopened, or `dropped`, which only
@@ -93,15 +94,15 @@ sub-skills.
 cloud session then has its ledger here, and isn't seeded again as new, which would conflict with
 the shared copy on the next push. A babysit firing skips this: its `hold` pulls. A `<task-ref>`
 naming a ledger file (as `flight-deck tasks` lists it) is that ledger. Every turn of a task starts
-by checking this session holds it, as `refs/ledger.md` *Holding a task* says; in a step below that
-means `ledger.py hold`.
+by checking this session holds it, as `../fd-refs/ledger.md` *Holding a task* says; in a step below
+that means `ledger.py hold`.
 
 0. **A babysit firing** — `--_babysit` → check the hold, and stand down if another session holds
    the task. Else load the ledger and, unless `paused` is set, run one B4 cycle for its units with
    an open PR, nothing else. Done.
 1. **Resume** — `--resume`, or a ledger already exists for this task → check the hold, asking
    before taking the task from a live session, then load it and jump to the first unfinished
-   phase/unit. On another machine than the one it ran on, set up first as `refs/ledger.md`
+   phase/unit. On another machine than the one it ran on, set up first as `../fd-refs/ledger.md`
    *Picking it up on another machine* says. Done.
 2. **No ledger** — resolve the **entry stage** from the strongest signal available (in precedence),
    then seed a ledger from current reality so the rest of the spine runs unchanged:
@@ -159,7 +160,7 @@ adopted PR's description to seed `requirements`/`plan_summary` is fine, but don'
 
 ### A2. Plan + PR breakdown *(skip when adopting past this stage)*
 - From the brief, form the smallest approach that satisfies the acceptance criteria (reuse existing
-  code first). Decide the **breakdown** as `refs/breakdown.md` says.
+  code first). Decide the **breakdown** as `../fd-refs/breakdown.md` says.
   - One cohesive, reviewable change → **one unit** (`kind:"independent"`).
   - Separable along a seam, or too large for one review → **multiple units**. Mark them `stacked`
     when a later unit builds on an earlier unit's not-yet-merged code (base = the branch of the unit
@@ -167,9 +168,9 @@ adopted PR's description to seed `requirements`/`plan_summary` is fine, but don'
     their own.
 - **Check sibling sessions**: before writing the plan, read the other open tasks for the same
   project and ask the live ones what their work changes that this plan touches, as
-  `refs/sibling-sessions.md` says. Write this task's `touches` with the plan. A plan that changes a
-  shared contract also reads its open PRs by anyone, not only siblings, and says at the checkpoint
-  how it fits them; when the acceptance can be met without the change, plan that.
+  `../fd-refs/sibling-sessions.md` says. Write this task's `touches` with the plan. A plan that
+  changes a shared contract also reads its open PRs by anyone, not only siblings, and says at the
+  checkpoint how it fits them; when the acceptance can be met without the change, plan that.
 - **Follow the brief's Project context.** The plan says in a line how it fits the project's current
   state and in-flight work. A plan that departs from a decision recorded on the project page says so
   at the plan checkpoint, rather than quietly diverging.
@@ -184,8 +185,8 @@ adopted PR's description to seed `requirements`/`plan_summary` is fine, but don'
   and why it's the smallest thing that satisfies the acceptance criteria. Don't pad it to justify
   the gate: a long plan for a small change is harder to check than a short one, which defeats the
   point of asking. Detail belongs in a multi-unit or stacked breakdown, or a single unit past the
-  size prompt, because the split is itself the decision: lay it out as `refs/breakdown.md` *At the
-  plan checkpoint* says.
+  size prompt, because the split is itself the decision: lay it out as `../fd-refs/breakdown.md` *At
+  the plan checkpoint* says.
 - **Say what a surface shares with the one it copies.** When the change makes one surface do what
   another already does, say whether the two share the component or only the data and helpers behind
   it, and leave out of the plan what the shared code already does unchanged. Those are the user's
@@ -209,10 +210,10 @@ the task and that its worktree move waits for their approval.
 **This session owns the worktree's checkout.** Several units' PRs are often in flight at once while
 only one branch is checked out, so `fd-pr-babysit`, `fd-pr-merge` and `fd-post-merge-cleanup` never switch
 branches: work that needs a PR's files waits in its state file until that branch is checked out
-here. Read `refs/shared-checkout.md` (the rules, and how this session runs that queued work) before
-the first switch. Take the checkout lock before switching branches or changing files
-(`checkout.py lock <worktree> --for fd-deliver:<slug>`), and release it once the change is
-committed (`checkout.py release <worktree> --token <token>`).
+here. Read `../fd-refs/shared-checkout.md` (the rules, and how this session runs that queued work)
+before the first switch. Take the checkout lock before switching branches or changing files
+(`checkout.py lock <worktree> --for fd-deliver:<slug>`), and release it once the change is committed
+(`checkout.py release <worktree> --token <token>`).
 
 **Follow the repo's location convention even when you skip its setup steps.** Deciding you won't
 need a running stack is a prediction about work you haven't done, and the location is not where it
@@ -226,8 +227,8 @@ execute, right away — move the associated ticket forward per `## Ticket status
 
 **Sibling sessions during the units**: before changing a file or contract in a sibling's `touches`,
 when a fix belongs in a sibling's work, and after a unit changes or merges something a sibling
-depends on, follow `refs/sibling-sessions.md`. Keep `touches` current when a unit changes what the
-task touches.
+depends on, follow `../fd-refs/sibling-sessions.md`. Keep `touches` current when a unit changes what
+the task touches.
 
 Then, driven by the breakdown:
 
@@ -258,16 +259,16 @@ For each unit:
   coverage decision, never a silent fallback** — even when an approved plan listed it as one: stop
   and confirm it with evidence nothing is lost before opening.
 - Create the unit's branch off its `base` in the task worktree, holding the checkout lock
-  (`refs/shared-checkout.md`) until the unit's change is committed. Implement the smallest change
-  that satisfies this unit, written as `Skill(fd-write-code)` says. Anything you consciously punt →
-  append to `deferred_items`. Commit (ticket-prefixed if the task has an id). Move the unit to
-  `executing`, recording its branch: `ledger.py unit <ledger> <id> executing --branch <branch>`.
+  (`../fd-refs/shared-checkout.md`) until the unit's change is committed. Implement the smallest
+  change that satisfies this unit, written as `Skill(fd-write-code)` says. Anything you consciously
+  punt → append to `deferred_items`. Commit (ticket-prefixed if the task has an id). Move the unit
+  to `executing`, recording its branch: `ledger.py unit <ledger> <id> executing --branch <branch>`.
   `fd-pr-open` and `fd-post-merge-cleanup` find the unit by that branch.
 
 ### B2. Verify
 - **Reassess the split as the code grows**, before fd-self-review: a unit whose diff passes the size
   prompt or picks up a second concern is cheaper to split now than after review
-  (`refs/breakdown.md`, *When the code says otherwise*).
+  (`../fd-refs/breakdown.md`, *When the code says otherwise*).
 - Invoke `Skill(fd-self-review)` with `--base <unit base>` and `--task-slug <slug>`. Address its
   fix-now items; relay its batch. A finding you skip as outside this unit but worth doing later
   goes in `deferred_items`, like a punt in B1, or the follow-up list never sees it. **Loop B1↔B2**
@@ -276,9 +277,10 @@ For each unit:
 ### B3. Open
 - **Final check of the split.** Measure the unit's diff against its base
   (`git diff --stat <unit base>...HEAD`) and read it for a concern the plan didn't foresee, against
-  `refs/breakdown.md`. Propose a change only for something new: an unforeseen concern, or growth
-  well past what the user approved. Otherwise one line says why the breakdown still holds. A split
-  follows that file's steps for splitting a built branch, and each new unit goes back through B1/B2.
+  `../fd-refs/breakdown.md`. Propose a change only for something new: an unforeseen concern, or
+  growth well past what the user approved. Otherwise one line says why the breakdown still holds. A
+  split follows that file's steps for splitting a built branch, and each new unit goes back through
+  B1/B2.
 - Invoke `Skill(fd-pr-open)` with `--target <unit base>` and `--task-slug <slug>`. It creates the PR
   (ready unless it isn't, per its Step 5) and records `pr_number` / `status:"open"` in the unit. For
   a **ready** PR it also asks for review (its Step 7): reviewers proposed for the PR where the repo
@@ -300,14 +302,14 @@ For each unit:
   one loop for the task: `Skill(loop)` with `/fd-deliver <task_slug> --resume --_babysit`, and one
   Monitor per in-flight PR, built from `fd-pr-babysit`'s Phase -1 signature. A Monitor event runs
   `Skill(fd-pr-babysit) <pr> --once --task-slug <slug>` for that PR; the fallback wakeup runs it for
-  every in-flight PR; either then runs the queued checkout work (`refs/shared-checkout.md`). Once
-  this loop runs, keep it until every unit is `merged`, `closed` or `dropped`, even with one PR left: handing
-  the last PR back to its own `fd-pr-babysit` loop would leave the task's queued checkout work with no
-  one to run it. While any PR is in flight, end **every** turn of this task by re-arming it,
-  including turns spent building another unit, since an interactive turn replaces the one that would
-  have re-armed it. Add and drop Monitors as units open and merge. A harness with neither
-  (`refs/harness.md`) runs `fd-pr-babysit --once` for every in-flight PR each turn, and ends the turn
-  with when the next check is due and the command that runs it.
+  every in-flight PR; either then runs the queued checkout work (`../fd-refs/shared-checkout.md`).
+  Once this loop runs, keep it until every unit is `merged`, `closed` or `dropped`, even with one PR
+  left: handing the last PR back to its own `fd-pr-babysit` loop would leave the task's queued
+  checkout work with no one to run it. While any PR is in flight, end **every** turn of this task by
+  re-arming it, including turns spent building another unit, since an interactive turn replaces the
+  one that would have re-armed it. Add and drop Monitors as units open and merge. A harness with
+  neither (`../fd-refs/harness.md`) runs `fd-pr-babysit --once` for every in-flight PR each turn,
+  and ends the turn with when the next check is due and the command that runs it.
 - **A PR that merged or closed elsewhere:** `fd-pr-babysit --once` returns `merged` or `closed`. For a
   merge, run `Skill(fd-post-merge-cleanup)` for it as `fd-pr-merge` would have (dependents, ledger,
   branch); for a close, `ledger.py unit <ledger> <id> closed` and ask the user what becomes of its
@@ -411,7 +413,7 @@ The ledger is the single source of truth for the task's state: at any pause (a g
 babysit cycles, end of session) it already holds what a later `fd-deliver --resume`, or a fresh
 session, needs to pick up exactly where this left off, on this machine or, through the shared state,
 another. Push it at the end of every turn that changed it, and let one session at a time hold it
-(`refs/ledger.md`). Keep a one-line status when you pause:
+(`../fd-refs/ledger.md`). Keep a one-line status when you pause:
 `deliver: task <slug> — unit <i>/<N> in <phase>; <what's next>.` With several in flight, name each:
 `units <i> (<phase>), <j> (<phase>, <what it waits on>), …`.
 
@@ -463,7 +465,7 @@ stores the page's link, never its content. Others edit the page too, so what you
 
 When the task has an associated tracker ticket (`task_ref`) and `ticket_sync.enabled`, `fd-deliver`
 moves it **forward** through the workflow as work progresses, autonomously (a low-risk internal
-status update). Read **`refs/ticket-status.md`** and follow it for each transition.
+status update). Read **`../fd-refs/ticket-status.md`** and follow it for each transition.
 
 **→ In Progress** and **→ In Review** fire once each, where Phase B and B3 say. **→ Done** is owned
 by `fd-post-merge-cleanup`, **not here**: `fd-pr-babysit` self-wraps in `/loop`, so the merge happens
@@ -485,12 +487,12 @@ Two triggers:
 Fold each real lesson into the **right** place: spine/gate/breakdown lessons here in `fd-deliver`;
 stage-specific lessons into `fd-understand-task` / `fd-write-code` / `fd-self-review` / the `pr-*`
 skills; a procedure that recurs on one project, or a preference that's the user's own taste, where
-`refs/self-educate.md` routes it; durable facts into a memory. **Apply each skill edit as
-`refs/self-educate.md` says**, naming the skill, the section and the new wording; prefer refining or
-replacing an existing line over adding one. A one-off fact is a memory, not a skill rule — write
-those directly and mention them. If an edit grows a section, cut a sentence elsewhere.
+`../fd-refs/self-educate.md` routes it; durable facts into a memory. **Apply each skill edit as
+`../fd-refs/self-educate.md` says**, naming the skill, the section and the new wording; prefer
+refining or replacing an existing line over adding one. A one-off fact is a memory, not a skill rule
+— write those directly and mention them. If an edit grows a section, cut a sentence elsewhere.
 
-Then log the run as `../fd-usage-insights/refs/run-log.md` says: `fd-deliver`'s own rules that bit, and
+Then log the run as `../fd-refs/run-log.md` says: `fd-deliver`'s own rules that bit, and
 what slipped past the task as a whole. Each stage logs its own run.
 
 ## Hard constraints
@@ -500,7 +502,7 @@ what slipped past the task as a whole. Each stage logs its own run.
 - Never start execution on a `PROTECTED_BRANCHES` branch. Never merge outside `fd-pr-merge`; never
   delete a branch/worktree outside `fd-post-merge-cleanup`.
 - Only this session switches branches in the task worktree, with a clean tree and the checkout lock
-  free (`refs/shared-checkout.md`).
+  free (`../fd-refs/shared-checkout.md`).
 - Respect every sub-skill's own hard constraints (rebase/force-push rules, `--no-verify` limits,
   never touching human threads, no Slack without approval, no follow-up filed without approval).
 - Outward-facing written content — PR titles/descriptions (`fd-pr-open`) and review-thread replies

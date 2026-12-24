@@ -23,8 +23,6 @@ What it can't do: a mention of the old name that's neither a link nor a path, su
 
 import posixpath
 import re
-import subprocess
-from pathlib import Path
 from typing import Optional
 
 PASSES = "skills/fd-self-review/passes/"
@@ -82,138 +80,10 @@ def renamed(text: str, rel: str) -> str:
     return paths(text)
 
 
-def files(ctx, private: Path) -> list[Path]:
-    """@returns the companion's text files that git doesn't ignore: one it ignores can't be
-    committed, and isn't the user's to have this change."""
-    run = subprocess.run(["git", "-C", str(private), "ls-files", "-z", "--cached", "--others",
-                          "--exclude-standard"], capture_output=True)
-    listed = {private / name for name in run.stdout.decode("utf-8", "replace").split("\0") if name}
-    return [path for path in ctx.text_files(private) if path in listed]
-
-
-def linking(paths: list[Path], root: Path) -> dict[str, str]:
-    """@returns the files that link to either pass, by their path from `root`, each with its text
-    once pointed at the new names."""
-    found = {}
-    for path in paths:
-        rel = path.relative_to(root).as_posix()
-        text = path.read_text(encoding="utf-8")
-        changed = renamed(text, rel)
-        if changed != text:
-            found[rel] = changed
-    return found
-
-
-def head(private: Path, rel: str) -> Optional[str]:
-    """@returns a file as the companion last committed it, or None when it hasn't."""
-    run = subprocess.run(["git", "-C", str(private), "show", f"HEAD:{rel}"], capture_output=True,
-                         encoding="utf-8", errors="replace")
-    return run.stdout if run.returncode == 0 else None
-
-
-def read(path: Path) -> Optional[str]:
-    """@returns a file's text, or None when it isn't one."""
-    try:
-        return path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return None
-
-
-def left_uncommitted(private: Path, edits: list[str]) -> tuple[list[str], list[str]]:
-    """@returns what an earlier run changed and couldn't commit, such as when a hook refused it, and
-    the passes it moved that have been edited since.
-
-    Without this, running `flight-deck migrate` again, as the failure says to, would find nothing
-    left to move and record the migration with the move uncommitted. Only an edit that is exactly
-    this migration's counts: a pass moved as it was, its links aside, or a file whose only change is
-    its links. Any other edit is the user's, and stays out of the commit; a moved pass edited since,
-    or a file whose links are rewritten and that has other edits too, is theirs to commit.
-    """
-    ours, edited = [], []
-    for old, new in MOVES.items():
-        if old in edits and new in edits and not (private / old).exists() \
-                and (private / new).is_file():
-            before = head(private, old)
-            if before is not None and read(private / new) in (before, renamed(before, old)):
-                ours += [old, new]
-            else:
-                edited.append(new)
-    for rel in edits:
-        if rel in MOVES or rel in MOVES.values():
-            continue
-        before, now = head(private, rel), read(private / rel)
-        if before is None or now is None or before == now or renamed(before, rel) == before:
-            continue
-        if renamed(before, rel) == now:
-            ours.append(rel)
-        elif renamed(now, rel) == now:
-            edited.append(rel)
-    return ours, edited
-
-
-def companion(ctx) -> list:
-    """@returns the steps that move the companion's copies of the passes and its links to them."""
-    folder = ctx.private_folder
-    if not folder.is_dir():
-        return []
-    moving = {old: new for old, new in MOVES.items() if (folder / old).is_file()}
-    both = [f"{old} and {new}" for old, new in moving.items() if (folder / new).exists()]
-    if both:
-        return [ctx.ask(f"your companion has both {'; '.join(both)}: fold what you want of the old "
-                        "one into the new and delete the old, then run `flight-deck migrate`")]
-    private = ctx.private
-    if private is None:
-        # The installer reads the folder, a repo or not, so a copy left there runs beside the
-        # platform's pass; and with nothing to commit to, the user moves it.
-        links = linking(ctx.text_files(folder), folder)
-        if not (moving or links):
-            return []
-        todo = [f"rename {old} to {new}" for old, new in moving.items()] + \
-            [f"point {rel} at the new names" for rel in sorted(links) if rel not in moving]
-        return [ctx.ask(f"your companion folder, which isn't a git repo, has the old pass names: "
-                        f"{'; '.join(todo)}, then run `flight-deck migrate`")]
-    links = linking(files(ctx, private), private)
-    edits = ctx.local_edits(private)
-    leftover, edited = left_uncommitted(private, edits)
-    if edited:
-        return [ctx.ask(f"your companion has {', '.join(edited)} changed by an earlier run and not "
-                        "committed, with edits since: commit them, then run `flight-deck migrate`")]
-    # The earlier run's own changes aren't the user's edits, even where links are left to point.
-    dirty = sorted(rel for rel in {*moving, *links} if rel in edits and rel not in leftover)
-    if dirty:
-        return [ctx.ask(f"your companion has uncommitted edits in {', '.join(dirty)}, which this "
-                        "changes: commit them, so the change carries them, then run "
-                        "`flight-deck migrate`")]
-    if not (moving or links or leftover):
-        return []
-
-    tracked = set(subprocess.run(["git", "-C", str(private), "ls-files", "-z", "--", *moving],
-                                 capture_output=True).stdout.decode("utf-8", "replace").split("\0"))
-
-    def move() -> None:
-        for old, new in moving.items():
-            if old in tracked:
-                ctx.git_mv(private, old, new)
-            else:
-                # A copy git ignores, kept out of the repo on purpose: moved, and left out of it.
-                (private / old).rename(private / new)
-        for rel, text in links.items():
-            ctx.write(private, moving.get(rel, rel), text)
-        ctx.touch(private, *leftover)
-
-    pointed = sorted(set(links) - set(moving))
-    done = [f"moved {old} to {new}" for old, new in moving.items()] + \
-        ([f"pointed {', '.join(pointed)} at the new names"] if pointed else []) + \
-        (["finished what an earlier run left uncommitted"] if leftover else [])
-    return [ctx.auto(f"companion: {'; '.join(done)}", move),
-            ctx.auto("companion: committed that (not pushed)",
-                     lambda: ctx.commit(private, COMMIT_MESSAGE))]
-
-
 def plan(ctx) -> list:
     """@returns the steps that catch the companion, project skills and paused sessions up with the
     new names."""
-    steps = companion(ctx)
+    steps = ctx.move_files(MOVES, renamed, COMMIT_MESSAGE)
     skills = ctx.local / "skills"
     for path in ctx.text_files(skills) if skills.is_dir() else []:
         rel = path.relative_to(ctx.local).as_posix()

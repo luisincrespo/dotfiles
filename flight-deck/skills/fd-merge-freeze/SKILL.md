@@ -119,6 +119,6 @@ about everyone's merges, not just theirs.
 - Never revert a merge because of a freeze without the user: the revert is a merge too.
 - What the record can't stop: a merge already sent when the freeze lands, a direct push without a
   push hold, a program or script that merges, pushes or reruns by itself, and, in a harness with
-  no hook (`../fd-deliver/refs/harness.md`), any merge made outside `fd-pr-merge` and `fd-pr-babysit`. Nor, under holds, a
-  change made in LaunchDarkly's own UI, a migration, or CI a PR comment or description edit starts.
-  Say so when the user asks whether a freeze is airtight.
+  no hook (`../fd-refs/harness.md`), any merge made outside `fd-pr-merge` and `fd-pr-babysit`. Nor,
+  under holds, a change made in LaunchDarkly's own UI, a migration, or CI a PR comment or
+  description edit starts. Say so when the user asks whether a freeze is airtight.

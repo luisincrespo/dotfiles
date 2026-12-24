@@ -56,8 +56,8 @@ NO_ENTRY = "Changelog"
 DESCRIPTION_LIMIT = 1024
 """The longest description the Agent Skills format allows."""
 
-_REFERENCE = re.compile(r"(?<![\w./~-])((?:\.\./[\w-]+/)?(?:(?:refs|passes)/[\w./-]+\.md|SKILL\.md"
-                        r"|[\w-]+\.(?:py|sh)))(?![\w/-])")
+_REFERENCE = re.compile(r"(?<![\w./~-])(\.\./fd-refs/[\w-]+\.md|(?:\.\./[\w-]+/)?"
+                        r"(?:(?:refs|passes)/[\w./-]+\.md|SKILL\.md|[\w-]+\.(?:py|sh)))(?![\w/-])")
 _SKILL_CALL = re.compile(r"Skill\(([\w:-]+)|`/?(fd-[a-z]+(?:-[a-z]+)*)`"
                          r"|(?<![\w/.-])/(fd-[a-z]+(?:-[a-z]+)*)(?![\w-])")
 _INSTALLED_PATH = re.compile(r"~/\.(?:claude|agents)/skills/([\w-]+)/([\w./-]*\w)")
@@ -138,11 +138,13 @@ def check_skills() -> list[str]:
 
 
 def check_references() -> list[str]:
-    """Every file a skill's docs point at, or a skill it calls, exists."""
+    """Every file a skill's docs, or the files the skills share, point at, or a skill they call, exists."""
     known = skills()
+    shared = ROOT / FLIGHT_DECK.SHARED_FILES
+    documented = {**known, shared.name: [shared]} if shared.is_dir() else known
     everywhere = {Path(f).name for f in tracked()}
     failures = []
-    for name, folders in known.items():
+    for name, folders in documented.items():
         for doc in sorted(folders[0].rglob("*.md")):
             text = doc.read_text(encoding="utf-8")
             for ref in {m.group(1) for m in _REFERENCE.finditer(text)}:
@@ -150,10 +152,10 @@ def check_references() -> list[str]:
                     continue
                 if ref.startswith("../"):
                     other, rest = ref[3:].split("/", 1)
-                    if other not in known:
+                    if other not in documented:
                         failures.append(f"{shown(doc)}: `{ref}` names a skill that doesn't exist")
                         continue
-                    places = [folder / rest for folder in known[other]]
+                    places = [folder / rest for folder in documented[other]]
                 elif "/" not in ref and not ref.endswith(".md"):
                     places = [folders[0] / ref, doc.parent / ref] if ref not in everywhere else []
                 else:  # a skill's own file, or one it names another skill for in prose

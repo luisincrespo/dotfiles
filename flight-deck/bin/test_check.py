@@ -29,6 +29,51 @@ def git(repo: Path, *args: str) -> str:
                           check=True, env={**os.environ, **IDENTITY}).stdout
 
 
+class ReferencesTest(unittest.TestCase):
+    """`check_references`, for the files the skills share, whose folder is no skill."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        git(self.root, "init", "--quiet")
+        write(self.root, "skills/fd-refs/ledger.md", "Run `../fd-own/own.py`.\n")
+        write(self.root, "skills/fd-own/own.py", "")
+        patched = mock.patch.object(check, "ROOT", self.root)
+        patched.start()
+        self.addCleanup(patched.stop)
+        self.addCleanup(self.tmp.cleanup)
+
+    def failures(self, skill: str) -> list:
+        """@returns what the check says of a skill with this text."""
+        write(self.root, "skills/fd-own/SKILL.md", skill)
+        git(self.root, "add", "--all")
+        return check.check_references()
+
+    def test_a_skill_can_name_a_shared_file_that_exists(self) -> None:
+        # Act
+        found = self.failures("Read `../fd-refs/ledger.md` first.\n")
+
+        # Assert
+        self.assertEqual(found, [])
+
+    def test_a_shared_file_that_doesnt_exist_is_refused(self) -> None:
+        # Act
+        found = self.failures("Read `../fd-refs/legder.md` first.\n")
+
+        # Assert
+        self.assertEqual(["../fd-refs/legder.md" in line for line in found], [True])
+
+    def test_what_a_shared_file_names_is_checked_too(self) -> None:
+        # Arrange
+        write(self.root, "skills/fd-refs/ledger.md", "Run `../fd-own/gone.py`.\n")
+
+        # Act
+        found = self.failures("Nothing here.\n")
+
+        # Assert
+        self.assertEqual(["../fd-own/gone.py" in line for line in found], [True])
+
+
 class ChangelogTest(unittest.TestCase):
     """The changelog's entries, and the migrations they have to name."""
 

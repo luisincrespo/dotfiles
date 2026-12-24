@@ -156,7 +156,7 @@ let the user choose. If they say publish, publish.
 Machine-specific values are a separate question with a settled answer: they go in
 `~/.agents/local/`, never in either repo. See the local-overrides section of the Claude README.
 
-So is the user's own taste, which `../fd-deliver/refs/self-educate.md` routes to a personal-layer
+So is the user's own taste, which `../fd-refs/self-educate.md` routes to a personal-layer
 file rather than the shared skill, so that someone who replaces those files gets their way and none
 of the user's. A self-educate edit that puts one in a shared skill is a small fix: move it there
 before committing.
@@ -179,7 +179,7 @@ Before committing:
   layer overrides moved, a config key renamed, a path a user's own files name) → does a migration
   in `migrations/` come with it, so `flight-deck` catches every machine up? Its README says when one
   is needed and how to write it. Writing one is consequential
-  (`../fd-deliver/refs/self-educate.md`): ask first.
+  (`../fd-refs/self-educate.md`): ask first.
 - a changed review pass, or a changed `fd-write-code` principle → does the other one still say the
   same thing? Each principle cites its pass, so the two drift apart quietly.
 - a new list item → does it start where the item before it ends? An edit that cut an existing
@@ -251,9 +251,9 @@ says it can't list them.
 
 Ask once whether the round warranted a durable edit. "Nothing to capture" is the usual answer. Route
 by portability: repo- or employer-specific facts → `~/.agents/local/`; a procedure that recurs on
-one project → a project skill (`../fd-deliver/refs/self-educate.md`); a lesson that holds anywhere →
+one project → a project skill (`../fd-refs/self-educate.md`); a lesson that holds anywhere →
 the relevant skill; a durable one-off → a memory. Make the edit yourself unless it needs the user
-(see `## Deciding without asking`). Then log the round as `../fd-usage-insights/refs/run-log.md`
+(see `## Deciding without asking`). Then log the round as `../fd-refs/run-log.md`
 says when it landed something.
 
 ## Deciding without asking
@@ -264,7 +264,7 @@ reference or wrong rule number, finishing a half-done edit (Step 4), and a lesso
 local and plainly what the user would want.
 
 Bring a change to the user first only when it's big, or consequential as
-`../fd-deliver/refs/self-educate.md` defines it. Step 3 already flags anything that should stay
+`../fd-refs/self-educate.md` defines it. Step 3 already flags anything that should stay
 private.
 
 ## Hard constraints
