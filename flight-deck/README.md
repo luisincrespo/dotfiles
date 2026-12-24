@@ -116,7 +116,7 @@ to job. It lives in `~/.agents/local/skills/<project>/<skill>/`, machine-local l
 `~/.agents/local/`, and `install.sh` links it in beside the others. Nobody plans these up front. One
 appears when a procedure on a project recurs and the reflection that ends a Flight Deck skill's run
 turns it into one rather than walking through it again, as
-[`self-educate.md`](./skills/fd-deliver/refs/self-educate.md) routes it.
+[`self-educate.md`](./skills/fd-refs/self-educate.md) routes it.
 
 Skills share text the way code shares a module. A checklist two skills apply lives once, in the
 folder of the skill that owns it, and the other reads it from there. `skills/fd-self-review/passes/`
@@ -124,8 +124,9 @@ holds every check `fd-self-review` and `fd-pr-review` both run: each file says w
 for and when it applies, and each skill decides what a finding becomes, a fix in one and a drafted
 comment in the other. A pass loads only when it runs.
 Pointing at a sibling's step also works for a rule, but loads that whole skill to read one
-paragraph. Don't give shared files a folder of their own under `skills/`, because `install.sh`
-links every directory there as a skill.
+paragraph. What the skills share and no one skill owns, such as where a run's lessons go, lives in
+`skills/fd-refs/`. It has no `SKILL.md`, so it isn't a skill, and it's the only folder there without
+one: the installers put it beside the skills, so each reads it from there as it reads a sibling's.
 
 | Path | | |
 |---|---|---|
@@ -155,7 +156,7 @@ thinner.
 Adding a tool means adding one directory under `tools/` that points it at `AGENTS.md` and `skills/`.
 Nothing in either needs to change. The skills name Claude Code's tools, the harness they were first
 written for, but each stands for a capability:
-[`skills/fd-deliver/refs/harness.md`](./skills/fd-deliver/refs/harness.md) says which, and what a
+[`skills/fd-refs/harness.md`](./skills/fd-refs/harness.md) says which, and what a
 skill does on a harness without it.
 
 Three of those placements aren't preferences. A Devin plugin's always-on rule must be an

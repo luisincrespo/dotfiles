@@ -91,7 +91,7 @@ holds the files it restarts the session from. List:
 - **Cron jobs**: from `CronList`, to check against after the restart.
 - **The task in progress**: what's done and the exact next step, or "none". For an `fd-deliver`
   task, its ledger: a copy under a new session ID takes it over first (`../fd-deliver/ledger.py hold <ledger> --take`,
-  `../fd-deliver/refs/ledger.md`).
+  `../fd-refs/ledger.md`).
 - **The worktree you're in**, if you entered one.
 
 ## Step 2 — Start the restart and end the turn
@@ -169,8 +169,8 @@ What recurs here:
 
 Route by portability: Claude Code's restart behaviour → this skill; anything specific to one machine
 → `~/.agents/local/`; a one-off → a memory. A lesson for this skill goes to the Air Boss's inbox, as
-`../fd-deliver/refs/self-educate.md` says, naming the row or line to fix. Then log
-the run as the `fd-usage-insights` skill's `refs/run-log.md` says.
+`../fd-refs/self-educate.md` says, naming the row or line to fix. Then log
+the run as `../fd-refs/run-log.md` says.
 
 ## Fleet mode
 

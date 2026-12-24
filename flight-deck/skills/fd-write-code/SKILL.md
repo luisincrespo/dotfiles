@@ -74,7 +74,7 @@ prevented, capture it before moving on:
   `../fd-self-review/passes/personal-conventions/`, a new file for a new stack;
 - something only one repo does → its `CLAUDE.md`, which is the user's to change: suggest the line.
 
-Prefer sharpening a line to adding one. Route it as `../fd-deliver/refs/self-educate.md` says: a
+Prefer sharpening a line to adding one. Route it as `../fd-refs/self-educate.md` says: a
 change to Flight Deck's files goes to the Air Boss's inbox. Under `fd-deliver`, hand the lesson up
 instead: its end-of-run reflection routes it once.
 

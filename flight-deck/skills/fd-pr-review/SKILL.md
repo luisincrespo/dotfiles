@@ -176,7 +176,7 @@ creating it if needed: that's how `--next` knows a session is on this PR.
 - **When the PR belongs to a project, its other sessions**, beyond the ones tied to an overlapping
   PR:
   - **Its open tasks**: the task ledgers for the same project page, found and read as
-    `../fd-deliver/refs/sibling-sessions.md` *Finding them* says. A task whose `touches` the PR changes
+    `../fd-refs/sibling-sessions.md` *Finding them* says. A task whose `touches` the PR changes
     (a file, or a contract: an API, a schema, an event, a flag), or whose plan rests on what the PR
     changes, is in-flight work to check the PR against, and its live session is asked as an
     overlapping PR's is above. Its work can collide with this PR without touching the same files.
@@ -452,7 +452,7 @@ that doesn't compile costs the author a CI round and the comment its credibility
   conversation replaces the turn that would have done it. A Monitor also dies with the session.
   When resuming, seed the new one with the last signature you saw, not a fresh read, so anything
   that landed in the gap still fires. On each wake, re-run this step until all comments are
-  resolved, then do Step 7. A harness with no loop or Monitor (`../fd-deliver/refs/harness.md`) checks
+  resolved, then do Step 7. A harness with no loop or Monitor (`../fd-refs/harness.md`) checks
   once per turn instead, and ends each with when to look again: say it isn't watching.
   Surface anything that needs the user (a reply asking a question, a pushback you don't buy, CI gone
   red) instead of forcing resolution, and verify any alarm your own tooling raises against the PR
@@ -536,7 +536,7 @@ process lessons go to this skill, where every user of it benefits. A lesson that
 the user wants, that any reviewer would) belongs here.
 
 Then:
-- If something generalizes, **route it as `../fd-deliver/refs/self-educate.md` says**: a lesson for
+- If something generalizes, **route it as `../fd-refs/self-educate.md` says**: a lesson for
   this skill or a pass goes to the Air Boss's inbox, naming the section and the new wording. A
   lesson about a check itself goes in its file in `../fd-self-review/passes/`, worded for both
   skills that read it: what the check looks for, not what a finding becomes here. Prefer refining or
@@ -548,7 +548,7 @@ Then:
   travels between machines and employers, so an edit must never name a real person, private repo,
   internal host, ticket id, or proprietary identifier. Capture the transferable *rule* and let the
   specifics stay in the repo's own `CLAUDE.md` or a memory note, where they belong anyway.
-- **Log the review** as `../fd-usage-insights/refs/run-log.md` says, whether or not anything
+- **Log the review** as `../fd-refs/run-log.md` says, whether or not anything
   generalized. Each draft the user reworded or cut is a miss caught by the user.
 
 ## Reference

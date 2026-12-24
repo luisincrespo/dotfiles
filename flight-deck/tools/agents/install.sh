@@ -55,6 +55,8 @@ ours() {
     target="$(readlink "$entry")"
   elif [[ -L "$entry/SKILL.md" ]]; then
     target="$(readlink "$entry/SKILL.md")"
+  elif [[ -L "$entry/harness.md" ]]; then  # the shared files, overlaid
+    target="$(readlink "$entry/harness.md")"
   else
     return 1
   fi
@@ -126,7 +128,8 @@ fi
 (( DRY_RUN )) && echo "DRY RUN — nothing will be changed"
 echo "Skills, in ~/.agents/skills (Codex, Gemini CLI, Cursor):"
 for entry in "${CLAUDE_DIR}/skills/"*; do
-  [[ -f "$entry/SKILL.md" ]] && ours "$entry" || continue
+  # fd-refs is no skill: it holds the files the skills share, which they read beside their own folder.
+  [[ -f "$entry/SKILL.md" || "${entry##*/}" == fd-refs ]] && ours "$entry" || continue
   link "$entry" "${AGENTS_DIR}/skills/$(basename "$entry")"
 done
 # A skill renamed or removed since the last install leaves a link to nothing.

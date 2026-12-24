@@ -38,7 +38,7 @@ PASS_LOG = RUN_LOG.parent / "review-passes.jsonl"
 PLATFORM = Path(__file__).resolve().parents[2]
 """Flight Deck's folder: a repo of its own, or a folder in a larger one."""
 SKILL_FOLDERS = ("skills", "tools/claude/skills")
-LOGGING_MARKER = "refs/run-log.md"
+LOGGING_MARKER = "fd-refs/run-log.md"
 """What a skill's `SKILL.md` says when it logs its runs."""
 COVERAGE_RUNS = 3
 """Runs since logging began, with none logged, that mean a skill isn't logging."""
@@ -49,6 +49,11 @@ RENAMES = {"maintain-dotfiles": "fd-land"}
 PASS_RENAMES = {"design": "architecture", "docs": "written-docs"}
 """Review passes renamed, old name to new (flight-deck migration 0010): the logs keep the name each
 run logged, so a pass's runs from before count under its new one."""
+SHARED_FILES = {f"{skill}/refs/{name}.md": f"fd-refs/{name}.md" for skill, names in (
+    ("fd-deliver", ("breakdown", "harness", "ledger", "self-educate", "shared-checkout",
+                    "sibling-sessions", "ticket-status")),
+    ("fd-usage-insights", ("run-log",))) for name in names}
+"""The files the skills share, where they were to where they are (flight-deck migration 0011)."""
 REPEATED_MISS = 2
 """Misses of one file that make a pattern, not an accident."""
 IDLE_PASS_RUNS = 5
@@ -58,7 +63,10 @@ IDLE_PASS_RUNS = 5
 
 def current_file(name: str) -> str:
     """@returns a skill file's name as it is now: a review pass's under its new name (`PASS_RENAMES`),
-    any other as it is."""
+    a shared file's in its new folder (`SHARED_FILES`), any other as it is."""
+    for old, new in SHARED_FILES.items():
+        if name == old or name.endswith(f"/{old}"):
+            return name[:-len(old)] + new
     folder, _, base = name.rpartition("/")
     if folder.endswith("fd-self-review/passes") and base.endswith(".md"):
         return f"{folder}/{PASS_RENAMES.get(base[:-3], base[:-3])}.md"

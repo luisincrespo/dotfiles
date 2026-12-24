@@ -50,7 +50,7 @@ names it, and opens one with `codex resume <id>`, for `flight-deck control`. Wit
 running, the board shows no Codex session, and starting one starts the daemon. Checked on 0.177.4;
 opening a session from the board, and that it keeps running after you leave it, are *unconfirmed*.
 
-### What it lacks (`skills/fd-deliver/refs/harness.md` has each fallback)
+### What it lacks (`skills/fd-refs/harness.md` has each fallback)
 
 - **Starting a session**: `codex exec "<prompt>"` runs one headless; `codex exec resume` continues.
   Use it where a skill says `claude --bg`.

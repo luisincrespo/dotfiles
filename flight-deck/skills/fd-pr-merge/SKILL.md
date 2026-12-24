@@ -65,7 +65,7 @@ Merges one open MR/PR **only when every condition holds**, after a local verific
 ## Args (all optional)
 
 - `<mr-ref>`: URL, `!123`/`#123`, or branch name. Default: current branch.
-- `--lock-token <token>`: the checkout lock the caller holds (`../fd-deliver/refs/shared-checkout.md`); a lock naming it counts as yours. Pass it on to `fd-post-merge-cleanup`.
+- `--lock-token <token>`: the checkout lock the caller holds (`../fd-refs/shared-checkout.md`); a lock naming it counts as yours. Pass it on to `fd-post-merge-cleanup`.
 - `--task-slug <slug>`: passed through to `fd-post-merge-cleanup` so it can raise the task's deferred follow-ups once the whole task is merged.
 
 ## Config
@@ -114,7 +114,7 @@ CI passed on the source alone; a semantic conflict with the current target can s
 
 1. Announce: `✅ !<number> looks mergeable. Running pre-merge local verification...`
 2. **Pre-merge local verification**:
-   - Preconditions: the PR is checked out, as `../fd-deliver/refs/shared-checkout.md` says. This skill never switches branches: in a `fd-deliver` task another unit's branch may be checked out. `<worktree>` is the ledger's `worktree` under `--task-slug`, else this checkout's root. Unless `--lock-token` names the lock already held, take it first: `../fd-deliver/checkout.py lock <worktree> --for fd-pr-merge:<number> --pr <number>`. Then `../fd-deliver/checkout.py checked-out <worktree> <source_branch> --token <token> --sync`; when it says the branch moved, read the PR again and re-check the conditions on the new head. The lock held elsewhere (exit 3), or not checked out (exit 1 or 2) → release a lock you took, queue `merge (ready)` (`../fd-pr-babysit/pr_state.py queue <platform>:<repo path>#<number> "merge (ready)"`), announce it, and return without merging; the `fd-deliver` session runs it once it has the branch checked out. Release a lock you took on every path out: `../fd-deliver/checkout.py release <worktree> --token <token>`.
+   - Preconditions: the PR is checked out, as `../fd-refs/shared-checkout.md` says. This skill never switches branches: in a `fd-deliver` task another unit's branch may be checked out. `<worktree>` is the ledger's `worktree` under `--task-slug`, else this checkout's root. Unless `--lock-token` names the lock already held, take it first: `../fd-deliver/checkout.py lock <worktree> --for fd-pr-merge:<number> --pr <number>`. Then `../fd-deliver/checkout.py checked-out <worktree> <source_branch> --token <token> --sync`; when it says the branch moved, read the PR again and re-check the conditions on the new head. The lock held elsewhere (exit 3), or not checked out (exit 1 or 2) → release a lock you took, queue `merge (ready)` (`../fd-pr-babysit/pr_state.py queue <platform>:<repo path>#<number> "merge (ready)"`), announce it, and return without merging; the `fd-deliver` session runs it once it has the branch checked out. Release a lock you took on every path out: `../fd-deliver/checkout.py release <worktree> --token <token>`.
    - **Scope the risk first: intersect the two changed-file sets.** `merge-tree` only finds *textual*
      conflicts, and the dangerous ones are semantic — `CLEAN` + approved + green and still wrong.
      ```bash
@@ -168,7 +168,7 @@ CI passed on the source alone; a semantic conflict with the current target can s
 Read `refs/conflict-resolution.md` and follow it. After it returns, **do not merge this cycle** — return so the caller re-verifies against the new pipeline next cycle.
 
 ## Phase 4: Capture learnings (self-educate)
-Once the merge lands or returns not-ready, ask whether anything about how this ran warrants a durable edit. Usually nothing does: say so in a line, and never invent one. When something does, route and apply it as `../fd-deliver/refs/self-educate.md` says. Then log the run as `../fd-usage-insights/refs/run-log.md` says, except a not-ready return where no rule changed the outcome and nothing slipped: this skill is called speculatively every cycle.
+Once the merge lands or returns not-ready, ask whether anything about how this ran warrants a durable edit. Usually nothing does: say so in a line, and never invent one. When something does, route and apply it as `../fd-refs/self-educate.md` says. Then log the run as `../fd-refs/run-log.md` says, except a not-ready return where no rule changed the outcome and nothing slipped: this skill is called speculatively every cycle.
 
 What recurs at this stage: a merge condition the platform reports differently than expected; a strategy the repo enforces; a semantic conflict the local pre-merge check caught — or missed, which is the one actually worth encoding.
 

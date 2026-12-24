@@ -26,7 +26,7 @@ The skill's own folder is the base dir for the paths below.
 
 | Source | Written by | Shows |
 |---|---|---|
-| `~/.agents/local/state/run-log.jsonl` | each skill, at the end of a run (`refs/run-log.md`) | the rules that changed what a run did, and what slipped past |
+| `~/.agents/local/state/run-log.jsonl` | each skill, at the end of a run (`../fd-refs/run-log.md`) | the rules that changed what a run did, and what slipped past |
 | `~/.agents/local/state/review-passes.jsonl` | `fd-self-review` | which review passes applied, what each raised and kept |
 | Claude Code transcripts | the harness | how often each skill ran, in how many sessions, and the tokens spent under it |
 | the history of Flight Deck and its companion | `fd-land`, `fd-maintain` | lessons and trims landed per skill |
@@ -52,7 +52,7 @@ wrong, so a report never goes into Flight Deck or its companion, a commit or a P
    - **Where the tokens go**, when a skill's share is out of line with what it does.
    - **A skill that runs but doesn't log** is a gap in the evidence, not a finding about the skill:
      fix the logging first.
-3. Route each fix as `../fd-deliver/refs/self-educate.md` says, and say which you made. A cut goes
+3. Route each fix as `../fd-refs/self-educate.md` says, and say which you made. A cut goes
    through `fd-maintain`'s trim, which checks it with a second model.
 
 ## Sessions on an old copy
@@ -68,4 +68,4 @@ Code only.
 ## Capture learnings (self-educate)
 
 Ask once whether the run warrants a durable edit; usually not, said in a line. Then log the run
-as `refs/run-log.md` says.
+as `../fd-refs/run-log.md` says.
