@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Append one skill run to the run log, `~/.agents/local/state/run-log.jsonl`.
 
-What counts as a hit or a miss is in `refs/run-log.md`. This only writes the line, so every skill
+What counts as a hit or a miss is in `../fd-refs/run-log.md`. This only writes the line, so every skill
 writes the same format.
 
 Usage:

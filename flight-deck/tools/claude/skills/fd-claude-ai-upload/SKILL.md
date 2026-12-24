@@ -86,4 +86,4 @@ only the new build has shows the scan passed.
 
 The page is the fragile part. When a step behaved differently from what's written here, fix the
 step, or `package.py` when it's the archive that has to change, and say what changed. Then log the
-run as the `fd-usage-insights` skill's `refs/run-log.md` says.
+run as `../fd-refs/run-log.md` says.

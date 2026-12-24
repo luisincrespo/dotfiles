@@ -3,9 +3,9 @@
 without one.
 
 An `fd-deliver` task keeps every unit's branch in one worktree, so several PRs are babysat while one
-branch is checked out (`refs/shared-checkout.md` says why). Whoever changes the checkout takes its
-lock first; work that needs a PR's files runs only while that PR's branch is checked out and clean;
-and a branch is merged forward with its base without touching the checkout at all.
+branch is checked out (`../fd-refs/shared-checkout.md` says why). Whoever changes the checkout takes
+its lock first; work that needs a PR's files runs only while that PR's branch is checked out and
+clean; and a branch is merged forward with its base without touching the checkout at all.
 
 Usage:
     checkout.py lock <worktree> --for <skill>:<pr or task> [--pr <number>]
@@ -160,8 +160,8 @@ def fetch(repo: str, *branches: str) -> subprocess.CompletedProcess:
 
 
 def checked_out(worktree: str, branch: str, token: Optional[str], sync: bool) -> tuple[int, str]:
-    """Whether a PR counts as checked out (`refs/shared-checkout.md`), and with `sync`, bring it to
-    origin's head: fast-forward, else merge, never rebase.
+    """Whether a PR counts as checked out (`../fd-refs/shared-checkout.md`), and with `sync`, bring
+    it to origin's head: fast-forward, else merge, never rebase.
 
     It counts when the branch is checked out there, the tree is clean (untracked files included,
     since `git add -A` would commit them and `worktree remove --force` would destroy them) and no

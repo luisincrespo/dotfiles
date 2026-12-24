@@ -170,7 +170,7 @@ Only for a **ready** PR, stacked or not; a draft gets its request when it's mark
 Then, after Step 8, **return to the caller**; don't loop or babysit. `fd-deliver` (or the user) hands off to `fd-pr-babysit` next.
 
 ## Step 8: Capture learnings (self-educate)
-Once the PR is open, ask whether anything about how this ran warrants a durable edit. Usually nothing does: say so in a line, and never invent one. When something does, route and apply it as `../fd-deliver/refs/self-educate.md` says. Then log the run as `../fd-usage-insights/refs/run-log.md` says, whether or not there was anything to capture.
+Once the PR is open, ask whether anything about how this ran warrants a durable edit. Usually nothing does: say so in a line, and never invent one. When something does, route and apply it as `../fd-refs/self-educate.md` says. Then log the run as `../fd-refs/run-log.md` says, whether or not there was anything to capture.
 
 What recurs at this stage: a template section filled or dropped wrongly; a title or summary convention the user corrected; where a repo actually keeps its template, or which one it picks for a given path.
 

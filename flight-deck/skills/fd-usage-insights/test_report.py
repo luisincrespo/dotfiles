@@ -46,6 +46,20 @@ class RunLogTest(unittest.TestCase):
         # Assert
         self.assertIn("`fd-self-review/passes/architecture.md` missed 2 times", text)
 
+    def test_misses_of_a_shared_file_count_together_across_its_move(self) -> None:
+        # Arrange
+        until = datetime(2026, 12, 25, tzinfo=timezone.utc)
+        at = until - timedelta(days=1)
+        runs = [{"_at": at, "skill": "fd-deliver", "misses": [{"by": "user", "should_have": name}]}
+                for name in ("fd-deliver/refs/ledger.md", "fd-refs/ledger.md")]
+
+        # Act
+        text = report.render(since=until - timedelta(days=7), until=until, only="", activity={},
+                             runs=runs, passes=[], edits={}, ours={})
+
+        # Assert
+        self.assertIn("`fd-refs/ledger.md` missed 2 times", text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -12,6 +12,7 @@ undocumented, so everything here reads it defensively and skips what it doesn't 
 
 import json
 import os
+import posixpath
 import re
 from dataclasses import dataclass
 from datetime import datetime
@@ -129,7 +130,9 @@ def loads_in(record: dict) -> list[SkillLoad]:
         if block.get("name") == "Skill" and tool_input.get("skill"):
             loads.append(SkillLoad(tool_input["skill"], "SKILL.md", at, "tool"))
         elif block.get("name") in _FILE_TOOLS:
-            found = _SKILL_FILE.search(str(tool_input.get("file_path", "")))
+            # A skill names a sibling's file as `../<sibling>/…`, and the path can keep the `..`.
+            path = posixpath.normpath(str(tool_input.get("file_path", "")))
+            found = _SKILL_FILE.search(path)
             if found:
                 if block["name"] != "Read":
                     how = "write"
@@ -138,7 +141,9 @@ def loads_in(record: dict) -> list[SkillLoad]:
                 loads.append(SkillLoad(found.group(1), found.group(2), at, how))
         elif block.get("name") == "Bash":
             for name, file in set(_SKILL_MENTION.findall(str(tool_input.get("command", "")))):
-                loads.append(SkillLoad(name, file, at, "mention"))
+                name, _, file = posixpath.normpath(f"{name}/{file}").partition("/")
+                if name != "..":
+                    loads.append(SkillLoad(name, file, at, "mention"))
     return loads
 
 

@@ -42,7 +42,7 @@ payload is *unconfirmed*: the guard ignores what isn't a shell command or a Laun
 Codex's docs say its `PreToolUse` doesn't intercept every shell call yet, so `fd-pr-merge` and
 `fd-pr-babysit`'s own checks stay the freeze's main line, as everywhere.
 
-### What it lacks (`skills/fd-deliver/refs/harness.md` has each fallback)
+### What it lacks (`skills/fd-refs/harness.md` has each fallback)
 
 - **Starting a session**: `codex exec "<prompt>"` runs one headless; `codex exec resume` continues.
   Use it where a skill says `claude --bg`.

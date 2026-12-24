@@ -34,6 +34,7 @@ ARCHITECTURE_PASS = "skills/fd-self-review/passes/architecture.md"
 DOCS_PASS = "skills/fd-self-review/passes/docs.md"
 WRITTEN_DOCS_PASS = "skills/fd-self-review/passes/written-docs.md"
 PASS_NAMES_MIGRATION = "0010-pass-names"
+SHARED_FILES_MIGRATION = "0011-shared-files"
 SHIPPED_TYPESCRIPT = """- **Strict equality**: `!== undefined`, not `!= null`.
 - **No non-null assertions**, and no `void`-operator fire-and-forget.
 - **Interfaces and props**: required members before optional ones, and `readonly` props."""
@@ -623,6 +624,22 @@ class AdoptTest(unittest.TestCase):
         self.assertEqual((self.private / conventions / "typescript.md").read_text(), "mine")
         self.assertFalse((self.private / conventions / "react.md").exists())
         self.assertEqual((self.public / conventions / "typescript.md").read_text(), "upstream's")
+
+    def test_an_edited_file_the_skills_share_becomes_the_companions_own_copy(self) -> None:
+        # Arrange
+        write(self.public, "skills/fd-refs/ledger.md", "upstream's")
+        commit(self.public, "shared")
+        write(self.public, "skills/fd-refs/ledger.md", "mine")
+
+        # Act
+        with self.adopting():
+            code = fd.adopt(["skills/fd-refs/ledger.md"])
+
+        # Assert
+        self.assertEqual(code, 0)
+        self.assertEqual((self.private / "skills/fd-refs/ledger.md").read_text(), "mine")
+        self.assertFalse((self.private / "skills/fd-refs/refs").exists())
+        self.assertEqual((self.public / "skills/fd-refs/ledger.md").read_text(), "upstream's")
 
     def test_an_edited_skill_becomes_an_addition_in_its_yours_file(self) -> None:
         # Arrange
@@ -2028,6 +2045,99 @@ class MigrateTest(unittest.TestCase):
                          "Re-run ~/.claude/skills/fd-self-review/passes/architecture.md.\n")
 
 
+    def test_the_companions_copy_of_a_shared_file_moves_and_what_names_it_follows(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        write(self.private, "skills/fd-deliver/refs/harness.md", "# Mine\n")
+        write(self.private, "skills/fd-own/refs/yours.md", "Do as `../fd-deliver/refs/ledger.md` says.\n")
+        commit(self.private, "mine")
+        skill = self.local / "skills" / "acme" / "deploy" / "SKILL.md"
+        notes = self.local / "state" / "roles" / "web" / "lead" / "notes.md"
+        for path in (skill, notes):
+            write(path.parent, path.name, "See ~/.claude/skills/fd-usage-insights/refs/run-log.md\n")
+
+        # Act
+        stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        self.assertEqual(stuck, [])
+        self.assertFalse((self.private / "skills/fd-deliver").exists())
+        self.assertEqual(sh(self.private, "show", "HEAD:skills/fd-refs/harness.md"), "# Mine\n")
+        self.assertEqual(sh(self.private, "show", "HEAD:skills/fd-own/refs/yours.md"),
+                         "Do as `../fd-refs/ledger.md` says.\n")
+        self.assertEqual({path.read_text() for path in (skill, notes)},
+                         {"See ~/.claude/skills/fd-refs/run-log.md\n"})
+        self.assertEqual(sh(self.private, "status", "--short"), "")
+        self.assertIn(SHARED_FILES_MIGRATION, self.ran())
+
+    def test_only_a_machine_set_up_before_the_shared_files_moved_hears_of_its_sessions(self) -> None:
+        # Arrange: a new machine; one that only ever ran the installer; one that ran migrations, then
+        # the installer by hand after pulling this.
+        earlier = {"0001-fd-prefix": "2026-01-01T00:00:00+00:00"}
+        cases = [({}, ()), ({}, ("fd-deliver",)), (earlier, ("fd-deliver", "fd-refs"))]
+        said = []
+
+        # Act
+        for number, (ran, installed) in enumerate(cases):
+            home = Path(self.tmp.name) / f"home-{number}"
+            for name in installed:
+                (home / ".claude" / "skills" / name).mkdir(parents=True)
+            fd.save_machine_state(self.local, {"migrations": ran})
+            report = fd.Report()
+            with mock.patch.object(fd, "HOME", home), \
+                    mock.patch.object(fd, "listed_sessions", return_value=[session("area-a")]):
+                fd.migrate(False, report)
+            said.append(any(SHARED_FILES_MIGRATION in step and "area-a" in step
+                            for step in report.next_steps))
+
+        # Assert
+        self.assertEqual(said, [False, True, True])
+
+    def test_a_moved_copy_older_than_upstreams_changes_is_told_once_with_how_to_compare(self) -> None:
+        # Arrange: upstream moved both files, one as it was and one with an edit.
+        self.past_the_skill_rename()
+        public = Path(self.tmp.name) / "upstream"
+        subprocess.run(["git", "init", "--quiet", str(public)], check=True)
+        body = "".join(f"line {n}\n" for n in range(20))
+        for name in ("ledger", "harness"):
+            write(public, f"skills/fd-deliver/refs/{name}.md", f"# {name}\n{body}")
+            write(self.private, f"skills/fd-deliver/refs/{name}.md", "# Mine\n")
+        commit(public, "first", when=-300)
+        commit(self.private, "mine", when=-200)
+        (public / "skills/fd-refs").mkdir()
+        sh(public, "mv", "skills/fd-deliver/refs/ledger.md", "skills/fd-deliver/refs/harness.md",
+           "skills/fd-refs/")
+        write(public, "skills/fd-refs/ledger.md", f"# ledger\n{body}a new rule\n")
+        commit(public, "move", when=-100)
+        report = fd.Report()
+
+        # Act
+        with mock.patch.object(fd, "PUBLIC", public):
+            stuck = fd.migrate(False, report)
+
+        # Assert
+        behind = [step for step in report.next_steps if "predates" in step]
+        self.assertEqual(stuck, [])
+        self.assertEqual(["your copy of skills/fd-refs/ledger.md predates 1 upstream" in step
+                          for step in behind], [True])
+
+    def test_a_companion_file_with_a_name_that_isnt_utf_8_doesnt_stop_the_move(self) -> None:
+        # Arrange
+        self.past_the_skill_rename()
+        with open(os.path.join(os.fsencode(self.private), b"caf\xe9.txt"), "w", encoding="utf-8") as file:
+            file.write("mine\n")
+        write(self.private, "skills/fd-own/refs/yours.md", "Do as `../fd-deliver/refs/ledger.md` says.\n")
+        commit(self.private, "mine")
+
+        # Act
+        stuck = fd.migrate(False, fd.Report())
+
+        # Assert
+        self.assertEqual(stuck, [])
+        self.assertEqual((self.private / "skills/fd-own/refs/yours.md").read_text(),
+                         "Do as `../fd-refs/ledger.md` says.\n")
+
+
 class FakeSessions(ops.Sessions):
     """A harness that lists the sessions it's given and records what's done to them."""
 
@@ -2426,7 +2536,7 @@ class FolderMoveTest(unittest.TestCase):
             stuck = fd.migrate(False, report)
 
         # Assert
-        self.assertEqual((stuck, report.next_steps), ([], []))
+        self.assertEqual((stuck, [step for step in report.next_steps if self.MIGRATION in step]), ([], []))
         self.assertFalse((fresh / "bin").exists())
 
     def test_a_checkout_from_before_the_move_counts_though_the_installer_moved_every_link(self) -> None:
@@ -2442,7 +2552,7 @@ class FolderMoveTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(stuck, [])
-        self.assertEqual(["area-a" in step for step in report.next_steps], [True])
+        self.assertEqual(["area-a" in step for step in report.next_steps if self.MIGRATION in step], [True])
 
     def clone(self) -> Path:
         """@returns a clone of the repo, whose upstream is the repo's branch."""

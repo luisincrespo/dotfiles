@@ -42,6 +42,8 @@ LIVE_STATES = {"working", "blocked"}
 SAME_EDIT = timedelta(seconds=60)
 """How long after a session's own write a file's change time can land: the transcript records the
 call just before the file is written."""
+SHARED_FOLDER = "fd-refs"
+"""The files the skills share. It's no skill, so a session has an old copy only of one it read."""
 _SKILL_FILE = re.compile(r"(?:^|/)skills/([^/]+)/(.+)$")
 
 
@@ -78,14 +80,16 @@ def stale_files(
     @param changed: each changed file with when it changed, as `changed_files` keys them.
     @param started_at: when the session started, which is when it read the rules file.
     @returns the changed files of skills it touched before the change and hasn't refreshed since,
-        sorted; plus `AGENTS.md` when it started before that changed.
+        and the shared files it read then, sorted; plus `AGENTS.md` when it started before that changed.
     """
     first_touch: dict[str, datetime] = {}
     current_until: dict[str, datetime] = {}
     shell_named: dict[str, list[datetime]] = {}
     for load in loads:
-        first_touch[load.skill] = min(load.at, first_touch.get(load.skill, load.at))
         key = f"{load.skill}/{load.file}"
+        # A command that names the folder, or a pattern in it, may have read any file there.
+        touched = key if load.skill == SHARED_FOLDER and load.file.endswith(".md") else load.skill
+        first_touch[touched] = min(load.at, first_touch.get(touched, load.at))
         if load.how in WHOLE:
             until = load.at + (SAME_EDIT if load.how == "write" else timedelta(0))
             current_until[key] = max(until, current_until.get(key, until))
@@ -94,7 +98,9 @@ def stale_files(
     stale = []
     for key, at in changed.items():
         skill = key.split("/", 1)[0]
-        if key == RULES_FILE or skill not in first_touch or first_touch[skill] >= at:
+        touches = [first_touch[name] for name in ((skill, key) if skill == SHARED_FOLDER else (skill,))
+                   if name in first_touch]
+        if key == RULES_FILE or not touches or min(touches) >= at:
             continue
         if key in current_until and current_until[key] >= at:
             continue

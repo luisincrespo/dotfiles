@@ -30,7 +30,7 @@ below applies to it as to a project's role, except where it says otherwise.
 
 The skill's own folder is the base dir for the relative paths below. It names Claude Code's tools
 for starting, listing and messaging sessions, and for wakeups and monitors;
-`../fd-deliver/refs/harness.md` says what each becomes where the harness has none. Without
+`../fd-refs/harness.md` says what each becomes where the harness has none. Without
 messaging, routing goes to the role's inbox or through the user, and a fresh restart becomes the
 user starting a new session with `/fd-own <project> <role>`.
 
@@ -261,11 +261,11 @@ stops.
 ## Capture learnings (self-educate)
 
 After an adoption, a restart, or a duty that went wrong, ask whether it taught something durable.
-Usually not: say so in a line. Route it as `../fd-deliver/refs/self-educate.md` says. What recurs:
+Usually not: say so in a line. Route it as `../fd-refs/self-educate.md` says. What recurs:
 the notes missed something a restart needed (add it to Step 4's shape), a question routed to the
 wrong role (fix the roster's `owns`), a duty's procedure that belongs in its project skill.
 
-Log each request handled and each duty run as `../fd-usage-insights/refs/run-log.md` says, skipping
+Log each request handled and each duty run as `../fd-refs/run-log.md` says, skipping
 the ones where no rule bit and nothing slipped.
 
 ## Hard constraints

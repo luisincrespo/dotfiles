@@ -91,7 +91,7 @@ The babysit stage of the `fd-deliver` pipeline (creation is `fd-pr-open`, mergin
 
 - `<mr-ref>`: URL, `!123`/`#123`, or branch name. Default: current branch.
 - `--task-slug <slug>`: the `fd-deliver` task this unit belongs to (passed through to `fd-pr-merge`). Omit when standalone.
-- `--lock-token <token>`: the checkout lock the caller holds (`../fd-deliver/refs/shared-checkout.md`); a lock naming it counts as yours. Set by `fd-deliver` when it runs queued work.
+- `--lock-token <token>`: the checkout lock the caller holds (`../fd-refs/shared-checkout.md`); a lock naming it counts as yours. Set by `fd-deliver` when it runs queued work.
 - `--once`: run one cycle, no auto-loop.
 - `--interval <time>`: fixed polling interval (e.g. `5m`). Default: dynamic pacing (~270s while CI runs, ~1200s idle).
 - `--_looped`: internal flag — never pass manually.
@@ -120,7 +120,7 @@ The babysit stage of the `fd-deliver` pipeline (creation is `fd-pr-open`, mergin
 
 **This skill never switches branches.** A `fd-deliver` task keeps every unit's branch in one worktree,
 and the `fd-deliver` session's agents check out whichever one they're changing, so this PR's branch is
-often not the one checked out. Read `../fd-deliver/refs/shared-checkout.md` (from this skill's folder)
+often not the one checked out. Read `../fd-refs/shared-checkout.md` (from this skill's folder)
 once per session. Phase 0.4b derives `checked_out`; every phase that changes files runs only when
 it holds, and otherwise queues the work in `state.needs_checkout` for whoever has the checkout.
 The rest (CI, comments, replies, the title and description, keeping the branch current) runs
@@ -128,7 +128,7 @@ regardless.
 
 ## Phase -1: Auto-wrap in /loop
 
-If args contain `--_looped` or `--once` → skip to Phase 0. Otherwise invoke `Skill(loop)` with `[<interval>] /fd-pr-babysit <mr-ref> [--task-slug <slug>] --_looped` and return without running this cycle. A harness with no `loop` and no self-paced wakeup (`../fd-deliver/refs/harness.md`) runs this cycle as `--once` instead, and ends the turn with when the next check is due and the command that runs it: nothing watches between turns, so don't say it's watching.
+If args contain `--_looped` or `--once` → skip to Phase 0. Otherwise invoke `Skill(loop)` with `[<interval>] /fd-pr-babysit <mr-ref> [--task-slug <slug>] --_looped` and return without running this cycle. A harness with no `loop` and no self-paced wakeup (`../fd-refs/harness.md`) runs this cycle as `--once` instead, and ends the turn with when the next check is due and the command that runs it: nothing watches between turns, so don't say it's watching.
 
 **Monitor signature — poll the signal, not the churn.** When `loop` arms a Monitor for the MR/PR,
 build its change signature from: `state`, `is_draft`, `reviewDecision`, `head_sha`, the **names** of
@@ -180,7 +180,7 @@ ledger owns it. Give that work its own loop or monitor.
 
 **Under a task (`--task-slug`), check first that this session still holds it**:
 `../fd-deliver/ledger.py hold <ledger>` (`<ledger>` is `<repo-with-slashes-as-dashes>-<task-slug>`),
-as `../fd-deliver/refs/ledger.md` *Holding a task* says. Held by another session → stand down as it
+as `../fd-refs/ledger.md` *Holding a task* says. Held by another session → stand down as it
 says (this loop and this PR's Monitor included) and return; any other exit but 0 → as that file
 says too. Skip the check when this turn already ran it for the task (`fd-deliver`'s loop, or its
 queued checkout work, calling this cycle): it pulls the shared state each time. A cycle that
@@ -391,7 +391,7 @@ Runs every cycle. Read `refs/storybook-screenshots.md` (Step 7) for the sizing a
 - Otherwise invoke `Skill(fd-pr-merge)` with `<mr-ref>` (this MR/PR), `--task-slug <slug>` if set and `--lock-token <token>` (the checkout lock you hold), and take any `merge (ready)` item off the queue (`pr_state.py done <pr> "merge (ready)"`). It re-verifies every condition and either merges (→ `fd-post-merge-cleanup`) or returns "not ready — keep watching." A "needs the user's call" return (its automated reviewers disagree) goes in this cycle's batch as a question about this PR, asked once; while it's unanswered, the skip above holds. Either way this cycle ends; `/loop` re-checks next cycle (Phase 0.3 catches a successful merge and stops the loop).
 
 ## Phase 5: Capture learnings (self-educate)
-Once the PR hands off or you stop polling, ask whether anything about how this ran warrants a durable edit. Usually nothing does: say so in a line, and never invent one. When something does, route and apply it as `../fd-deliver/refs/self-educate.md` says. Then log the run as `../fd-usage-insights/refs/run-log.md` says, whether or not there was anything to capture.
+Once the PR hands off or you stop polling, ask whether anything about how this ran warrants a durable edit. Usually nothing does: say so in a line, and never invent one. When something does, route and apply it as `../fd-refs/self-educate.md` says. Then log the run as `../fd-refs/run-log.md` says, whether or not there was anything to capture.
 
 What recurs at this stage: a CI failure class that was safely auto-fixable — or looked it and wasn't; a bot whose comments are noise (→ `bot_noise_body_markers_extra`) or a reviewer worth auto-addressing (→ `ai_reviewer_usernames_*`); a sync or conflict pattern that keeps recurring.
 

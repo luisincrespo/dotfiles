@@ -34,7 +34,7 @@ The guard answers `{"permission": "deny"}` and exits 2, which Cursor reads as a 
 the message fields' names are *unconfirmed*, the exit code isn't. Any other failure lets the command
 run, so `fd-pr-merge` and `fd-pr-babysit`'s own checks stay the freeze's main line.
 
-## What it lacks (`skills/fd-deliver/refs/harness.md` has each fallback)
+## What it lacks (`skills/fd-refs/harness.md` has each fallback)
 
 - **Starting a session**: `agent -p "<prompt>" --force` runs one headless (`--force` lets it write).
 - **Wakeups and monitors**: none locally. Automations run cloud agents on a schedule or an event.

@@ -60,6 +60,8 @@ companion:
 
 - a lesson for a skill → that skill's `refs/yours.md`, created if it's missing: the skill reads it
   after its own file, and it wins where they disagree;
+- a lesson for a file the skills share (`skills/fd-refs/`) → the companion's own copy of that file,
+  made the same way as a taste file's, since no skill reads a `refs/yours.md` there;
 - the user's taste → the companion's copy of that personal-layer file, made by copying the
   platform's first when there's none;
 - a rule → the companion's `AGENTS.yours.md`, which the installer adds after the platform's rules.

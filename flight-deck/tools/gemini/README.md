@@ -27,7 +27,7 @@ key by key, as Claude Code's settings are. `--uninstall` removes the links but l
 does), and that a hook command runs through a shell, which the `[ ! -e … ] ||` guard needs. A
 LaunchDarkly tool isn't hooked: under a rollout hold, only the skills hold it.
 
-## What it lacks (`skills/fd-deliver/refs/harness.md` has each fallback)
+## What it lacks (`skills/fd-refs/harness.md` has each fallback)
 
 - **Starting a session**: `gemini -p "<prompt>"` runs one headless; `gemini -r latest` resumes.
 - **Wakeups, monitors, scheduling, messaging**: none. Each watch runs one cycle per turn, and roles'

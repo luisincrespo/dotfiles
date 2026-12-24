@@ -59,7 +59,7 @@ and Step 5 trims only what's theirs there, a skill's `refs/yours.md` or `AGENTS.
 `Skill(loop)` with `/fd-maintain --_looped`, then continue below; the loop re-enters this skill each
 round. Changes land here from other sessions amending a skill after their own task, on no schedule
 anyone announces, so a one-shot run only lands what happened to be pending when someone remembered
-to ask. A harness with no `loop` (`../fd-deliver/refs/harness.md`) gets a single round: say so, and
+to ask. A harness with no `loop` (`../fd-refs/harness.md`) gets a single round: say so, and
 that the user or a scheduler runs the next.
 
 ### Pacing, when watching
@@ -76,7 +76,7 @@ fails on one not fetched yet too). Not the remote-tracking ref: any session's `g
 without pulling, which hides the change, and this session's own pushes are in `HEAD` already. When
 one moves, run a round then rather than at the wakeup: `fd-land` pulls what came in, catches this
 machine up, and tells the sessions. Say in the round's summary what came in. A harness with no
-background commands (`../fd-deliver/refs/harness.md`) only fetches at each round's start.
+background commands (`../fd-refs/harness.md`) only fetches at each round's start.
 
 **Re-arm on every turn, not just loop turns.** The wakeup is scheduled by the turn that ends a
 round, and an interactive exchange replaces that turn — so a conversation silently ends the
@@ -97,7 +97,7 @@ least re-read the step you're about to act on.
 ## Step 1 — Fold the inboxes
 
 **Lessons.** Sessions don't edit Flight Deck: each leaves what it learned as a `*-lesson-*.md`
-note in this role's `inbox/`. Write each one in as `../fd-deliver/refs/self-educate.md` says (*For
+note in this role's `inbox/`. Write each one in as `../fd-refs/self-educate.md` says (*For
 the Air Boss*), with nothing from the job and no examples in what lands publicly, then delete the
 note. One that's consequential waits for the user's OK, and stays until then.
 
@@ -137,9 +137,9 @@ so a later round asks only for a newer one. Only the user's go-ahead starts it.
 ## Step 4 — Capture learnings (self-educate)
 
 Ask once whether the round warranted a durable edit to the upkeep itself. "Nothing to capture" is
-the usual answer. Route it as `../fd-deliver/refs/self-educate.md` says, and make the edit yourself
+the usual answer. Route it as `../fd-refs/self-educate.md` says, and make the edit yourself
 unless it needs the user (see `## Deciding without asking`). Then log the round as
-`../fd-usage-insights/refs/run-log.md` says when it folded in or trimmed something.
+`../fd-refs/run-log.md` says when it folded in or trimmed something.
 
 ## Step 5 — Trim (the counterweight to self-educate)
 
@@ -206,6 +206,6 @@ summary, so they're reviewed after the fact rather than approved in advance. Tha
 the second opinion clears, and whatever `fd-land` already leaves to you.
 
 Bring a change to the user first only when it's big, or consequential as
-`../fd-deliver/refs/self-educate.md` defines it. `fd-land` already flags anything that
+`../fd-refs/self-educate.md` defines it. `fd-land` already flags anything that
 should stay private, and its hard constraints hold here too: never `--no-verify`, and stop on a
 merge conflict.

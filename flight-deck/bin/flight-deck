@@ -77,6 +77,10 @@ BIN_LINK = HOME / ".local" / "bin" / "flight-deck"
 MIGRATIONS = PUBLIC / "migrations"
 SKILL_ROOTS = ("skills", "tools/claude/skills")
 
+SHARED_FILES = "skills/fd-refs/"
+"""What the skills read that no one skill owns. It's no skill, so it has no `refs/yours.md`: a user's
+change to one is their own copy of it."""
+
 PERSONAL_LAYER = (
     "skills/fd-my-voice/refs/principles.md",
     "skills/fd-pr-review/refs/style.md",
@@ -150,17 +154,21 @@ def out(repo: Path, *args: str) -> str:
     return git(repo, *args).stdout.strip()
 
 
-def commits_changing(repo: Path, *args: str) -> list[tuple[str, int]]:
+def commits_changing(repo: Path, *args: str, renames: bool = True) -> list[tuple[str, int]]:
     """@returns each commit `git log` lists for the arguments that changed a file its pathspecs
     name, newest first, with its commit time. A move that only took the file, as it was, into the
     folder `repo` is in, such as the platform's into its own, isn't a change; a rename, or a move
-    that also edited it, is."""
+    that also edited it, is.
+
+    @param renames: count a rename that left the file as it was.
+    """
     prefix = out(repo, "rev-parse", "--show-prefix")
     run = git(repo, "log", "-M", "--name-status", "--format=%x01%H %ct", *args)
     found = []
     for block in run.stdout.split("\x01")[1:] if run.returncode == 0 else []:
         head, *entries = block.strip().splitlines()
-        if any(entry and not folder_move(entry, prefix) for entry in entries):
+        if any(entry and not folder_move(entry, prefix) and (renames or not entry.startswith("R100"))
+               for entry in entries):
             sha, when = head.split()
             found.append((sha, int(when)))
     return found
@@ -391,7 +399,7 @@ class Context:
     git is backed up before it's changed.
     """
 
-    def __init__(self, check: bool = False) -> None:
+    def __init__(self, check: bool = False, caught_up_before: bool = False) -> None:
         self.public = PUBLIC
         private = private_root()
         self.private = private if is_repo(private) else None
@@ -401,6 +409,8 @@ class Context:
         self.home = HOME
         self.check = check
         """Only finding out whether there's work: nothing is run, not even a read of the sessions."""
+        self.caught_up_before = caught_up_before
+        """Whether an earlier run recorded migrations here, so this machine isn't a new one."""
         self.backups = HOME / ".agents" / ".flight-deck-backup" / datetime.now().strftime("%Y%m%d-%H%M%S")
         self.touched: dict[Path, set[str]] = {}
         self._sessions: Optional[tuple] = None
@@ -557,6 +567,18 @@ class Context:
         made and couldn't commit."""
         self.touched.setdefault(repo, set()).update(rels)
 
+    def move_files(self, moves: dict[str, str], pointed: Callable[[str, str], str],
+                   message: str) -> list[Step]:
+        """Plan for platform files that moved: move the companion's own copies of them, so each
+        still replaces the platform's, point the companion's links at the new paths, and commit that.
+
+        @param moves: each file's old path to its new one, from the platform's folder.
+        @param pointed: gives a file's text with its links to the old paths changed to the new ones,
+            from the text and the file's path in the companion.
+        @param message: the commit's message.
+        """
+        return CompanionMove(self, moves, pointed, message).steps()
+
     def commit(self, repo: Path, message: str) -> None:
         """Commit what this migration changed in the repo, and nothing else staged there."""
         paths = sorted(self.touched.get(repo, set()))
@@ -572,6 +594,172 @@ class Context:
         run = git(repo, "commit", "--quiet", "-m", message, "--", *paths)
         if run.returncode != 0:
             raise RuntimeError((run.stderr or run.stdout).strip()[-400:])
+
+
+@dataclass
+class CompanionMove:
+    """Platform files that moved, followed in the user's companion (`Context.move_files`)."""
+
+    ctx: Context
+    moves: dict[str, str]
+    pointed: Callable[[str, str], str]
+    message: str
+
+    def steps(self) -> list[Step]:
+        """@returns the steps that move the companion's copies and its links to them, or the one the
+        user must take first."""
+        ctx, folder = self.ctx, self.ctx.private_folder
+        if not folder.is_dir():
+            return []
+        moving = {old: new for old, new in self.moves.items() if (folder / old).is_file()}
+        both = [f"{old} and {new}" for old, new in moving.items() if (folder / new).exists()]
+        if both:
+            return [ctx.ask(f"your companion has both {'; '.join(both)}: fold what you want of the old "
+                            "one into the new and delete the old, then run `flight-deck migrate`")]
+        private = ctx.private
+        if private is None:
+            # The installer reads the folder, a repo or not, so a copy left there runs beside the
+            # platform's file; and with nothing to commit to, the user moves it.
+            links = self.linking(ctx.text_files(folder), folder)
+            if not (moving or links):
+                return []
+            todo = [f"rename {old} to {new}" for old, new in moving.items()] + \
+                [f"point {rel} at the new paths" for rel in sorted(links) if rel not in moving]
+            return [ctx.ask("your companion folder, which isn't a git repo, has files under their old "
+                            f"names: {'; '.join(todo)}, then run `flight-deck migrate`")]
+        links = self.linking(self.files(private), private)
+        edits = ctx.local_edits(private)
+        leftover, edited = self.left_uncommitted(private, edits)
+        if edited:
+            return [ctx.ask(f"your companion has {', '.join(edited)} changed by an earlier run and not "
+                            "committed, with edits since: commit them, then run `flight-deck migrate`")]
+        # The earlier run's own changes aren't the user's edits, even where links are left to point.
+        dirty = sorted(rel for rel in {*moving, *links} if rel in edits and rel not in leftover)
+        if dirty:
+            return [ctx.ask(f"your companion has uncommitted edits in {', '.join(dirty)}, which this "
+                            "changes: commit them, so the change carries them, then run "
+                            "`flight-deck migrate`")]
+        if not (moving or links or leftover):
+            return []
+
+        tracked = self.listed(private, "--", *moving) if moving else set()
+
+        def move() -> None:
+            for old, new in moving.items():
+                (private / new).parent.mkdir(parents=True, exist_ok=True)
+                if old in tracked:
+                    ctx.git_mv(private, old, new)
+                else:
+                    # A copy git ignores, kept out of the repo on purpose: moved, and left out of it.
+                    (private / old).rename(private / new)
+                for emptied in (private / old).parents:
+                    # The installer overlays any companion folder there is on its skill, empty or not.
+                    if emptied == private or any(emptied.iterdir()):
+                        break
+                    emptied.rmdir()
+            for rel, text in links.items():
+                ctx.write(private, moving.get(rel, rel), text)
+            ctx.touch(private, *leftover)
+
+        relinked = sorted(set(links) - set(moving))
+        done = [f"moved {old} to {new}" for old, new in moving.items()] + \
+            ([f"pointed {', '.join(relinked)} at the new paths"] if relinked else []) + \
+            (["finished what an earlier run left uncommitted"] if leftover else [])
+        return [ctx.auto(f"companion: {'; '.join(done)}", move),
+                ctx.auto("companion: committed that (not pushed)",
+                         lambda: ctx.commit(private, self.message)),
+                *self.outdated(private, {old: new for old, new in self.moves.items()
+                                         if old in moving or old in leftover})]
+
+    def outdated(self, private: Path, moved: dict[str, str]) -> list[Step]:
+        """@returns what to tell the user of each copy moved that upstream has changed the file under
+        since. Said here because the move's own commit is newer than those changes, so `shadowed`,
+        which goes by the copy's last commit, no longer finds them."""
+        steps = []
+        for old, new in moved.items():
+            committed_at = out(private, "log", "-1", "--format=%ct", "--", old)
+            since = int(committed_at) if committed_at else last_change(private, old, [])
+            paths = (old, new, f":(top){old}")
+            newer = [sha for sha, when in commits_changing(PUBLIC, "--", *paths, renames=False)
+                     if since is not None and when > since]
+            if newer:
+                shown = " ".join(f"'{path}'" for path in paths)
+                steps.append(self.ctx.tell(
+                    f"your copy of {new} predates {len(newer)} upstream commit(s) to it, which you "
+                    f"don't get while it's there. Compare: `git -C {PUBLIC} log -p "
+                    f"{newer[-1][:12]}^..HEAD -- {shown}`"))
+        return steps
+
+    @staticmethod
+    def listed(private: Path, *args: str) -> set[str]:
+        """@returns the paths `git ls-files` lists for the arguments, whatever bytes a name holds."""
+        run = subprocess.run(["git", "-C", str(private), "ls-files", "-z", *args], capture_output=True)
+        return {name for name in os.fsdecode(run.stdout).split("\0") if name}
+
+    def files(self, private: Path) -> list[Path]:
+        """@returns the companion's text files that git doesn't ignore: one it ignores can't be
+        committed, and isn't the user's to have this change."""
+        listed = {private / name
+                  for name in self.listed(private, "--cached", "--others", "--exclude-standard")}
+        return [path for path in self.ctx.text_files(private) if path in listed]
+
+    def linking(self, paths: list[Path], root: Path) -> dict[str, str]:
+        """@returns the files that link to an old path, by their path from `root`, each with its text
+        once pointed at the new ones."""
+        found = {}
+        for path in paths:
+            rel = path.relative_to(root).as_posix()
+            text = path.read_text(encoding="utf-8")
+            changed = self.pointed(text, rel)
+            if changed != text:
+                found[rel] = changed
+        return found
+
+    def left_uncommitted(self, private: Path, edits: list[str]) -> tuple[list[str], list[str]]:
+        """@returns what an earlier run changed and couldn't commit, such as when a hook refused it,
+        and the files it moved that have been edited since.
+
+        Without this, running `flight-deck migrate` again, as the failure says to, would find nothing
+        left to move and record the migration with the move uncommitted. Only an edit that is exactly
+        the migration's counts: a file moved as it was, its links aside, or one whose only change is
+        its links. Any other edit is the user's, and stays out of the commit; a moved file edited
+        since, or one whose links are rewritten and that has other edits too, is theirs to commit.
+        """
+        ours, edited = [], []
+        for old, new in self.moves.items():
+            if old in edits and new in edits and not (private / old).exists() \
+                    and (private / new).is_file():
+                before = committed(private, old)
+                if before is not None and text_of(private / new) in (before, self.pointed(before, old)):
+                    ours += [old, new]
+                else:
+                    edited.append(new)
+        for rel in edits:
+            if rel in self.moves or rel in self.moves.values():
+                continue
+            before, now = committed(private, rel), text_of(private / rel)
+            if before is None or now is None or before == now or self.pointed(before, rel) == before:
+                continue
+            if self.pointed(before, rel) == now:
+                ours.append(rel)
+            elif self.pointed(now, rel) == now:
+                edited.append(rel)
+        return ours, edited
+
+
+def committed(repo: Path, rel: str) -> Optional[str]:
+    """@returns a file as the repo last committed it, or None when it hasn't."""
+    run = subprocess.run(["git", "-C", str(repo), "show", f"HEAD:{rel}"], capture_output=True,
+                         encoding="utf-8", errors="replace")
+    return run.stdout if run.returncode == 0 else None
+
+
+def text_of(path: Path) -> Optional[str]:
+    """@returns a file's text, or None when it isn't one."""
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
 
 
 def load_module(path: Path, name: str):
@@ -697,13 +885,14 @@ def migrate(dry: bool, report: Report, check: bool = False) -> list[str]:
     local = local_dir()
     state = machine_state(local)
     ran = state.setdefault("migrations", {})
+    caught_up_before = bool(ran)
     pending = []
     stale: dict[str, tuple[str, Step]] = {}
     for mid, path in migrations():
         if mid in ran:
             continue
         module = load_migration(path)
-        ctx = Context(check=check)
+        ctx = Context(check=check, caught_up_before=caught_up_before)
         try:
             steps = module.plan(ctx)
         except Exception as error:  # a migration's bug must not stop the rest of `start`
@@ -1419,8 +1608,9 @@ def keep_your_rules() -> str:
 def drift_in_platform(edits: list[str], report: Report) -> None:
     """Report edits in a platform the user doesn't maintain, each with how it moves to their layer."""
     taste = [p for p in edits if is_taste(p)]
-    skill = [p for p in edits if not is_taste(p) and skill_folder(p)]
-    other = [p for p in edits if p not in taste and p not in skill and p != "AGENTS.md"]
+    shared = [p for p in edits if p.startswith(SHARED_FILES)]
+    skill = [p for p in edits if p not in taste and p not in shared and skill_folder(p)]
+    other = [p for p in edits if p not in taste + shared + skill and p != "AGENTS.md"]
     if "AGENTS.md" in edits:
         report.needs_you.append("an edit to AGENTS.md, the platform's rules, which stay the "
                                 f"platform's. {keep_your_rules()}")
@@ -1429,6 +1619,11 @@ def drift_in_platform(edits: list[str], report: Report) -> None:
             f"your taste, edited in the platform's checkout: {', '.join(taste)}. "
             f"`flight-deck adopt {' '.join(taste)}` makes each your own copy in your companion, and "
             "restores the platform's")
+    if shared:
+        report.needs_you.append(
+            f"edits to files the platform's skills share: {', '.join(shared)}. `flight-deck adopt "
+            f"{' '.join(shared)}` makes each your own copy in your companion, which the skills read "
+            "instead, and restores the platform's")
     if skill:
         report.needs_you.append(
             f"edits to the platform's skills: {', '.join(skill)}. `flight-deck adopt "
@@ -1841,7 +2036,8 @@ def resume_paused(ops, session, titles: list[str], dry: bool, report: Report) ->
 def adopt(paths: list[str]) -> int:
     """Move local edits of the platform's files into the private companion, and restore the platform's.
 
-    A taste file becomes the companion's own copy at the same path, which replaces the platform's.
+    A taste file, or one the skills share, becomes the companion's own copy at the same path, which
+    replaces the platform's.
     An edit to a skill's file is kept as an addition in that skill's `refs/yours.md`, so the
     platform's later changes to the file still arrive; a new file in a skill moves as it is.
     """
@@ -1869,11 +2065,12 @@ def adopt(paths: list[str]) -> int:
             return 1
     for path in paths:
         tracked = bool(out(PUBLIC, "ls-files", "--", path))
-        if is_taste(path) or not tracked:
+        own_copy = is_taste(path) or path.startswith(SHARED_FILES)
+        if own_copy or not tracked:
             target = private / path
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(PUBLIC / path, target)
-            how = "your own copy" if is_taste(path) else "a file of yours in the skill"
+            how = "your own copy" if own_copy else "a file of yours in the skill"
         else:
             folder = skill_folder(path)
             add_to_yours(private / folder / "refs" / "yours.md", folder.split("/")[-1],

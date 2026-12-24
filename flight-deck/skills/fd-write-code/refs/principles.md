@@ -31,7 +31,7 @@
    that others must agree with, the job includes moving those readers too. No drive-by fixes; those
    become their own PR or a follow-up. That includes folding existing copies into a new shared
    helper: a few lines repeated in callers the change doesn't need cost less than pulling those
-   files into its diff. → [`breakdown.md`](../../fd-deliver/refs/breakdown.md)
+   files into its diff. → [`breakdown.md`](../../fd-refs/breakdown.md)
 6. **Every state the user can reach**, not only the success path. When one consumer of a shared
    pool picks before another (dedup, each item used once), decide what the second gets when the
    first takes everything it would have had.
