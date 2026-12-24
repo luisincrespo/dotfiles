@@ -686,6 +686,18 @@ class ActionsTest(unittest.TestCase):
         self.assertEqual(said, ["air-boss has a session already: Enter opens it"] * 2 + ["started air-boss",
                                 "couldn't tell whether air-boss is running already: `claude agents` failed: timed out"])
 
+    def test_two_projects_roles_of_one_name_are_said_to_need_their_own(self) -> None:
+        # Arrange
+        read = deck.read_deck({"session_name_prefixes": {"linear:p1": "web", "linear:p2": "api"}, "project_roles": {
+            key: {"lead": {"launch_dir": str(self.root)}} for key in ("linear:p1", "linear:p2")}}, self.root)
+        harness = FakeHarness("claude", [strip("lead", DONE)])
+
+        # Act
+        said = actions.start_owner(read.projects[1].owners[0], [harness], read.projects).says
+
+        # Assert
+        self.assertEqual(said, "web and api each have a role named lead: give each a name of its own in config")
+
     def test_the_form_offers_the_cloud_last_and_a_session_there_takes_the_request_as_it_is(self) -> None:
         # Arrange
         harnesses = [FakeCloud(), FakeHarness("claude")]
@@ -1054,8 +1066,11 @@ class ActionsTest(unittest.TestCase):
         # Act
         actions.after_cloud_start(new, Watched("", "session_01abc", False, ""))
         elsewhere = actions.main_checkout(self.root)
+        git(here, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(self.root / "remote.git"), "sub")
+        inside = actions.main_checkout(here / "sub")
 
         # Assert
+        self.assertEqual(inside, here / "sub")
         self.assertEqual([(id, name, Path(folder).resolve()) for id, name, folder in cloud.added],
                          [("session_01abc", "fixer", here.resolve())])
         self.assertEqual(elsewhere, self.root)

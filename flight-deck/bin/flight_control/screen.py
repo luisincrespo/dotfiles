@@ -299,7 +299,7 @@ class Screen:
 
     def enter(self, row, stdscr) -> None:
         if row.strip is None:
-            outcome = actions.start_owner(row.owner, self.harnesses)
+            outcome = actions.start_owner(row.owner, self.harnesses, self.deck.projects)
             self.message = outcome.says
             self.feed.wake.set()
             return

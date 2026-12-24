@@ -1735,8 +1735,9 @@ def resume(dry: bool, report: Report, start: bool) -> None:
         if role.harness != "claude" and role.command:
             report.running.append(f"{role.name}: runs on {role.harness}, so `flight-deck control` starts "
                                   "it, not `start`")
-    # One whose project has no short name isn't on the board either: it's said below.
-    wanted = [role for role in wanted if role.harness == "claude" or not role.command]
+        elif role.harness != "claude":  # its project isn't on the board either
+            report.needs_you.append(f"{role.name}: its project has no short name in session_name_prefixes")
+    wanted = [role for role in wanted if role.harness == "claude"]
     if not wanted:
         return
     if not shutil.which("claude"):

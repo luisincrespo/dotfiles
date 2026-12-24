@@ -183,13 +183,13 @@ class RelayTest(unittest.TestCase):
 
     def test_plain_text_drops_titles_character_sets_and_saved_cursors(self) -> None:
         # Arrange
-        shown = "\x1b]0;claude: fix\x07one\x1b(B-word\x1b7 and\x1b8 \x1b]2;title\x1b\\end"
+        shown = "\x1b]0;claude: fix\x07one\x1b(B-wo\x1b]2;title\x1b\\rd\x1b7 and\x1b8 end\x1b(0qqx\x1b(B"
 
         # Act
         text = terminal.plain(shown)
 
         # Assert
-        self.assertEqual(text.split(), ["one-word", "and", "end"])
+        self.assertEqual(text.split(), ["one-word", "and", "end", "qqx"])
 
     def test_plain_text_drops_colours_inside_a_word_and_keeps_a_links_address(self) -> None:
         # Arrange

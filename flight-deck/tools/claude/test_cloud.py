@@ -116,14 +116,14 @@ class CloudTest(unittest.TestCase):
     def test_an_id_still_being_shown_isnt_taken_for_a_shorter_one(self) -> None:
         # Arrange: what's shown so far stops in the id, or in a change of colour inside it.
         link = f"https://claude.ai/code/{ID}"
-        screens = [link[:-4], link, link[:-4] + "\x1b", link[:-4] + "\x1b[3", link[:-4] + "\x1b("]
-        whole = [link + "\r\n", link + "\x1b]0;claude", link + " \x1b["]
+        screens = [link[:-4], link, *(link[:-4] + start for start in ("\x1b", "\x1b[3", "\x1b(", "\x1b]0;claude"))]
+        whole = [link + "\r\n", link + "\x1b]0;claude\x07 ", link + " \x1b["]
 
         # Act
         found = [[self.cloud.link_in(screen) for screen in group] for group in (screens, whole)]
 
         # Assert
-        self.assertEqual(found, [[""] * 5, [ID] * 3])
+        self.assertEqual(found, [[""] * 6, [ID] * 3])
 
     def test_a_record_edited_by_hand_shows_only_what_reads_right(self) -> None:
         # Arrange

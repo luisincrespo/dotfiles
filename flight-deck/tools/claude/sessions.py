@@ -148,7 +148,8 @@ class Harness(Sessions):
                                asks=question if status == NEEDS_YOU else str(state.get("detail") or ""),
                                updated=parse_time(state.get("updatedAt")) or started(row),
                                session_id=str(row.get("sessionId") or state.get("sessionId") or ""),
-                               mid_turn=waits or status == WORKING,
+                               # The listing can say it's busy before its job's record does.
+                               mid_turn=waits or state.get("tempo") == "active" or row.get("status") == "busy",
                                moved_to=Path(now) if now and now != cwd else None))
         return found
 

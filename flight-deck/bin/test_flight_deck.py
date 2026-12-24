@@ -598,8 +598,7 @@ class ResumeTest(unittest.TestCase):
 
         # Act
         with mock.patch.object(fd, "local_dir", return_value=self.local), \
-                mock.patch.object(fd.shutil, "which", return_value="/usr/bin/claude"), \
-                mock.patch.object(fd, "running_names", return_value=set()), \
+                mock.patch.object(fd.shutil, "which", return_value=None), \
                 mock.patch.object(fd.subprocess, "run") as run:
             fd.resume(False, report, start=True)
 

@@ -148,8 +148,12 @@ def open_command(row: Row, harnesses: list[Sessions]) -> tuple[Optional[list[str
     return None, f"{strip.harness if strip else 'its harness'} can't open a session here"
 
 
-def start_owner(owner: Owner, harnesses: list[Sessions]) -> Outcome:
-    """Start a role's session, on its harness, in its folder."""
+def start_owner(owner: Owner, harnesses: list[Sessions], projects: "tuple[Project, ...]" = ()) -> Outcome:
+    """Start a role's session, on its harness, in its folder.
+
+    @param projects: the deck's, whose roles a session can be told apart by only while their names
+        differ.
+    """
     harness = by_key(harnesses, "local").get(owner.harness)
     if not harness:
         return Outcome(False, f"{owner.name} runs on {owner.harness}, which isn't installed here")
@@ -160,7 +164,10 @@ def start_owner(owner: Owner, harnesses: list[Sessions]) -> Outcome:
     except Exception as error:  # noqa: BLE001: whatever failed, starting could make a second one
         return Outcome(False, f"couldn't tell whether {owner.name} is running already: {error}")
     if any(strip.name == owner.name for strip in listed):
-        return Outcome(False, f"{owner.name} has a session already: Enter opens it")
+        sharing = [project.short for project in projects for o in project.owners if o.name == owner.name]
+        return Outcome(False, f"{' and '.join(sharing)} each have a role named {owner.name}: give each a name of its "
+                              "own in config" if len(sharing) > 1 else
+                       f"{owner.name} has a session already: Enter opens it")
     return harness.start(owner.name, owner.folder, harness.skill_prompt("fd-own", owner.request))
 
 
@@ -339,10 +346,12 @@ def main_checkout(folder: Optional[Path]) -> Optional[Path]:
     """@returns the checkout a worktree was made from, which outlives it; the folder itself when it
     isn't in one."""
     listed = run_git(["worktree", "list", "--porcelain"], folder) if folder else None
-    first, _, rest = (listed or "").partition("\n")
-    if not first.startswith("worktree ") or rest.startswith("bare"):
+    first = (listed or "").partition("\n")[0]
+    if not first.startswith("worktree "):
         return folder
-    return Path(first.removeprefix("worktree "))
+    # A bare repo, and a submodule's, name a folder of git's own, with no files checked out in it.
+    main = Path(first.removeprefix("worktree "))
+    return main if run_git(["rev-parse", "--is-inside-work-tree"], main) == "true" else folder
 
 
 def write_handoff(command: list[str], folder: Optional[Path], run: Callable = subprocess.run) -> Outcome:
