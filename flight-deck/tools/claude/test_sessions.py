@@ -293,6 +293,142 @@ class HarnessTest(unittest.TestCase):
         self.assertEqual(mine, "aaaa1111")
 
 
+class StripsTest(HarnessTest):
+    """What Flight Control's board shows of Claude Code's sessions."""
+
+    def test_each_session_shows_what_its_job_records_it_doing(self) -> None:
+        # Arrange
+        self.job("aaaa1111", "asks", self.folder, state="blocked", needsAsk={"text": "Merge it?"},
+                 updatedAt="2026-12-14T10:00:00Z")
+        self.job("bbbb2222", "turning", self.folder, state="working", tempo="active", detail="testing")
+        self.job("cccc3333", "waiting", self.folder, state="working", tempo="idle")
+        self.job("dddd4444", "finished", self.folder, state="done")
+        self.job("eeee5555", "stopped", self.folder, state="stopped")
+        claude = FakeClaude([row(job, "x") for job in
+                             ("aaaa1111", "bbbb2222", "cccc3333", "dddd4444", "eeee5555")])
+        harness = self.harness(claude)
+        harness.key = "claude"
+
+        # Act
+        found = harness.strips()
+
+        # Assert
+        self.assertEqual([(s.harness, s.id, s.status, s.asks, s.cwd) for s in found],
+                         [("claude", "aaaa1111", "needs you", "Merge it?", self.folder),
+                          ("claude", "bbbb2222", "working", "testing", self.folder),
+                          ("claude", "cccc3333", "idle", "", self.folder),
+                          ("claude", "dddd4444", "done", "", self.folder),
+                          ("claude", "eeee5555", "done", "", self.folder)])
+        self.assertEqual(found[0].updated, 1797242400.0)
+
+    def test_a_session_waiting_for_an_approval_needs_you_in_the_middle_of_its_turn(self) -> None:
+        # Arrange: as Claude Code records them, one paused in its turn and one whose turn ended on a question.
+        self.job("aaaa1111", "approve", self.folder, state="working", tempo="blocked", needs="approve Bash: touch x")
+        self.job("bbbb2222", "asks", self.folder, state="blocked", tempo="blocked", needsAsk={"text": "Red or blue?"})
+        self.job("cccc3333", "turning", self.folder, state="working", tempo="active")
+        self.job("dddd4444", "answered", self.folder, state="blocked", needsAsk={"text": "Red or blue?"})
+        in_a_tab = {"kind": "interactive", "sessionId": "1234-abcd", "name": "in-a-tab", "status": "waiting"}
+        claude = FakeClaude([row("aaaa1111", "approve", status="waiting"), row("bbbb2222", "asks"),
+                             row("cccc3333", "turning", state="working"), in_a_tab,
+                             row("dddd4444", "answered", status="busy")])
+
+        # Act
+        found = self.harness(claude).strips()
+
+        # Assert
+        self.assertEqual([(s.name, s.status, s.mid_turn) for s in found],
+                         [("approve", "needs you", True), ("asks", "needs you", False), ("turning", "working", True),
+                          ("in-a-tab", "needs you", False), ("answered", "needs you", True)])
+        self.assertEqual([s.asks for s in found[:2]], ["approve Bash: touch x", "Red or blue?"])
+
+    def test_a_session_that_entered_a_worktree_works_there_and_started_elsewhere(self) -> None:
+        # Arrange: its job records where it was launched, and the listing where it is now.
+        tree = self.folder / "tree"
+        self.job("aaaa1111", "moved", self.folder, state="working", tempo="idle")
+        self.job("bbbb2222", "stayed", self.folder, state="working", tempo="idle")
+        claude = FakeClaude([{**row("aaaa1111", "moved"), "cwd": str(tree)},
+                             {**row("bbbb2222", "stayed"), "cwd": str(self.folder)}])
+
+        # Act
+        found = self.harness(claude).strips()
+
+        # Assert
+        self.assertEqual([(s.cwd, s.moved_to, s.workplace) for s in found],
+                         [(self.folder, tree, tree), (self.folder, None, self.folder)])
+
+    def test_a_session_open_in_a_terminal_is_shown_but_not_opened_from_here(self) -> None:
+        # Arrange
+        terminal = {"kind": "interactive", "sessionId": "1234-abcd", "name": "in-a-tab",
+                    "cwd": str(self.folder), "status": "busy", "startedAt": 1797415200000}
+        harness = self.harness(FakeClaude([terminal]))
+
+        # Act
+        found = harness.strips()
+
+        # Assert
+        self.assertEqual([(s.id, s.name, s.status, s.openable, s.updated) for s in found],
+                         [("1234-abcd", "in-a-tab", "working", False, 1797415200.0)])
+        self.assertIsNone(harness.open_command(found[0]))
+
+    def test_a_background_session_opens_with_claude_attach(self) -> None:
+        # Arrange
+        self.job("aaaa1111", "area-lead", self.folder, state="working")
+        harness = self.harness(FakeClaude([row("aaaa1111", "area-lead")]))
+
+        # Act
+        command = harness.open_command(harness.strips()[0])
+
+        # Assert
+        self.assertEqual(command, ["claude", "attach", "aaaa1111"])
+
+    def test_a_copy_of_a_background_session_writes_its_handoff_and_one_in_a_tab_cant(self) -> None:
+        # Arrange
+        self.job("aaaa1111", "area-lead", self.folder, state="working")
+        tab = {"kind": "interactive", "sessionId": "1234-abcd", "name": "in-a-tab", "cwd": "/elsewhere",
+               "status": "busy", "pid": 9}
+        harness = self.harness(FakeClaude([row("aaaa1111", "area-lead"), tab]))
+        background, in_a_tab = sorted(harness.strips(), key=lambda strip: strip.openable, reverse=True)
+
+        # Act
+        commands = (harness.handoff_command(background, "Write it"), harness.handoff_command(in_a_tab, "Write it"))
+
+        # Assert
+        self.assertEqual(commands, (["claude", "-p", "--resume", "aaaa1111-0000", "--fork-session", "Write it"], None))
+
+    def test_a_session_listed_without_its_id_has_its_jobs(self) -> None:
+        # Arrange
+        self.job("aaaa1111", "area-lead", self.folder)
+        listed = {field: value for field, value in row("aaaa1111", "area-lead").items() if field != "sessionId"}
+        harness = self.harness(FakeClaude([listed]))
+        [strip] = harness.strips()
+
+        # Act
+        command = harness.handoff_command(strip, "Write it")
+
+        # Assert
+        self.assertEqual(command, ["claude", "-p", "--resume", "aaaa1111-0000", "--fork-session", "Write it"])
+
+    def test_a_skill_runs_as_its_slash_command(self) -> None:
+        # Arrange
+        harness = self.harness(FakeClaude([]))
+
+        # Act
+        prompts = (harness.skill_prompt("fd-deliver", "fix the retry"),
+                   harness.skill_prompt("fd-own", ""))
+
+        # Assert
+        self.assertEqual(prompts, ("/fd-deliver fix the retry", "/fd-own"))
+
+    def test_a_listing_that_fails_says_why_rather_than_showing_nothing(self) -> None:
+        # Arrange
+        claude = FakeClaude([])
+        claude.fail = True
+
+        # Act / Assert
+        with self.assertRaisesRegex(RuntimeError, "not trusted"):
+            self.harness(claude).strips()
+
+
 class PinScriptTest(unittest.TestCase):
     """`pin.py`, run as fd-own's fresh restart runs it, from inside the session it replaces."""
 

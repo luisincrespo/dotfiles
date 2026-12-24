@@ -90,6 +90,10 @@ def finding(*commands: str):
         f"/usr/bin/{command}" if command in commands else None))
 
 
+WITHOUT_FLIGHT_CONTROL = mock.patch.dict(sys.modules, {"flight_control": None, "flight_control.deck": None})
+"""Makes loading Flight Control fail: it's experimental, so what doesn't open it mustn't need it."""
+
+
 class PullTest(unittest.TestCase):
     """A checkout behind its upstream, which another clone moves ahead."""
 
@@ -561,6 +565,83 @@ class ResumeTest(unittest.TestCase):
         # Assert
         run.assert_not_called()
         self.assertEqual(report.running, ["air-boss: already running"])
+
+    def test_a_role_flight_control_runs_on_another_harness_is_left_to_it(self) -> None:
+        # Arrange
+        self.notes("flight-deck", "air-boss")
+        self.notes("linear-p1", "lead")
+        self.config["project_roles"]["linear:p1"]["lead"]["harness"] = "codex"
+        self.config["flight_deck"]["air_boss"]["launch_dir"] = str(self.local)
+        (self.local / "config.json").write_text(json.dumps(self.config))
+        report = fd.Report()
+
+        # Act
+        with mock.patch.object(fd, "local_dir", return_value=self.local), \
+                mock.patch.object(fd.shutil, "which", return_value="/usr/bin/claude"), \
+                mock.patch.object(fd, "running_names", return_value=set()), \
+                mock.patch.object(fd.subprocess, "run",
+                                  return_value=subprocess.CompletedProcess([], 0)) as run:
+            fd.resume(False, report, start=True)
+
+        # Assert
+        self.assertEqual([call.args[0] for call in run.call_args_list],
+                         [["claude", "--bg", "-n", "air-boss", "/fd-own flight-deck"]])
+        self.assertEqual(report.running, ["billing-lead: runs on codex, so `flight-deck control` "
+                                          "starts it, not `start`", "air-boss: resumed"])
+
+    def test_a_role_the_board_doesnt_show_isnt_left_to_it(self) -> None:
+        # Arrange: its project has no short name, so it has no tab there.
+        self.notes("linear-p2", "dashboards")
+        self.config["project_roles"]["linear:p2"] = {"dashboards": {"name": "dashboards", "harness": "codex"}}
+        (self.local / "config.json").write_text(json.dumps(self.config))
+        report = fd.Report()
+
+        # Act
+        with mock.patch.object(fd, "local_dir", return_value=self.local), \
+                mock.patch.object(fd.shutil, "which", return_value=None), \
+                mock.patch.object(fd.subprocess, "run") as run:
+            fd.resume(False, report, start=True)
+
+        # Assert
+        run.assert_not_called()
+        self.assertEqual((report.running, report.needs_you),
+                         ([], ["dashboards: its project has no short name in session_name_prefixes"]))
+
+    def test_start_and_the_board_agree_on_each_roles_name_and_harness(self) -> None:
+        # Arrange: roles with no name, one on its project's harness, and a project with no short name.
+        from flight_control.deck import read_deck
+        self.config["project_roles"] = {"linear:p1": {"lead": {}, "tracking": {"harness": "claude"}},
+                                        "linear:p2": {"dashboards": {}}}
+        self.config["flight_control"] = {"projects": {"linear:p1": {"harness": "codex"},
+                                                      "linear:p2": {"harness": "codex"}}}
+
+        # Act
+        started = {role.name: role.harness for role in fd.configured_roles(self.config, self.local)}
+        deck = read_deck(self.config, self.local)
+        shown = {owner.name: owner.harness for owner in [deck.air_boss, *deck.projects[0].owners]}
+
+        # Assert
+        self.assertEqual(shown, {"air-boss": "claude", "lead": "codex", "tracking": "claude"})
+        self.assertEqual(started, {**shown, "dashboards": "codex"})
+
+    def test_with_no_harness_configured_every_role_resumes_on_claude_code_as_before(self) -> None:
+        # Arrange
+        self.notes("flight-deck", "air-boss")
+        self.config["flight_deck"]["air_boss"]["launch_dir"] = str(self.local)
+        (self.local / "config.json").write_text(json.dumps(self.config))
+        report = fd.Report()
+
+        # Act
+        with mock.patch.object(fd, "local_dir", return_value=self.local), WITHOUT_FLIGHT_CONTROL, \
+                mock.patch.object(fd.shutil, "which", return_value="/usr/bin/claude"), \
+                mock.patch.object(fd, "running_names", return_value=set()), \
+                mock.patch.object(fd.subprocess, "run",
+                                  return_value=subprocess.CompletedProcess([], 0)) as run:
+            fd.resume(False, report, start=True)
+
+        # Assert
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(report.running, ["air-boss: resumed"])
 
 
 class AdoptTest(unittest.TestCase):
@@ -2714,6 +2795,41 @@ class MainTest(unittest.TestCase):
         fd.resync.assert_not_called()
         fd.sync.assert_not_called()
 
+    def test_no_command_but_control_loads_flight_control_until_the_user_opts_in(self) -> None:
+        # Arrange: a terminal, so `start` could ask.
+        self.install_from(self.public)
+        runs = [[command] for command in fd.COMMANDS if command not in ("control", "adopt")] + [["adopt", "a"]]
+
+        # Act
+        with WITHOUT_FLIGHT_CONTROL, mock.patch("builtins.print"), mock.patch("builtins.input") as asked, \
+                mock.patch.multiple(fd.sys, stdin=mock.Mock(), stdout=mock.Mock()), \
+                mock.patch.object(fd, "ledgers") as ledgers:
+            ledgers.return_value.main.return_value = 0
+            ledgers.return_value.tasks.return_value = ([], [])
+            codes = [fd.main(argv) for argv in runs]
+            with self.assertRaises(ImportError):
+                fd.main(["control"])
+
+        # Assert
+        self.assertEqual(set(codes), {0})
+        asked.assert_not_called()
+
+    def test_only_a_start_that_changes_the_machine_can_end_on_the_board(self) -> None:
+        # Arrange
+        self.install_from(self.public)
+        runs = [["start", "--no-pull"], ["start", "--no-pull", "--ask"], ["start", "--no-pull", "--dry-run"],
+                ["reconcile"]]
+
+        # Act
+        with mock.patch.object(fd, "on_board", return_value=True) as asked, \
+                mock.patch.object(fd, "control") as opened, mock.patch("builtins.print"):
+            for argv in runs:
+                fd.main(argv)
+
+        # Assert
+        self.assertEqual(asked.call_args_list, [mock.call(False), mock.call(True)])
+        self.assertEqual(opened.call_count, 2)
+
     def test_the_installed_checkout_runs_as_before(self) -> None:
         # Arrange
         self.install_from(self.public)
@@ -2754,6 +2870,121 @@ class MainTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(found, self.public.resolve().parent / "dotfiles-private")
+
+
+class StartInTest(unittest.TestCase):
+    """How `start` ends: as it always did, until the user asks to choose how to run their sessions or
+    has it remember an answer."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.local = Path(self.tmp.name)
+        (self.local / "state").mkdir()
+        mock.patch.dict(os.environ, {"AGENTS_LOCAL": str(self.local)}).start()
+        self.terminal = mock.patch.multiple(fd.sys, stdin=mock.Mock(), stdout=mock.Mock()).start()
+        self.printed = mock.patch("builtins.print").start()
+        fd.save_machine_state(self.local, {"seen_config_keys": ["a"]})
+
+    def tearDown(self) -> None:
+        mock.patch.stopall()
+        self.tmp.cleanup()
+
+    def start(self, *typed, ask: bool = False) -> bool:
+        """@returns whether `start` ends on the board, with these lines typed at its question."""
+        with mock.patch("builtins.input", side_effect=typed) as self.asked:
+            return fd.on_board(ask)
+
+    def said(self) -> str:
+        return "\n".join(str(call.args[0]) for call in self.printed.call_args_list if call.args)
+
+    def test_it_asks_nothing_and_says_nothing_unless_told_to(self) -> None:
+        # Act
+        opened = self.start()
+
+        # Assert
+        self.assertFalse(opened)
+        self.asked.assert_not_called()
+        self.printed.assert_not_called()
+
+    def test_told_to_ask_it_remembers_only_an_answer_that_says_so(self) -> None:
+        # Arrange
+        runs = [("1",), ("2",), ("",)]
+
+        # Act
+        opened = [self.start(*typed, ask=True) for typed in runs]
+
+        # Assert
+        self.assertEqual(opened, [True, False, False])
+        self.assertEqual(fd.machine_state(self.local), {"seen_config_keys": ["a"]})
+
+    def test_a_remembered_answer_isnt_asked_for_and_says_how_to_be_asked_again(self) -> None:
+        # Arrange
+        self.start("1r", ask=True)
+
+        # Act
+        opened = self.start()
+
+        # Assert
+        self.assertTrue(opened)
+        self.asked.assert_not_called()
+        self.assertIn("Opening Flight Control, as you asked it to remember.\n`flight-deck start --ask` asks again.",
+                      self.said())
+
+    def test_staying_in_the_harness_is_remembered_too(self) -> None:
+        # Arrange
+        self.start("2 R", ask=True)
+
+        # Act
+        opened = self.start()
+
+        # Assert
+        self.assertFalse(opened)
+        self.assertIn("Not opening Flight Control, as you asked it to remember.", self.said())
+
+    def test_asked_again_an_answer_not_remembered_forgets_the_old_one(self) -> None:
+        # Arrange
+        self.start("1r", ask=True)
+
+        # Act
+        opened = self.start("2", ask=True)
+
+        # Assert
+        self.assertFalse(opened)
+        self.assertEqual(fd.machine_state(self.local), {"seen_config_keys": ["a"]})
+
+    def test_leaving_the_question_opens_nothing_and_keeps_what_it_remembers(self) -> None:
+        # Arrange
+        self.start("1r", ask=True)
+
+        # Act
+        opened = [self.start(KeyboardInterrupt, ask=True), self.start(EOFError, ask=True)]
+
+        # Assert
+        self.assertEqual(opened, [False, False])
+        self.assertEqual(fd.machine_state(self.local)["start_in"], fd.BOARD)
+
+    def test_anything_else_typed_is_asked_again(self) -> None:
+        # Arrange
+        typed = ("yes", "r", "3", "1")
+
+        # Act
+        opened = self.start(*typed, ask=True)
+
+        # Assert
+        self.assertTrue(opened)
+        self.assertEqual(self.said().count("Type 1 or 2, or 1r or 2r to remember it."), 3)
+
+    def test_with_no_terminal_it_neither_asks_nor_opens_the_board(self) -> None:
+        # Arrange
+        self.start("1r", ask=True)
+        fd.sys.stdin.isatty.return_value = False
+
+        # Act
+        opened = [self.start(), self.start(ask=True)]
+
+        # Assert
+        self.assertEqual(opened, [False, False])
+        self.asked.assert_not_called()
 
 
 class FolderTest(unittest.TestCase):

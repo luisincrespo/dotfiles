@@ -42,13 +42,22 @@ payload is *unconfirmed*: the guard ignores what isn't a shell command or a Laun
 Codex's docs say its `PreToolUse` doesn't intercept every shell call yet, so `fd-pr-merge` and
 `fd-pr-babysit`'s own checks stay the freeze's main line, as everywhere.
 
+### Sessions, for Flight Control
+
+Codex runs its sessions in a local daemon (`codex app-server daemon`), which outlives the terminal
+that started one. `sessions.py` lists them from it, with what each is doing, starts one there and
+names it, and opens one with `codex resume <id>`, for `flight-deck control`. Without the daemon
+running, the board shows no Codex session, and starting one starts the daemon. Checked on 0.177.4;
+opening a session from the board, and that it keeps running after you leave it, are *unconfirmed*.
+
 ### What it lacks (`skills/fd-refs/harness.md` has each fallback)
 
 - **Starting a session**: `codex exec "<prompt>"` runs one headless; `codex exec resume` continues.
   Use it where a skill says `claude --bg`.
 - **Wakeups and monitors**: none in the CLI. The Codex app's automations run a prompt on a
   schedule; otherwise each watch runs one cycle per turn.
-- **Listing and messaging sessions**: none documented. Roles' inboxes and the user carry messages.
+- **Listing and messaging sessions** from inside a session: no tool for it. Roles' inboxes and the
+  user carry messages.
 
 ## Cloud tasks
 

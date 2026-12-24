@@ -25,8 +25,14 @@ that needs a decision, listing it under "Needs you" instead. In order, it:
    sessions; and names the running ones on an older Claude Code than the one installed, for the Air
    Boss to restart once you say.
 
+It ends there. While Flight Control is experimental, only `--ask` has it go on to ask how you want to
+run your sessions, on the board or in your harness; and it opens the board, or says it won't, once
+you've had it remember an answer. With no terminal to ask in, it does neither.
+
 Usage:
-    flight-deck start [--no-pull] [--dry-run]   set up or resume (`flight-deck --start` too)
+    flight-deck start [--no-pull] [--dry-run] [--ask]
+                                                set up or resume (`flight-deck --start` too); with
+                                                --ask, it then asks whether to open Flight Control
     flight-deck status                          what's installed, running, drifting and behind;
                                                 changes nothing
     flight-deck sync [<changed file>...]        after a push or pull: the installers and Devin's
@@ -45,6 +51,9 @@ Usage:
                                                 checkout doesn't, fetched first; pulls nothing
     flight-deck tasks [--all] [--json]          the open fd-deliver tasks, here and in the shared
                                                 state, each with who holds it and how to resume it
+    flight-deck control [--print]               Flight Control, experimental: every session on
+                                                every harness on one board, to open, start and pin
+                                                them; with --print, every tab once, then stop
     flight-deck reconcile                       the drift, each item with its fix
     flight-deck adopt <path>...                 move local edits of the platform's files into your
                                                 companion (taste as your copy, a skill edit as an
@@ -361,7 +370,8 @@ def pull_state(dry: bool, report: Report) -> None:
 # --- 3. migrate ---------------------------------------------------------------------------------------
 
 def machine_state(local: Path) -> dict:
-    """@returns what flight-deck recorded on this machine: settings seen, migrations run."""
+    """@returns what flight-deck recorded on this machine: settings seen, migrations run, and how
+    the user runs their sessions, when they had `start` remember it."""
     try:
         return json.loads((local / "state" / "flight-deck.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -1662,6 +1672,9 @@ class Role:
     command: str
     folder: Path
     launch_dir: Optional[Path]
+    harness: str = "claude"
+    """The harness it runs on: its own `harness` in config, else its project's in
+    `flight_control.projects`, else `flight_control.harness`; Claude Code when none says."""
 
 
 def roles(config: dict, local: Path) -> list[Role]:
@@ -1673,20 +1686,30 @@ def configured_roles(config: dict, local: Path) -> list[Role]:
     """@returns every standing role local config names: the Air Boss first, then the projects'."""
     state = local / "state" / "roles"
     found = []
+    board = table(config.get("flight_control"))
+    default = board.get("harness") or "claude"
     boss = (config.get("flight_deck") or {}).get("air_boss")
     if boss:
         found.append(Role(boss.get("name", "air-boss"), "/fd-own flight-deck",
-                          state / "flight-deck" / "air-boss", Path(boss.get("launch_dir") or PUBLIC)))
+                          state / "flight-deck" / "air-boss", Path(boss.get("launch_dir") or PUBLIC),
+                          boss.get("harness") or default))
     prefixes = config.get("session_name_prefixes") or {}
     for project, entries in (config.get("project_roles") or {}).items():
         short = prefixes.get(project)
+        harness = table(table(board.get("projects")).get(project)).get("harness") or default
         for key, entry in entries.items():
             command = f"/fd-own {short}" + ("" if key == "lead" else f" {key}") if short else ""
             launch = entry.get("launch_dir")
             found.append(Role(entry.get("name", key), command,
                               state / project.replace(":", "-") / key,
-                              Path(launch).expanduser() if launch else None))
+                              Path(launch).expanduser() if launch else None,
+                              entry.get("harness") or harness))
     return found
+
+
+def table(value: object) -> dict:
+    """@returns a config value that should be an object, or {} when it isn't one."""
+    return value if isinstance(value, dict) else {}
 
 
 def running_names() -> Optional[set[str]]:
@@ -1707,6 +1730,15 @@ def resume(dry: bool, report: Report, start: bool) -> None:
         if start:
             report.next_steps.append("start the Air Boss, which keeps the deck current, by typing "
                                      "`/fd-own flight-deck` in a Claude Code session; `start` resumes it after")
+        return
+    for role in wanted:
+        if role.harness != "claude" and role.command:
+            report.running.append(f"{role.name}: runs on {role.harness}, so `flight-deck control` starts "
+                                  "it, not `start`")
+        elif role.harness != "claude":  # its project isn't on the board either
+            report.needs_you.append(f"{role.name}: its project has no short name in session_name_prefixes")
+    wanted = [role for role in wanted if role.harness == "claude"]
+    if not wanted:
         return
     if not shutil.which("claude"):
         report.needs_you.append("standing roles need Claude Code's background sessions; start each in "
@@ -2106,8 +2138,71 @@ def add_to_yours(file: Path, skill: str, rel: str, diff: str) -> None:
             f"once the platform rewords those lines.\n\n{fence}diff\n{diff.rstrip()}\n{fence}\n")
 
 
+# --- control ------------------------------------------------------------------------------------------
+
+BOARD, HARNESS = "board", "harness"
+"""How the user can run their sessions, as `start_in` in the machine state remembers it."""
+
+
+def control(show: bool = False) -> int:
+    """Open Flight Control's board, or with `show`, print every tab once."""
+    folder = str(Path(__file__).resolve().parent)
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+    import flight_control
+    return flight_control.main(local_dir(), PUBLIC, show=show)
+
+
+def on_board(ask: bool) -> bool:
+    """Work out whether `start` ends by opening the board: only once the user opts in, by asking for
+    the question (`--ask`) or by having had it remember an answer. An answer they don't have it
+    remember replaces one it did, so the next `start` ends as if they never opted in.
+
+    @param ask: whether to ask, whatever it remembers.
+    """
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return False
+    local = local_dir()
+    remembered = machine_state(local).get("start_in")
+    if not ask and remembered not in (BOARD, HARNESS):
+        return False
+    if not ask:
+        opening = "Opening" if remembered == BOARD else "Not opening"
+        print(f"\n{opening} Flight Control, as you asked it to remember.\n"
+              "`flight-deck start --ask` asks again.")
+        return remembered == BOARD
+    answer = ask_where()
+    if not answer:
+        return False
+    choice, remember = answer
+    state = machine_state(local)
+    if remember:
+        state["start_in"] = choice
+    if remember or state.pop("start_in", None):
+        save_machine_state(local, state)
+    return choice == BOARD
+
+
+def ask_where() -> Optional[tuple[str, bool]]:
+    """@returns how the user wants to run their sessions, and whether to remember it; None when they
+    leave the question with Ctrl+C or Ctrl+D, which changes nothing it remembers."""
+    print("\nHow do you want to run your sessions?\n"
+          "  1  Flight Control: every session on one board, opened here\n"
+          "  2  In your harness, as usual: nothing opens")
+    while True:
+        try:
+            typed = input("1 or 2, with r to remember it, such as 1r (Enter is 2): ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return None
+        answer = re.fullmatch(r"([12]?)\s*(r?)", typed)
+        if answer and (answer[1] or not answer[2]):
+            return BOARD if answer[1] == "1" else HARNESS, bool(answer[2])
+        print("Type 1 or 2, or 1r or 2r to remember it.")
+
+
 COMMANDS = {
-    "start": ({"--no-pull", "--dry-run", "--start"}, False),
+    "start": ({"--no-pull", "--dry-run", "--start", "--ask"}, False),
     "status": (set(), False),
     "sync": ({"--dry-run"}, True),
     "migrate": ({"--dry-run", "--check"}, False),
@@ -2116,6 +2211,7 @@ COMMANDS = {
     "reconcile": (set(), False),
     "adopt": (set(), True),
     "tasks": ({"--all", "--json"}, False),
+    "control": ({"--print"}, False),
 }
 """Each command's options, and whether it takes paths."""
 
@@ -2152,6 +2248,8 @@ def main(argv: list[str]) -> int:
         return changes("--incoming" in flags)
     if command == "tasks":
         return ledgers().main(["list", *sorted(flags & {"--all", "--json"})])
+    if command == "control":
+        return control(show="--print" in flags)
     report = Report()
     if command == "migrate" and "--check" in flags:
         pending = migrate(dry, report, check=True)
@@ -2205,6 +2303,8 @@ def main(argv: list[str]) -> int:
     if command == "reconcile" and not report.needs_you and not report.next_steps:
         report.done.append("no drift: nothing here is behind or shadowing upstream")
     report.print()
+    if command == "start" and not dry and on_board("--ask" in flags):
+        control()
     return 1 if report.needs_you else 0
 
 
