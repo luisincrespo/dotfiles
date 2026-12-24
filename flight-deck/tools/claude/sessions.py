@@ -140,12 +140,13 @@ class Harness(Sessions):
                 status = WORKING
             else:
                 status = IDLE
-            cwd = state.get("cwd") or row.get("cwd")
+            cwd, now = state.get("cwd") or row.get("cwd"), row.get("cwd")
             found.append(Strip(self.key, job, row.get("name") or state.get("name") or job, status,
                                cwd=Path(cwd) if cwd else None,
                                asks=question if status == NEEDS_YOU else str(state.get("detail") or ""),
                                updated=parse_time(state.get("updatedAt")) or started(row),
-                               session_id=str(row.get("sessionId") or state.get("sessionId") or "")))
+                               session_id=str(row.get("sessionId") or state.get("sessionId") or ""),
+                               moved_to=Path(now) if now and now != cwd else None))
         return found
 
     def rows(self) -> "list[dict]":

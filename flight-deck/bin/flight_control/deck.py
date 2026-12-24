@@ -110,26 +110,34 @@ def read_deck(config: dict, air_boss_folder: Path) -> Deck:
 
     @param air_boss_folder: where the Air Boss starts when config names no `launch_dir`.
     """
-    control = config.get("flight_control") or {}
+    control = table(config.get("flight_control"))
     default = control.get("harness") or DEFAULT_HARNESS
-    boss = (config.get("flight_deck") or {}).get("air_boss")
+    boss = table(config.get("flight_deck")).get("air_boss")
     air_boss = Owner(boss.get("name") or "air-boss", "flight-deck",
                      folder_of(boss.get("launch_dir")) or air_boss_folder,
                      boss.get("harness") or default) if isinstance(boss, dict) else None
-    prefixes = config.get("session_name_prefixes") or {}
-    settings = control.get("projects") or {}
+    settings = table(control.get("projects"))
     projects = []
-    for key, short in prefixes.items():
-        own = settings.get(key) or {}
+    for key, short in table(config.get("session_name_prefixes")).items():
+        if not isinstance(short, str) or not short:
+            continue
+        own = table(settings.get(key))
         harness = own.get("harness") or default
-        roles = (config.get("project_roles") or {}).get(key) or {}
+        roles = table(table(config.get("project_roles")).get(key))
         owners = sorted(((role, entry) for role, entry in roles.items() if isinstance(entry, dict)),
                         key=lambda pair: pair[0] != "lead")
         projects.append(Project(key, short, tuple(
-            Owner(entry.get("name") or f"{short}-{role}", short if role == "lead" else f"{short} {role}",
+            # `flight-deck start` names a role without a name by its key: the same here, or neither
+            # would see the session the other started.
+            Owner(entry.get("name") or role, short if role == "lead" else f"{short} {role}",
                   folder_of(entry.get("launch_dir")), entry.get("harness") or harness)
             for role, entry in owners), harness, folder_of(own.get("folder"))))
     return Deck(air_boss, tuple(projects), default)
+
+
+def table(value: object) -> dict:
+    """@returns a config value that should be an object, or {} when it isn't one."""
+    return value if isinstance(value, dict) else {}
 
 
 def folder_of(value: object) -> Optional[Path]:

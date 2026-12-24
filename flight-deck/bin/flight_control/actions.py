@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from session_ops import CloudSessions, CloudSetup, Outcome, Session, Sessions, Strip
+from session_ops import DONE, WORKING, CloudSessions, CloudSetup, Outcome, Session, Sessions, Strip
 
 from .deck import Deck, Owner, Project, Row, session_name
 from .terminal import Watched
@@ -31,6 +31,9 @@ class Feed:
         self.paused = threading.Event()
         """Set while a session is open in the terminal, when nothing needs the listing."""
         self.strips: list[Strip] = []
+        self.last: dict[tuple[str, str], list[Strip]] = {}
+        """What each harness listed last, by its key and where it runs: shown while it can't be
+        listed, or its sessions would seem to have ended."""
         self.notes: list[str] = []
         self.listed = threading.Event()
         """Set once every harness has been asked."""
@@ -50,10 +53,12 @@ class Feed:
     def list_now(self) -> None:
         strips, notes = [], []
         for harness in self.harnesses:
+            which = (harness.key, harness.where)
             try:
-                strips += harness.strips() or []
+                self.last[which] = list(harness.strips() or [])
             except Exception as error:  # noqa: BLE001: one harness failing mustn't stop the board
                 notes.append(f"{harness.label}: {error}")
+            strips += self.last.get(which, [])
         with self.lock:
             self.strips, self.notes = strips, notes
             self.version += 1
@@ -127,6 +132,12 @@ def start_owner(owner: Owner, harnesses: list[Sessions]) -> Outcome:
         return Outcome(False, f"{owner.name} runs on {owner.harness}, which isn't installed here")
     if not owner.folder:
         return Outcome(False, f"{owner.name} has no launch_dir in config to start in")
+    try:  # listed again: what the board shows can be old, or missing what a failed listing left out
+        listed = harness.strips() or []
+    except Exception as error:  # noqa: BLE001: whatever failed, starting could make a second one
+        return Outcome(False, f"couldn't tell whether {owner.name} is running already: {error}")
+    if any(strip.name == owner.name and strip.status != DONE for strip in listed):
+        return Outcome(False, f"{owner.name} is running already")
     return harness.start(owner.name, owner.folder, harness.skill_prompt("fd-own", owner.request))
 
 
@@ -260,10 +271,13 @@ def run_git(args: list[str], folder: Path) -> Optional[str]:
 def move_problem(strip: Strip, local: Sessions, cloud: CloudSessions,
                  git: Callable[[list[str], Path], Optional[str]] = run_git) -> "tuple[str, str]":
     """@returns the branch a local session's checkout is on, and why it can't move to the cloud yet:
-    "" when it can. The cloud starts from the branch as pushed, so all of it has to be."""
-    name, folder = strip.name, strip.cwd
+    "" when it can. The cloud starts from the branch as pushed, so all of it has to be, and moving
+    stops the session here, so it can't be in the middle of a turn."""
+    name, folder = strip.name, strip.workplace
     if not strip.openable:
         return "", f"{name} runs in a terminal of its own: only a background session moves to the cloud"
+    if strip.status == WORKING:
+        return "", f"{name} is in the middle of a turn: move it once that's done"
     if not local.handoff_command(strip, ""):
         return "", local.lacks("write a session's handoff").says
     cant = cloud.cant_start_in(folder)
@@ -287,6 +301,12 @@ def move_problem(strip: Strip, local: Sessions, cloud: CloudSessions,
         commits, them = ("commits", "them") if ahead > 1 else ("commit", "it")
         return branch, f"{name}'s branch {branch} has {ahead} {commits} not pushed: push {them} first"
     return branch, ""
+
+
+def as_listed_now(strip: Strip, local: Sessions) -> Optional[Strip]:
+    """@returns a session as its harness lists it now, not as the board last saw it; None when it's
+    no longer listed."""
+    return next((s for s in local.strips() or [] if s.id == strip.id), None)
 
 
 def write_handoff(command: list[str], folder: Optional[Path], run: Callable = subprocess.run) -> Outcome:
@@ -315,7 +335,8 @@ def stop_moved(local: Sessions, strip: Strip, id: str) -> str:
     """Stop a local session the cloud has taken over. @returns what to tell the user."""
     try:
         session: Optional[Session] = next((s for s in local.list() or [] if s.job == strip.id), None)
-        outcome = local.stop(session) if session else Outcome(False, "it's no longer listed")
+        outcome = Outcome(False, "it's no longer listed") if not session else (
+            Outcome(False, "it's in the middle of a turn") if session.busy else local.stop(session))
     except (RuntimeError, OSError, subprocess.SubprocessError) as error:
         outcome = Outcome(False, str(error))
     if outcome.done:

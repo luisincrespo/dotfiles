@@ -5,6 +5,7 @@ as text, and what its actions start. Run: `python3 <this file>`.
 The harnesses are fakes; nothing here needs a terminal.
 """
 
+import curses
 import json
 import os
 import subprocess
@@ -12,9 +13,10 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from flight_control import actions, deck, view  # noqa: E402
+from flight_control import actions, deck, screen, view  # noqa: E402
 from flight_control.terminal import Watched  # noqa: E402
 from session_ops import (DONE, IDLE, NEEDS_YOU, UNKNOWN, WORKING, CloudSessions, CloudSetup, Outcome,  # noqa: E402
                          Session, Sessions, Strip)
@@ -50,7 +52,7 @@ class FakeHarness(Sessions):
         return [self.key, "handoff", strip.id, request] if strip.openable else None
 
     def list(self):
-        return [Session(s.name, s.id, s.session_id, s.cwd, True, False, False) for s in self.listed]
+        return [Session(s.name, s.id, s.session_id, s.cwd, True, s.status == WORKING, False) for s in self.listed]
 
     def stop(self, session, dry=False):
         self.stopped = getattr(self, "stopped", []) + [session.job]
@@ -103,6 +105,71 @@ def git(folder: Path, *args: str) -> str:
                           text=True, check=True, env={**os.environ, **IDENTITY}).stdout.strip()
 
 
+class Typed:
+    """Stands in for a terminal: gives the keys typed one by one, then none in time."""
+
+    def __init__(self, *keys) -> None:
+        self.keys = [key for keys in keys for key in (keys if isinstance(keys, str) else [keys])]
+
+    def timeout(self, wait: int) -> None:
+        pass
+
+    def get_wch(self):
+        if not self.keys:
+            raise curses.error("no input")
+        return self.keys.pop(0)
+
+    def read(self) -> list:
+        """@returns every key the board reads from it."""
+        with mock.patch.object(curses, "unget_wch", lambda key: self.keys.insert(0, key)), \
+                mock.patch.object(curses, "ungetch", lambda key: self.keys.insert(0, key)):
+            found = []
+            while self.keys:
+                found.append(screen.read_key(self))
+            return found
+
+
+class KeysTest(unittest.TestCase):
+    def test_a_paste_is_one_line_of_text_and_never_keys(self) -> None:
+        # Arrange
+        typed = Typed("n", "\x1b[200~fix the retry\r\nthen quit\tq\n\x1b[201~", "q")
+
+        # Act
+        read = typed.read()
+
+        # Assert
+        self.assertEqual(read, ["n", "fix the retry then quit q", "q"])
+        self.assertEqual([isinstance(key, screen.Paste) for key in read], [False, True, False])
+
+    def test_a_pressed_esc_and_whatever_follows_it_stay_keys(self) -> None:
+        # Arrange
+        runs = [Typed("\x1b"), Typed("\x1b", "[2", "q"), Typed("\x1b", curses.KEY_UP)]
+
+        # Act
+        read = [typed.read() for typed in runs]
+
+        # Assert
+        self.assertEqual(read, [["\x1b"], ["\x1b", "[", "2", "q"], ["\x1b", curses.KEY_UP]])
+
+    def test_a_paste_goes_where_the_user_types_and_nowhere_else(self) -> None:
+        # Arrange
+        here = Path("/")
+        board = screen.Screen(deck.read_deck({}, here), [], actions.State(here / "none.json"), here, actions.Feed([]))
+        text = screen.Paste("fix the retry")
+
+        # Act
+        board.paste(text)
+        board.form = view.Form(None, ["claude · local"], [here])
+        board.paste(text)
+        board.form.field_at = 1
+        board.paste(text)
+        board.ask = view.Ask("message", "please ")
+        board.paste(text)
+
+        # Assert
+        self.assertEqual((board.form.text, board.ask.text), ("fix the retry", "please fix the retry"))
+
+
 class DeckTest(unittest.TestCase):
 
     def test_config_gives_each_project_its_owners_lead_first_and_the_air_boss_its_folder(self) -> None:
@@ -132,6 +199,19 @@ class DeckTest(unittest.TestCase):
         self.assertEqual({o.name: o.harness for p in found.projects for o in p.owners},
                          {"web-lead": "claude", "web-tracking": "codex"})
         self.assertEqual((found.air_boss.harness, found.projects[1].harness), ("codex", "codex"))
+
+    def test_config_of_the_wrong_shape_is_read_as_missing(self) -> None:
+        # Arrange
+        config = {"session_name_prefixes": {"linear:p1": "billing", "linear:p2": 3},
+                  "flight_control": {"projects": {"linear:p1": "~/code/app"}}, "project_roles": {"linear:p1": "lead"},
+                  "flight_deck": "maintainer"}
+
+        # Act
+        read = [deck.read_deck(config, Path("/deck")), deck.read_deck({**config, "flight_control": "codex"}, Path("/deck"))]
+
+        # Assert
+        self.assertEqual([[p.short for p in found.projects] for found in read], [["billing"]] * 2)
+        self.assertEqual([(found.air_boss, found.harness) for found in read], [(None, "claude")] * 2)
 
     def test_with_no_harness_configured_sessions_start_on_claude_code(self) -> None:
         # Arrange
@@ -525,6 +605,22 @@ class ActionsTest(unittest.TestCase):
         self.assertEqual((boss.done, boss.says),
                          (False, "air-boss runs on claude, which isn't installed here"))
 
+    def test_an_owner_whose_session_runs_already_isnt_started_twice(self) -> None:
+        # Arrange: the board still shows it as not running.
+        owner = deck.Owner("air-boss", "flight-deck", self.root, "claude")
+        running = FakeHarness("claude", [strip("air-boss", IDLE)])
+        finished = FakeHarness("claude", [strip("air-boss", DONE)])
+        failing = FakeHarness("claude")
+        failing.strips = lambda: (_ for _ in ()).throw(RuntimeError("`claude agents` failed: timed out"))
+
+        # Act
+        said = [actions.start_owner(owner, [harness]).says for harness in (running, finished, failing)]
+
+        # Assert
+        self.assertEqual([len(harness.started) for harness in (running, finished, failing)], [0, 1, 0])
+        self.assertEqual(said, ["air-boss is running already", "started air-boss",
+                                "couldn't tell whether air-boss is running already: `claude agents` failed: timed out"])
+
     def test_the_form_offers_the_cloud_last_and_a_session_there_takes_the_request_as_it_is(self) -> None:
         # Arrange
         harnesses = [FakeCloud(), FakeHarness("claude")]
@@ -735,7 +831,7 @@ class ActionsTest(unittest.TestCase):
     def test_a_session_moves_to_the_cloud_only_once_its_branch_is_all_pushed(self) -> None:
         # Arrange
         here = self.checkout()
-        moving = strip("fix-retry", cwd=here)
+        moving = strip("fix-retry", IDLE, cwd=here)
         local, cloud = FakeHarness("claude", [moving]), FakeCloud()
         said = [actions.move_problem(moving, local, cloud)]
 
@@ -765,7 +861,7 @@ class ActionsTest(unittest.TestCase):
         # Arrange
         here = self.checkout()
         git(here, "checkout", "-q", "-b", "fix-retry", "--track", "origin/main")
-        moving = strip("fixer", cwd=here)
+        moving = strip("fixer", IDLE, cwd=here)
 
         # Act
         said = actions.move_problem(moving, FakeHarness("claude", [moving]), FakeCloud())
@@ -776,7 +872,7 @@ class ActionsTest(unittest.TestCase):
     def test_a_session_moves_only_to_a_cloud_that_can_start_from_its_repo(self) -> None:
         # Arrange
         here = self.checkout()
-        moving = strip("fix-retry", cwd=here)
+        moving = strip("fix-retry", IDLE, cwd=here)
         cloud = FakeCloud()
         cloud.cant_start_in = lambda folder: f"this cloud clones only from elsewhere, and {folder.name} isn't"
 
@@ -789,7 +885,7 @@ class ActionsTest(unittest.TestCase):
     def test_only_a_background_session_in_a_checkout_moves_to_the_cloud(self) -> None:
         # Arrange
         in_a_tab = strip("in-a-tab", openable=False, cwd=self.root)
-        elsewhere = strip("elsewhere", cwd=self.root / "web")
+        elsewhere = strip("elsewhere", IDLE, cwd=self.root / "web")
         local = FakeHarness("claude", [in_a_tab, elsewhere])
 
         # Act
@@ -799,6 +895,53 @@ class ActionsTest(unittest.TestCase):
         # Assert
         self.assertEqual(said, ["in-a-tab runs in a terminal of its own: only a background session moves to the cloud",
                                 "elsewhere isn't in a git checkout: the cloud starts from its branch as pushed"])
+
+    def test_a_session_that_entered_a_worktree_moves_by_the_work_there(self) -> None:
+        # Arrange: launched on main, all pushed, and working in a worktree with an edit not committed.
+        here = self.checkout()
+        tree = self.root / "tree"
+        git(here, "worktree", "add", "-q", "-b", "fix-retry", str(tree))
+        (tree / "notes.md").write_text("draft")
+        moving = strip("fixer", IDLE, cwd=here, moved_to=tree)
+
+        # Act
+        said = actions.move_problem(moving, FakeHarness("claude", [moving]), FakeCloud())
+
+        # Assert
+        self.assertEqual(said, ("", f"fixer has changes not committed in {tree}: commit and push them first"))
+
+    def test_a_session_in_the_middle_of_a_turn_stays_here(self) -> None:
+        # Arrange
+        moving = strip("fixer", WORKING, cwd=self.checkout())
+
+        # Act
+        said = actions.move_problem(moving, FakeHarness("claude", [moving]), FakeCloud())
+
+        # Assert
+        self.assertEqual(said, ("", "fixer is in the middle of a turn: move it once that's done"))
+
+    def test_a_move_stops_when_the_session_went_on_while_its_handoff_was_written(self) -> None:
+        # Arrange: it pushed another commit, started a turn, or ended.
+        here = self.checkout()
+        before = git(here, "rev-parse", "HEAD")
+        asked = strip("fixer", IDLE, cwd=here)
+        said, started = [], []
+
+        # Act
+        for listed, commit in (([asked], "0" * 40), ([strip("fixer", WORKING, cwd=here)], before), ([], before)):
+            local, cloud = FakeHarness("claude", listed), FakeCloud()
+            board = screen.Screen(deck.read_deck({}, here), [local, cloud], actions.State(self.root / "b.json"),
+                                  here, actions.Feed([]))
+            board.start_cloud = lambda *_, **__: started.append(1)
+            board.carry_on("claude:id-fixer", asked, local, cloud, "main", commit, Outcome(True, "note"), None)
+            said.append(board.message)
+
+        # Assert
+        self.assertEqual(started, [])
+        self.assertEqual(said, [
+            "Enter moves fixer to the cloud from main as pushed: it stops here once the cloud has it",
+            "fixer is in the middle of a turn: move it once that's done",
+            "fixer is no longer listed, so it didn't move to the cloud"])
 
     def test_the_handoff_is_what_the_copy_printed_or_why_it_printed_nothing(self) -> None:
         # Arrange
@@ -816,21 +959,23 @@ class ActionsTest(unittest.TestCase):
 
     def test_a_moved_session_stops_here_once_the_cloud_has_it(self) -> None:
         # Arrange
-        moved, gone = strip("fix-retry"), strip("gone")
-        local = FakeHarness("claude", [moved])
+        moved, gone, busy = strip("fix-retry", IDLE), strip("gone", IDLE), strip("busy", WORKING)
+        local = FakeHarness("claude", [moved, busy])
 
         # Act
-        said = [actions.stop_moved(local, moved, "session_01abc"), actions.stop_moved(local, gone, "session_02def")]
+        said = [actions.stop_moved(local, moved, "session_01abc"), actions.stop_moved(local, gone, "session_02def"),
+                actions.stop_moved(local, busy, "session_03ghi")]
 
         # Assert
         self.assertEqual(local.stopped, ["id-fix-retry"])
         self.assertEqual(said, [
             "fix-retry moved to the cloud, as session_01abc, and stopped here: claude --resume opens it again",
-            "gone is in the cloud, as session_02def, but didn't stop here: it's no longer listed"])
+            "gone is in the cloud, as session_02def, but didn't stop here: it's no longer listed",
+            "busy is in the cloud, as session_03ghi, but didn't stop here: it's in the middle of a turn"])
 
     def test_a_moved_session_that_couldnt_be_stopped_says_why(self) -> None:
         # Arrange
-        moved = strip("fix-retry")
+        moved = strip("fix-retry", IDLE)
         local = FakeHarness("claude", [moved])
         local.stop = lambda session, dry=False: (_ for _ in ()).throw(FileNotFoundError("claude isn't installed"))
 
@@ -840,6 +985,21 @@ class ActionsTest(unittest.TestCase):
         # Assert
         self.assertEqual(said, "fix-retry is in the cloud, as session_01abc, but didn't stop here: claude isn't "
                                "installed")
+
+    def test_a_harness_that_stops_listing_keeps_the_sessions_it_listed_last(self) -> None:
+        # Arrange
+        flaky = FakeHarness("claude", [strip("air-boss", IDLE)])
+        feed = actions.Feed([flaky])
+        feed.list_now()
+
+        # Act
+        flaky.strips = lambda: (_ for _ in ()).throw(RuntimeError("timed out"))
+        feed.list_now()
+        shown, notes, _ = feed.snapshot()
+
+        # Assert
+        self.assertEqual([found.name for found in shown], ["air-boss"])
+        self.assertEqual(notes, [f"{flaky.label}: timed out"])
 
     def test_a_harness_whose_listing_fails_is_named_and_the_rest_still_show(self) -> None:
         # Arrange

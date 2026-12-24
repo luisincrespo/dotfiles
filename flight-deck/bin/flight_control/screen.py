@@ -20,6 +20,59 @@ CTRL_T = "\x14"
 REFRESH = 0.5
 """How often, in seconds, the screen checks for a new listing while waiting for a key."""
 
+PASTE_ON, PASTE_OFF = "\x1b[?2004h", "\x1b[?2004l"
+"""Asks the terminal to mark what's pasted, so the board can tell it from keys, and stops it."""
+PASTE_START, PASTE_END = "\x1b[200~", "\x1b[201~"
+"""How the terminal marks it."""
+PASTE_WAIT = 1000
+"""How long, in milliseconds, the rest of a paste may take to come before the board goes on without it."""
+
+
+class Paste(str):
+    """What the user pasted, on one line: its line breaks aren't Enter, nor its letters keys."""
+
+
+def read_key(stdscr) -> "str | int | Paste":
+    """@returns the next key, as `get_wch` does, or a whole paste.
+
+    @raises curses.error: when none comes in time.
+    """
+    key = stdscr.get_wch()
+    if key != "\x1b":
+        return key
+    read = key
+    try:
+        stdscr.timeout(25)  # the rest of a marker comes with its Esc; a pressed Esc comes alone
+        while read != PASTE_START and PASTE_START.startswith(read):
+            more = stdscr.get_wch()
+            if not isinstance(more, str):
+                curses.ungetch(more)
+                break
+            read += more
+    except curses.error:
+        pass
+    try:
+        if read != PASTE_START:
+            for more in reversed(read[1:]):
+                curses.unget_wch(more)
+            return key
+        stdscr.timeout(PASTE_WAIT)
+        text = ""
+        while not text.endswith(PASTE_END):
+            more = stdscr.get_wch()
+            text += more if isinstance(more, str) else ""
+    except curses.error:
+        pass
+    finally:
+        stdscr.timeout(int(REFRESH * 1000))
+    line = " ".join(text.removesuffix(PASTE_END).split())
+    return Paste("".join(letter for letter in line if letter.isprintable()))
+
+
+def mark_pastes(on: bool) -> None:
+    sys.stdout.write(PASTE_ON if on else PASTE_OFF)
+    sys.stdout.flush()
+
 
 @dataclasses.dataclass
 class Walk:
@@ -78,6 +131,7 @@ class Screen:
         except curses.error:
             pass  # a terminal that can't hide its cursor shows it
         stdscr.timeout(int(REFRESH * 1000))
+        mark_pastes(True)
         styles = self.styles()
         self.feed.listed.wait(10)
         names = [tab.name for tab in self.current_board().tabs]
@@ -87,10 +141,12 @@ class Screen:
                 self.attempt(self.ready.pop(0))
             self.draw(stdscr, styles)
             try:
-                key = stdscr.get_wch()
+                key = read_key(stdscr)
             except curses.error:
                 continue  # no key before the timeout: draw again, with the latest listing
-            if self.ask:
+            if isinstance(key, Paste):
+                self.paste(key)
+            elif self.ask:
                 self.ask_key(key)
             elif self.walk:
                 self.walk_key(key, stdscr)
@@ -98,6 +154,13 @@ class Screen:
                 self.form_key(key, stdscr)
             elif self.key(key, stdscr) is False:
                 return
+
+    def paste(self, text: Paste) -> None:
+        """Put what the user pasted where they're typing; it does nothing anywhere else."""
+        if self.ask:
+            self.ask.text += text
+        elif self.form and not self.walk and self.form.field_at == 0:
+            self.form.text += text
 
     def styles(self) -> dict[str, int]:
         alert = head = 0
@@ -250,6 +313,7 @@ class Screen:
         finally:
             self.feed.paused.clear()
             curses.reset_prog_mode()
+            mark_pastes(True)  # the session's command turned it off, or the board did after it
             stdscr.clear()
             stdscr.refresh()  # back in curses mode, should something take the terminal before the next draw
             self.feed.wake.set()
@@ -417,10 +481,10 @@ class Screen:
         if problem:
             self.message = problem
             return
-        setup = cloud.setup(strip.cwd)
+        setup = cloud.setup(strip.workplace)
         handoff = lambda: self.write_handoff(key, strip, local, cloud, branch, stdscr)  # noqa: E731
         if actions.needs_setup(self.state, cloud, setup):
-            self.walk = Walk(cloud, setup, strip.cwd, handoff, handoff)
+            self.walk = Walk(cloud, setup, strip.workplace, handoff, handoff)
             self.copy_script()
             return
         handoff()
@@ -433,6 +497,7 @@ class Screen:
             self.message = f"writing {strip.name}'s handoff…"
             return
         command = local.handoff_command(strip, actions.HANDOFF.format(branch=branch))
+        commit = actions.run_git(["rev-parse", "HEAD"], strip.workplace)
         self.message = f"writing {strip.name}'s handoff…"
         self.moving.add(key)
 
@@ -441,26 +506,31 @@ class Screen:
                 outcome = actions.write_handoff(command, strip.cwd)
             except Exception as error:  # noqa: BLE001: said on the board, which stays up
                 outcome = Outcome(False, str(error))
-            self.ready.append(lambda: self.carry_on(key, strip, local, cloud, branch, outcome, stdscr))
+            self.ready.append(lambda: self.carry_on(key, strip, local, cloud, branch, commit, outcome, stdscr))
             self.feed.wake.set()
         threading.Thread(target=write, daemon=True).start()
 
     def carry_on(self, key: str, strip: Strip, local: Sessions, cloud: CloudSessions, branch: str,
-                 outcome: Outcome, stdscr) -> None:
+                 commit: Optional[str], outcome: Outcome, stdscr) -> None:
         """Start the session that carries a local one on in the cloud, from its handoff, and stop
-        the local one once the cloud session is on the board. What it did while the handoff was
-        written has to be pushed too, or it stays here."""
+        the local one once the cloud session is on the board. One that went on working while the
+        handoff was written stays here: the note doesn't say what it did."""
         self.moving.discard(key)
         if not outcome.done:
             self.message = f"couldn't write {strip.name}'s handoff: {outcome.says}"
             return
+        name, strip = strip.name, actions.as_listed_now(strip, local)
+        if not strip:
+            self.message = f"{name} is no longer listed, so it didn't move to the cloud"
+            return
         now, problem = actions.move_problem(strip, local, cloud)
-        if problem or now != branch:  # its checkout moved on: Enter writes the handoff again, from there
+        if problem or (now, actions.run_git(["rev-parse", "HEAD"], strip.workplace)) != (branch, commit):
+            # Its checkout moved on: Enter writes the handoff again, from there.
             self.confirming = "" if problem else key
             self.message = problem or f"Enter moves {strip.name} to the cloud from {now} as pushed: it stops here " \
                                       "once the cloud has it"
             return
-        new = actions.NewSession(cloud, strip.name, strip.cwd, actions.moved_prompt(strip.name, branch, outcome.says))
+        new = actions.NewSession(cloud, strip.name, strip.workplace, actions.moved_prompt(strip.name, branch, outcome.says))
         self.start_cloud(new, stdscr, on_board=lambda id: actions.stop_moved(local, strip, id),
                          cancelled=f"{strip.name} isn't on the board, and still runs here: a adds the cloud one by "
                                    "its link")
@@ -513,6 +583,8 @@ def run(deck: Deck, harnesses: list[Sessions], state: actions.State, here: Path)
         curses.wrapper(screen.run)
     except KeyboardInterrupt:
         pass  # Ctrl+C on the board quits it, like q
+    finally:
+        mark_pastes(False)
     return 0
 
 

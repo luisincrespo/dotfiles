@@ -200,10 +200,12 @@ class Relay:
 
     def drain(self, limit: float = 1) -> None:
         """Show what an ended command left on its terminal, for at most `limit` seconds: something
-        it started could go on writing."""
+        it started could go on writing. Nothing more comes after that, so the end of what it showed
+        is read as an end."""
         deadline = time.monotonic() + limit
         while self.open and time.monotonic() < deadline and select.select([self.screen], [], [], 0)[0]:
             self.show()
+        self.found = self.found or self.find(self.shown + "\n")
 
 
 def write_all(fd: int, data: bytes) -> None:

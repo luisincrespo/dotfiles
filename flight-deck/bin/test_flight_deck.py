@@ -589,6 +589,23 @@ class ResumeTest(unittest.TestCase):
         self.assertEqual(report.running, ["billing-lead: runs on codex, so `flight-deck control` "
                                           "starts it, not `start`", "air-boss: resumed"])
 
+    def test_start_and_the_board_agree_on_each_roles_name_and_harness(self) -> None:
+        # Arrange: roles with no name, one on its project's harness, and a project with no short name.
+        from flight_control.deck import read_deck
+        self.config["project_roles"] = {"linear:p1": {"lead": {}, "tracking": {"harness": "claude"}},
+                                        "linear:p2": {"dashboards": {}}}
+        self.config["flight_control"] = {"projects": {"linear:p1": {"harness": "codex"},
+                                                      "linear:p2": {"harness": "codex"}}}
+
+        # Act
+        started = {role.name: role.harness for role in fd.configured_roles(self.config, self.local)}
+        deck = read_deck(self.config, self.local)
+        shown = {owner.name: owner.harness for owner in [deck.air_boss, *deck.projects[0].owners]}
+
+        # Assert
+        self.assertEqual(shown, {"air-boss": "claude", "lead": "codex", "tracking": "claude"})
+        self.assertEqual(started, {**shown, "dashboards": "codex"})
+
     def test_with_no_harness_configured_every_role_resumes_on_claude_code_as_before(self) -> None:
         # Arrange
         self.notes("flight-deck", "air-boss")

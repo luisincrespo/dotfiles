@@ -262,10 +262,11 @@ unless it fails: `/bg` in it keeps it running, with the local sessions; and `x` 
 board, which leaves it running.
 
 The other way, `t`, then Enter, on a local Claude Code session in the background moves it to the
-cloud, which Claude Code can't do itself: once all of its branch is pushed, a copy of it (`claude -p
---resume <id> --fork-session`) writes a handoff note, which starts a session in the cloud from that
-branch, as `n` would, and the local one stops once the cloud one is on the board. The copy leaves the
-session as it was, and `claude --resume` opens it again.
+cloud, which Claude Code can't do itself: once all of its branch is pushed, and between its turns, a
+copy of it (`claude -p --resume <id> --fork-session`) writes a handoff note, which starts a session
+in the cloud from that branch, as `n` would, and the local one stops once the cloud one is on the
+board. The copy leaves the session as it was, and `claude --resume` opens it again. One that went on
+working while the note was written stays here.
 
 | Harness | Lists | Opens with |
 |---|---|---|

@@ -96,6 +96,13 @@ class Strip:
     """Where it runs: "local", on this machine, or "cloud"."""
     session_id: str = ""
     """The conversation it continues, which a copy of it resumes; "" when the harness doesn't say."""
+    moved_to: Optional[Path] = None
+    """The folder it works in now, when that isn't where it started: a worktree it entered."""
+
+    @property
+    def workplace(self) -> Optional[Path]:
+        """@returns the folder its work is in, whose branch and changes are its own."""
+        return self.moved_to or self.cwd
 
 
 class Sessions:

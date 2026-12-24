@@ -100,8 +100,8 @@ class CloudTest(unittest.TestCase):
     def test_on_a_screen_only_a_link_or_what_follows_cloud_session_counts_the_first_one(self) -> None:
         # Arrange
         other = "session_0000000000000000X"
-        screens = [f"> move the session_handler_into_its_own_file\nCreated cloud session: {ID}",
-                   f"see https://claude.ai/code/{ID} and later https://claude.ai/code/{other}",
+        screens = [f"> move the session_handler_into_its_own_file\nCreated cloud session: {ID}\n",
+                   f"see https://claude.ai/code/{ID} and later https://claude.ai/code/{other}\n",
                    "> split session_managerAndTheRestOfIt and cse_backendServiceThings",
                    "https://claude.ai/code/session_01Lqd1SD"]
 
@@ -112,6 +112,17 @@ class CloudTest(unittest.TestCase):
         # Assert
         self.assertEqual(found, [ID, ID, "", ""])
         self.assertEqual(besides, other)
+
+    def test_an_id_still_being_shown_isnt_taken_for_a_shorter_one(self) -> None:
+        # Arrange: what's shown so far stops in the id, or in a change of colour inside it.
+        link = f"https://claude.ai/code/{ID}"
+        screens = [link[:-4], link, link[:-4] + "\x1b[3", link + "\r\n"]
+
+        # Act
+        found = [self.cloud.link_in(screen) for screen in screens]
+
+        # Assert
+        self.assertEqual(found, ["", "", "", ID])
 
     def test_a_record_edited_by_hand_shows_only_what_reads_right(self) -> None:
         # Arrange

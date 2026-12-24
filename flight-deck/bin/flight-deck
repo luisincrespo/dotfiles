@@ -1672,6 +1672,9 @@ class Role:
     command: str
     folder: Path
     launch_dir: Optional[Path]
+    harness: str = "claude"
+    """The harness it runs on: its own `harness` in config, else its project's in
+    `flight_control.projects`, else `flight_control.harness`; Claude Code when none says."""
 
 
 def roles(config: dict, local: Path) -> list[Role]:
@@ -1683,39 +1686,30 @@ def configured_roles(config: dict, local: Path) -> list[Role]:
     """@returns every standing role local config names: the Air Boss first, then the projects'."""
     state = local / "state" / "roles"
     found = []
+    board = table(config.get("flight_control"))
+    default = board.get("harness") or "claude"
     boss = (config.get("flight_deck") or {}).get("air_boss")
     if boss:
         found.append(Role(boss.get("name", "air-boss"), "/fd-own flight-deck",
-                          state / "flight-deck" / "air-boss", Path(boss.get("launch_dir") or PUBLIC)))
+                          state / "flight-deck" / "air-boss", Path(boss.get("launch_dir") or PUBLIC),
+                          boss.get("harness") or default))
     prefixes = config.get("session_name_prefixes") or {}
     for project, entries in (config.get("project_roles") or {}).items():
         short = prefixes.get(project)
+        harness = table(table(board.get("projects")).get(project)).get("harness") or default
         for key, entry in entries.items():
             command = f"/fd-own {short}" + ("" if key == "lead" else f" {key}") if short else ""
             launch = entry.get("launch_dir")
             found.append(Role(entry.get("name", key), command,
                               state / project.replace(":", "-") / key,
-                              Path(launch).expanduser() if launch else None))
+                              Path(launch).expanduser() if launch else None,
+                              entry.get("harness") or harness))
     return found
 
 
-def board_harnesses(config: dict) -> dict[str, str]:
-    """@returns the harness Flight Control (`flight-deck control`) runs each standing role on, by
-    its session's name: Claude Code unless config gives the role, its project or the board another
-    one. Empty when config names no harness at all: Flight Control is experimental, so nothing that
-    worked before it loads its code until the user opts in."""
-    if not any(sets_harness(config.get(part)) for part in ("flight_control", "flight_deck", "project_roles")):
-        return {}
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from flight_control.deck import read_deck
-    deck = read_deck(config, PUBLIC)
-    owners = ([deck.air_boss] if deck.air_boss else []) + [o for p in deck.projects for o in p.owners]
-    return {owner.name: owner.harness for owner in owners}
-
-
-def sets_harness(value: object) -> bool:
-    """@returns whether a part of config has a `harness` key, at any depth."""
-    return isinstance(value, dict) and ("harness" in value or any(map(sets_harness, value.values())))
+def table(value: object) -> dict:
+    """@returns a config value that should be an object, or {} when it isn't one."""
+    return value if isinstance(value, dict) else {}
 
 
 def running_names() -> Optional[set[str]]:
@@ -1737,12 +1731,11 @@ def resume(dry: bool, report: Report, start: bool) -> None:
             report.next_steps.append("start the Air Boss, which keeps the deck current, by typing "
                                      "`/fd-own flight-deck` in a Claude Code session; `start` resumes it after")
         return
-    elsewhere = {name: harness for name, harness in board_harnesses(config).items() if harness != "claude"}
     for role in wanted:
-        if role.name in elsewhere:
-            report.running.append(f"{role.name}: runs on {elsewhere[role.name]}, so `flight-deck "
-                                  "control` starts it, not `start`")
-    wanted = [role for role in wanted if role.name not in elsewhere]
+        if role.harness != "claude":
+            report.running.append(f"{role.name}: runs on {role.harness}, so `flight-deck control` starts "
+                                  "it, not `start`")
+    wanted = [role for role in wanted if role.harness == "claude"]
     if not wanted:
         return
     if not shutil.which("claude"):

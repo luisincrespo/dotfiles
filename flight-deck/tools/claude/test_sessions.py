@@ -321,6 +321,21 @@ class StripsTest(HarnessTest):
                           ("claude", "eeee5555", "done", "", self.folder)])
         self.assertEqual(found[0].updated, 1797242400.0)
 
+    def test_a_session_that_entered_a_worktree_works_there_and_started_elsewhere(self) -> None:
+        # Arrange: its job records where it was launched, and the listing where it is now.
+        tree = self.folder / "tree"
+        self.job("aaaa1111", "moved", self.folder, state="working", tempo="idle")
+        self.job("bbbb2222", "stayed", self.folder, state="working", tempo="idle")
+        claude = FakeClaude([{**row("aaaa1111", "moved"), "cwd": str(tree)},
+                             {**row("bbbb2222", "stayed"), "cwd": str(self.folder)}])
+
+        # Act
+        found = self.harness(claude).strips()
+
+        # Assert
+        self.assertEqual([(s.cwd, s.moved_to, s.workplace) for s in found],
+                         [(self.folder, tree, tree), (self.folder, None, self.folder)])
+
     def test_a_session_open_in_a_terminal_is_shown_but_not_opened_from_here(self) -> None:
         # Arrange
         terminal = {"kind": "interactive", "sessionId": "1234-abcd", "name": "in-a-tab",
