@@ -23,10 +23,16 @@ that needs a decision, listing it under "Needs you" instead. In order, it:
 6. resumes the standing roles that ran on this machine before (the Air Boss among them), each
    only when no session already holds it: Claude Code only, since the others have no background
    sessions; and names the running ones on an older Claude Code than the one installed, for the Air
-   Boss to restart once you say.
+   Boss to restart once you say;
+7. asks how you want to run your sessions, on Flight Control's board or in your harness, every time
+   unless you have it remember the answer, and opens the board if that's it. Run with no terminal to
+   ask in, by a script or a session, it neither asks nor opens it.
 
 Usage:
-    flight-deck start [--no-pull] [--dry-run]   set up or resume (`flight-deck --start` too)
+    flight-deck start [--no-pull] [--dry-run] [--ask]
+                                                set up or resume (`flight-deck --start` too); with
+                                                --ask, it asks how to run your sessions even when
+                                                it remembers an answer
     flight-deck status                          what's installed, running, drifting and behind;
                                                 changes nothing
     flight-deck sync [<changed file>...]        after a push or pull: the installers and Devin's
@@ -356,7 +362,8 @@ def pull_state(dry: bool, report: Report) -> None:
 # --- 3. migrate ---------------------------------------------------------------------------------------
 
 def machine_state(local: Path) -> dict:
-    """@returns what flight-deck recorded on this machine: settings seen, migrations run."""
+    """@returns what flight-deck recorded on this machine: settings seen, migrations run, and how
+    the user runs their sessions, when they had `start` remember it."""
     try:
         return json.loads((local / "state" / "flight-deck.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -1931,8 +1938,68 @@ def add_to_yours(file: Path, skill: str, rel: str, diff: str) -> None:
             f"once the platform rewords those lines.\n\n{fence}diff\n{diff.rstrip()}\n{fence}\n")
 
 
+# --- control ------------------------------------------------------------------------------------------
+
+BOARD, HARNESS = "board", "harness"
+"""How the user can run their sessions, as `start_in` in the machine state remembers it."""
+
+
+def control(show: bool = False) -> int:
+    """Open Flight Control's board, or with `show`, print every tab once."""
+    folder = str(Path(__file__).resolve().parent)
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+    import flight_control
+    return flight_control.main(local_dir(), PUBLIC, show=show)
+
+
+def on_board(ask: bool) -> bool:
+    """Work out whether `start` ends by opening the board: ask the user, unless they had it remember
+    an answer. An answer they don't have it remember replaces one it did, so it asks again next time.
+
+    @param ask: whether to ask whatever it remembers.
+    """
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return False
+    local = local_dir()
+    remembered = machine_state(local).get("start_in")
+    if remembered in (BOARD, HARNESS) and not ask:
+        opening = "Opening" if remembered == BOARD else "Not opening"
+        print(f"\n{opening} Flight Control, as you asked it to remember.\n"
+              "`flight-deck start --ask` asks again.")
+        return remembered == BOARD
+    answer = ask_where()
+    if not answer:
+        return False
+    choice, remember = answer
+    state = machine_state(local)
+    if remember:
+        state["start_in"] = choice
+    if remember or state.pop("start_in", None):
+        save_machine_state(local, state)
+    return choice == BOARD
+
+
+def ask_where() -> Optional[tuple[str, bool]]:
+    """@returns how the user wants to run their sessions, and whether to remember it; None when they
+    leave the question with Ctrl+C or Ctrl+D, which changes nothing it remembers."""
+    print("\nHow do you want to run your sessions?\n"
+          "  1  Flight Control: every session on one board, opened here\n"
+          "  2  In your harness, as usual: nothing opens")
+    while True:
+        try:
+            typed = input("1 or 2, with r to remember it, such as 1r (Enter is 2): ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return None
+        answer = re.fullmatch(r"([12]?)\s*(r?)", typed)
+        if answer and (answer[1] or not answer[2]):
+            return BOARD if answer[1] == "1" else HARNESS, bool(answer[2])
+        print("Type 1 or 2, or 1r or 2r to remember it.")
+
+
 COMMANDS = {
-    "start": ({"--no-pull", "--dry-run", "--start"}, False),
+    "start": ({"--no-pull", "--dry-run", "--start", "--ask"}, False),
     "status": (set(), False),
     "sync": ({"--dry-run"}, True),
     "migrate": ({"--dry-run", "--check"}, False),
@@ -1979,9 +2046,7 @@ def main(argv: list[str]) -> int:
     if command == "tasks":
         return ledgers().main(["list", *sorted(flags & {"--all", "--json"})])
     if command == "control":
-        sys.path.insert(0, str(Path(__file__).resolve().parent))
-        import flight_control
-        return flight_control.main(local_dir(), PUBLIC, show="--print" in flags)
+        return control(show="--print" in flags)
     report = Report()
     if command == "migrate" and "--check" in flags:
         pending = migrate(dry, report, check=True)
@@ -2035,6 +2100,8 @@ def main(argv: list[str]) -> int:
     if command == "reconcile" and not report.needs_you and not report.next_steps:
         report.done.append("no drift: nothing here is behind or shadowing upstream")
     report.print()
+    if command == "start" and not dry and on_board("--ask" in flags):
+        control()
     return 1 if report.needs_you else 0
 
 

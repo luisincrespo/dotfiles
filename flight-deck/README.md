@@ -43,6 +43,11 @@ breaking change it pulled, re-runs the installers, resumes the standing roles th
 and lists what drifted. `flight-deck status` shows the same without changing anything, and
 `flight-deck tasks` lists the open `fd-deliver` tasks, with who holds each and how to resume it.
 
+It ends by asking how you want to run your sessions: on Flight Control's board (*Flight Control*,
+below), which it opens, or in your harness, where nothing opens. It asks every time, unless you add
+`r` to the answer to have it remembered; `flight-deck start --ask` asks again, and an answer without
+the `r` then forgets the old one. Run by a script or a session, it neither asks nor opens anything.
+
 `flight-deck sync` goes the other way: after you push or pull a change, it re-runs the installers
 and refreshes Devin's copy, then names what can't catch up on its own: running sessions on an old
 copy of what changed, and copies in a chat app that are behind their skill. `fd-land`,
