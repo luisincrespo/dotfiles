@@ -43,11 +43,6 @@ breaking change it pulled, re-runs the installers, resumes the standing roles th
 and lists what drifted. `flight-deck status` shows the same without changing anything, and
 `flight-deck tasks` lists the open `fd-deliver` tasks, with who holds each and how to resume it.
 
-It ends by asking how you want to run your sessions: on Flight Control's board (*Flight Control*,
-below), which it opens, or in your harness, where nothing opens. It asks every time, unless you add
-`r` to the answer to have it remembered; `flight-deck start --ask` asks again, and an answer without
-the `r` then forgets the old one. Run by a script or a session, it neither asks nor opens anything.
-
 `flight-deck sync` goes the other way: after you push or pull a change, it re-runs the installers
 and refreshes Devin's copy, then names what can't catch up on its own: running sessions on an old
 copy of what changed, and copies in a chat app that are behind their skill. `fd-land`,
@@ -233,6 +228,13 @@ instructions [here](./tools/devin/README.md).
 
 ### Flight Control (experimental)
 
+Nothing opens Flight Control unless you do, and nothing else here needs it: every other command, the
+skills and the installers work the same whether or not you use it. Open it with `flight-deck
+control`, or run `flight-deck start --ask`, which ends by asking how you want to run your sessions:
+on the board, which it opens, or in your harness, where nothing opens. Add `r` to the answer to have
+it remembered, so every `start` ends that way without asking; an answer without the `r` forgets the
+old one.
+
 `flight-deck control` opens one board in the terminal for every session, whatever harness runs it:
 the Air Boss on top, then a tab for all sessions, one per project, and Other. A project's tab starts
 with its owners, each with its session or a way to start one, then the sessions you pinned, then the
@@ -276,9 +278,8 @@ its project or role says otherwise (`claude` if unset); `flight_control.projects
 `project_roles`, gives a project its own `harness` and the `folder` its sessions start in; a role
 takes a `harness` and a `launch_dir` of its own. The board writes only its own files, in
 `~/.agents/local/state/flight-control/`: its pins, the tab last shown and the clouds you set up, in
-`board.json`, and the cloud sessions it knows, in `claude-cloud.json`. Nothing else runs it: the installers
-and the skills work as they did, and so does `start`, except that it leaves a role config puts on
-another harness to the board.
+`board.json`, and the cloud sessions it knows, in `claude-cloud.json`. A role your config puts on
+another harness than Claude Code is the board's to start: `flight-deck start` leaves it alone.
 
 ## Leak guard
 

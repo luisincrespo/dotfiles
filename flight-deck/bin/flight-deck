@@ -23,16 +23,16 @@ that needs a decision, listing it under "Needs you" instead. In order, it:
 6. resumes the standing roles that ran on this machine before (the Air Boss among them), each
    only when no session already holds it: Claude Code only, since the others have no background
    sessions; and names the running ones on an older Claude Code than the one installed, for the Air
-   Boss to restart once you say;
-7. asks how you want to run your sessions, on Flight Control's board or in your harness, every time
-   unless you have it remember the answer, and opens the board if that's it. Run with no terminal to
-   ask in, by a script or a session, it neither asks nor opens it.
+   Boss to restart once you say.
+
+It ends there. While Flight Control is experimental, only `--ask` has it go on to ask how you want to
+run your sessions, on the board or in your harness; and it opens the board, or says it won't, once
+you've had it remember an answer. With no terminal to ask in, it does neither.
 
 Usage:
     flight-deck start [--no-pull] [--dry-run] [--ask]
                                                 set up or resume (`flight-deck --start` too); with
-                                                --ask, it asks how to run your sessions even when
-                                                it remembers an answer
+                                                --ask, it then asks whether to open Flight Control
     flight-deck status                          what's installed, running, drifting and behind;
                                                 changes nothing
     flight-deck sync [<changed file>...]        after a push or pull: the installers and Devin's
@@ -1702,12 +1702,20 @@ def configured_roles(config: dict, local: Path) -> list[Role]:
 def board_harnesses(config: dict) -> dict[str, str]:
     """@returns the harness Flight Control (`flight-deck control`) runs each standing role on, by
     its session's name: Claude Code unless config gives the role, its project or the board another
-    one."""
+    one. Empty when config names no harness at all: Flight Control is experimental, so nothing that
+    worked before it loads its code until the user opts in."""
+    if not any(sets_harness(config.get(part)) for part in ("flight_control", "flight_deck", "project_roles")):
+        return {}
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from flight_control.deck import read_deck
     deck = read_deck(config, PUBLIC)
     owners = ([deck.air_boss] if deck.air_boss else []) + [o for p in deck.projects for o in p.owners]
     return {owner.name: owner.harness for owner in owners}
+
+
+def sets_harness(value: object) -> bool:
+    """@returns whether a part of config has a `harness` key, at any depth."""
+    return isinstance(value, dict) and ("harness" in value or any(map(sets_harness, value.values())))
 
 
 def running_names() -> Optional[set[str]]:
@@ -2151,16 +2159,19 @@ def control(show: bool = False) -> int:
 
 
 def on_board(ask: bool) -> bool:
-    """Work out whether `start` ends by opening the board: ask the user, unless they had it remember
-    an answer. An answer they don't have it remember replaces one it did, so it asks again next time.
+    """Work out whether `start` ends by opening the board: only once the user opts in, by asking for
+    the question (`--ask`) or by having had it remember an answer. An answer they don't have it
+    remember replaces one it did, so the next `start` ends as if they never opted in.
 
-    @param ask: whether to ask whatever it remembers.
+    @param ask: whether to ask, whatever it remembers.
     """
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         return False
     local = local_dir()
     remembered = machine_state(local).get("start_in")
-    if remembered in (BOARD, HARNESS) and not ask:
+    if not ask and remembered not in (BOARD, HARNESS):
+        return False
+    if not ask:
         opening = "Opening" if remembered == BOARD else "Not opening"
         print(f"\n{opening} Flight Control, as you asked it to remember.\n"
               "`flight-deck start --ask` asks again.")

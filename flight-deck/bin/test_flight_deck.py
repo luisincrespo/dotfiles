@@ -90,6 +90,10 @@ def finding(*commands: str):
         f"/usr/bin/{command}" if command in commands else None))
 
 
+WITHOUT_FLIGHT_CONTROL = mock.patch.dict(sys.modules, {"flight_control": None, "flight_control.deck": None})
+"""Makes loading Flight Control fail: it's experimental, so what doesn't open it mustn't need it."""
+
+
 class PullTest(unittest.TestCase):
     """A checkout behind its upstream, which another clone moves ahead."""
 
@@ -593,7 +597,7 @@ class ResumeTest(unittest.TestCase):
         report = fd.Report()
 
         # Act
-        with mock.patch.object(fd, "local_dir", return_value=self.local), \
+        with mock.patch.object(fd, "local_dir", return_value=self.local), WITHOUT_FLIGHT_CONTROL, \
                 mock.patch.object(fd.shutil, "which", return_value="/usr/bin/claude"), \
                 mock.patch.object(fd, "running_names", return_value=set()), \
                 mock.patch.object(fd.subprocess, "run",
@@ -2756,7 +2760,26 @@ class MainTest(unittest.TestCase):
         fd.resync.assert_not_called()
         fd.sync.assert_not_called()
 
-    def test_only_a_start_that_changes_the_machine_ends_by_asking_how_to_run_sessions(self) -> None:
+    def test_no_command_but_control_loads_flight_control_until_the_user_opts_in(self) -> None:
+        # Arrange: a terminal, so `start` could ask.
+        self.install_from(self.public)
+        runs = [[command] for command in fd.COMMANDS if command not in ("control", "adopt")] + [["adopt", "a"]]
+
+        # Act
+        with WITHOUT_FLIGHT_CONTROL, mock.patch("builtins.print"), mock.patch("builtins.input") as asked, \
+                mock.patch.multiple(fd.sys, stdin=mock.Mock(), stdout=mock.Mock()), \
+                mock.patch.object(fd, "ledgers") as ledgers:
+            ledgers.return_value.main.return_value = 0
+            ledgers.return_value.tasks.return_value = ([], [])
+            codes = [fd.main(argv) for argv in runs]
+            with self.assertRaises(ImportError):
+                fd.main(["control"])
+
+        # Assert
+        self.assertEqual(set(codes), {0})
+        asked.assert_not_called()
+
+    def test_only_a_start_that_changes_the_machine_can_end_on_the_board(self) -> None:
         # Arrange
         self.install_from(self.public)
         runs = [["start", "--no-pull"], ["start", "--no-pull", "--ask"], ["start", "--no-pull", "--dry-run"],
@@ -2815,7 +2838,8 @@ class MainTest(unittest.TestCase):
 
 
 class StartInTest(unittest.TestCase):
-    """How `start` ends: asking how to run the user's sessions, and remembering it when they say so."""
+    """How `start` ends: as it always did, until the user asks to choose how to run their sessions or
+    has it remember an answer."""
 
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -2838,12 +2862,21 @@ class StartInTest(unittest.TestCase):
     def said(self) -> str:
         return "\n".join(str(call.args[0]) for call in self.printed.call_args_list if call.args)
 
-    def test_it_asks_every_time_until_told_to_remember(self) -> None:
+    def test_it_asks_nothing_and_says_nothing_unless_told_to(self) -> None:
+        # Act
+        opened = self.start()
+
+        # Assert
+        self.assertFalse(opened)
+        self.asked.assert_not_called()
+        self.printed.assert_not_called()
+
+    def test_told_to_ask_it_remembers_only_an_answer_that_says_so(self) -> None:
         # Arrange
         runs = [("1",), ("2",), ("",)]
 
         # Act
-        opened = [self.start(*typed) for typed in runs]
+        opened = [self.start(*typed, ask=True) for typed in runs]
 
         # Assert
         self.assertEqual(opened, [True, False, False])
@@ -2851,7 +2884,7 @@ class StartInTest(unittest.TestCase):
 
     def test_a_remembered_answer_isnt_asked_for_and_says_how_to_be_asked_again(self) -> None:
         # Arrange
-        self.start("1r")
+        self.start("1r", ask=True)
 
         # Act
         opened = self.start()
@@ -2864,7 +2897,7 @@ class StartInTest(unittest.TestCase):
 
     def test_staying_in_the_harness_is_remembered_too(self) -> None:
         # Arrange
-        self.start("2 R")
+        self.start("2 R", ask=True)
 
         # Act
         opened = self.start()
@@ -2875,7 +2908,7 @@ class StartInTest(unittest.TestCase):
 
     def test_asked_again_an_answer_not_remembered_forgets_the_old_one(self) -> None:
         # Arrange
-        self.start("1r")
+        self.start("1r", ask=True)
 
         # Act
         opened = self.start("2", ask=True)
@@ -2886,7 +2919,7 @@ class StartInTest(unittest.TestCase):
 
     def test_leaving_the_question_opens_nothing_and_keeps_what_it_remembers(self) -> None:
         # Arrange
-        self.start("1r")
+        self.start("1r", ask=True)
 
         # Act
         opened = [self.start(KeyboardInterrupt, ask=True), self.start(EOFError, ask=True)]
@@ -2900,7 +2933,7 @@ class StartInTest(unittest.TestCase):
         typed = ("yes", "r", "3", "1")
 
         # Act
-        opened = self.start(*typed)
+        opened = self.start(*typed, ask=True)
 
         # Assert
         self.assertTrue(opened)
@@ -2908,7 +2941,7 @@ class StartInTest(unittest.TestCase):
 
     def test_with_no_terminal_it_neither_asks_nor_opens_the_board(self) -> None:
         # Arrange
-        self.start("1r")
+        self.start("1r", ask=True)
         fd.sys.stdin.isatty.return_value = False
 
         # Act
