@@ -1,14 +1,24 @@
 #!/usr/bin/env python3
 """Tests for the usage report. Run: `python3 <this file>`."""
 
+import json
 import sys
+import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import report  # noqa: E402
+import transcripts  # noqa: E402
+from prices import Prices  # noqa: E402
+
+NOW = datetime(2026, 12, 25, tzinfo=timezone.utc)
+SINCE = NOW - timedelta(days=7)
+RATES = {"input": 1, "cache_write_5m": 1, "cache_write_1h": 1, "cache_read": 1, "output": 1}
+PRICES = Prices(date(2026, 12, 25), {"model-a": RATES, "model-b": RATES})
 
 
 class ReviewPassesTest(unittest.TestCase):
@@ -21,7 +31,8 @@ class ReviewPassesTest(unittest.TestCase):
 
         # Act
         text = report.render(since=until - timedelta(days=7), until=until, only="", activity={},
-                             runs=[], passes=passes, edits={}, ours={})
+                             runs=[], passes=passes, edits={}, ours={}, spending={},
+                             prices=Prices())
 
         # Assert
         self.assertIn("| architecture | 2 | 3 | 1 |", text)
@@ -41,7 +52,8 @@ class RunLogTest(unittest.TestCase):
 
         # Act
         text = report.render(since=until - timedelta(days=7), until=until, only="", activity={},
-                             runs=runs, passes=[], edits={}, ours={})
+                             runs=runs, passes=[], edits={}, ours={}, spending={},
+                             prices=Prices())
 
         # Assert
         self.assertIn("`fd-self-review/passes/architecture.md` missed 2 times", text)
@@ -55,10 +67,196 @@ class RunLogTest(unittest.TestCase):
 
         # Act
         text = report.render(since=until - timedelta(days=7), until=until, only="", activity={},
-                             runs=runs, passes=[], edits={}, ours={})
+                             runs=runs, passes=[], edits={}, ours={}, spending={},
+                             prices=Prices())
 
         # Assert
         self.assertIn("`fd-refs/ledger.md` missed 2 times", text)
+
+
+class SpendTest(unittest.TestCase):
+    """What each model cost, from transcripts on disk to the report."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.projects = Path(folder.name)
+        patched = mock.patch.object(transcripts, "PROJECTS_DIR", self.projects)
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def session(self, name: str, *responses: dict) -> None:
+        """Write a session's own transcript."""
+        self.write(self.projects / "repo" / f"{name}.jsonl", responses)
+
+    def subagent(self, name: str, *responses: dict, prompt: str = "Look around.",
+                 kind: str = "general-purpose", description: str = "") -> None:
+        """Write a subagent's transcript, and what the harness keeps about how it was started."""
+        folder = self.projects / "repo" / "session" / "subagents"
+        asked = {"type": "user", "message": {"role": "user", "content": prompt}}
+        self.write(folder / f"agent-{name}.jsonl", [asked, *responses])
+        (folder / f"agent-{name}.meta.json").write_text(
+            json.dumps({"agentType": kind, "description": description}))
+
+    @staticmethod
+    def write(path: Path, records: list) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(f"{json.dumps(record)}\n" for record in records))
+
+    @staticmethod
+    def response(id: str, millions: int, model: str = "model-a", skill: str = "") -> dict:
+        """@returns a response that wrote that many million tokens, so it costs as many dollars."""
+        return {"type": "assistant", "timestamp": "2026-12-24T12:00:00Z", "attributionSkill": skill,
+                "message": {"id": id, "model": model, "usage": {"output_tokens": millions * 10**6}}}
+
+    @staticmethod
+    def report(only: str = "", prices: Prices = PRICES, until: datetime = NOW) -> str:
+        """@returns the report on what's been written."""
+        activity, spending = report.scan_transcripts(SINCE, lambda skill: skill, prices)
+        return report.render(since=SINCE, until=until, only=only, activity=activity, runs=[],
+                             passes=[], edits={}, ours={}, spending=spending, prices=prices)
+
+    def test_a_models_cost_is_split_between_sessions_and_subagents(self) -> None:
+        # Arrange
+        self.session("one", self.response("1", 5), self.response("2", 1, model="model-b"))
+        self.session("two", self.response("3", 1))
+        self.subagent("a", self.response("4", 3))
+
+        # Act
+        text = self.report()
+
+        # Assert
+        self.assertIn("About $10.00, at list prices checked on 2026-12-25.", text)
+        self.assertIn("| model-a | sessions | 2 | 0 | 6.0M | $6.00 | 60% |", text)
+        self.assertIn("| model-a | subagents | 1 | 0 | 3.0M | $3.00 | 30% |", text)
+        self.assertIn("| model-b | sessions | 1 | 0 | 1.0M | $1.00 | 10% |", text)
+
+    def test_a_response_copied_into_other_transcripts_counts_once_for_its_session(self) -> None:
+        # Arrange
+        self.subagent("fork", self.response("1", 4), self.response("2", 1))
+        self.session("one", self.response("1", 4), self.response("1", 4))
+        self.session("copy", self.response("1", 4))
+
+        # Act
+        text = self.report()
+
+        # Assert
+        self.assertIn("| model-a | sessions | 1 | 0 | 4.0M | $4.00 | 80% |", text)
+        self.assertIn("| model-a | subagents | 1 | 0 | 1.0M | $1.00 | 20% |", text)
+
+    def test_a_subagent_is_named_by_its_review_pass_then_its_skill_then_its_type(self) -> None:
+        # Arrange
+        passes = "~/.claude/skills/fd-self-review/passes"
+        self.subagent("a", self.response("1", 2), prompt=f"Apply {passes}/cost.md", description="Cost")
+        self.subagent("b", self.response("2", 5), prompt=f"Apply {passes}/cost.md",
+                      description="Cost, again")
+        self.subagent("c", self.response("3", 4), prompt=f"Apply {passes}/stack/react.md")
+        self.subagent("d", self.response("4", 3), prompt=f"{passes}/ux.md and {passes}/cost.md")
+        self.subagent("e", self.response("5", 2, skill="code-review"))
+        self.subagent("f", self.response("6", 1), kind="Explore")
+
+        # Act
+        text = self.report()
+
+        # Assert
+        self.assertIn("| cost pass | model-a | 2 | 0 | $7.00 | 41% | Cost, again |", text)
+        self.assertIn("| react pass | model-a | 1 |", text)
+        self.assertIn("| several passes | model-a | 1 |", text)
+        self.assertIn("| code-review | model-a | 1 |", text)
+        self.assertIn("| Explore | model-a | 1 |", text)
+
+    def test_a_report_on_one_skill_counts_only_its_work_review_passes_included(self) -> None:
+        # Arrange
+        self.session("one", self.response("1", 1, skill="fd-self-review"), self.response("2", 90))
+        self.subagent("a", self.response("3", 3), prompt="fd-self-review/passes/cost.md")
+        self.subagent("b", self.response("4", 90))
+
+        # Act
+        text = self.report(only="fd-self-review")
+
+        # Assert
+        self.assertIn("About $4.00,", text)
+        self.assertIn("| cost pass | model-a | 1 | 0 | $3.00 | 75% |", text)
+        self.assertNotIn("general-purpose", text)
+
+    def test_a_model_with_no_price_keeps_its_tokens_and_is_named(self) -> None:
+        # Arrange
+        self.session("one", self.response("1", 2), self.response("2", 5, model="model-new"))
+        self.subagent("a", self.response("3", 1, model="model-new"), description="Look")
+
+        # Act
+        text = self.report()
+
+        # Assert
+        self.assertIn("About $2.00,", text)
+        self.assertIn("| model-new | sessions | 1 | 0 | 5.0M | no price | – |", text)
+        self.assertIn("| general-purpose | model-new | 1 | 0 | no price | – |  |", text)
+        self.assertIn("- `model-new` has no price, so its cost isn't counted", text)
+        self.assertNotIn("- `model-a` has no price", text)
+
+    def test_with_no_prices_the_report_shows_tokens(self) -> None:
+        # Arrange
+        self.session("one", self.response("1", 2))
+        self.subagent("a", self.response("2", 1))
+
+        # Act
+        text = self.report(prices=Prices())
+
+        # Assert
+        self.assertIn("There are no prices on this machine yet", text)
+        self.assertIn("| model-a | subagents | 1 | 0 | 1.0M | no price | – |", text)
+
+    def test_old_prices_are_worth_a_look(self) -> None:
+        # Arrange
+        self.session("one", self.response("1", 2))
+        warning = "- Your model prices are from 2026-12-25: look them up again."
+
+        # Act
+        after_90_days = self.report(until=NOW + timedelta(days=90))
+        after_91_days = self.report(until=NOW + timedelta(days=91))
+
+        # Assert
+        self.assertNotIn(warning, after_90_days)
+        self.assertIn(warning, after_91_days)
+
+    def test_a_message_the_harness_wrote_itself_is_no_models_work(self) -> None:
+        # Arrange
+        self.session("one", self.response("1", 0, model="<synthetic>"), self.response("2", 1))
+
+        # Act
+        text = self.report()
+
+        # Assert
+        self.assertNotIn("<synthetic>", text)
+
+
+class UsageTest(unittest.TestCase):
+    """What one response's record says it used."""
+
+    @staticmethod
+    def used(**usage: object) -> transcripts.Usage:
+        """@returns the usage read from a record holding this one."""
+        return transcripts.usage_in({"type": "assistant", "timestamp": "2026-12-24T12:00:00Z",
+                                     "message": {"id": "1", "model": "model-a", "usage": usage}})
+
+    def test_cache_writes_are_split_by_how_long_they_are_kept(self) -> None:
+        # Act
+        split = self.used(input_tokens=1, cache_read_input_tokens=2, cache_creation_input_tokens=30,
+                          cache_creation={"ephemeral_5m_input_tokens": 10,
+                                          "ephemeral_1h_input_tokens": 20})
+        older = self.used(cache_creation_input_tokens=30)
+
+        # Assert
+        self.assertEqual((split.cache_write_5m_tokens, split.cache_write_1h_tokens), (10, 20))
+        self.assertEqual(split.context_tokens, 33)
+        self.assertEqual((older.cache_write_5m_tokens, older.cache_write_1h_tokens), (30, 0))
+
+    def test_fast_mode_is_a_model_of_its_own(self) -> None:
+        # Act
+        models = [self.used(speed=speed).model for speed in ("standard", "fast")]
+
+        # Assert
+        self.assertEqual(models, ["model-a", "model-a (fast)"])
 
 
 if __name__ == "__main__":

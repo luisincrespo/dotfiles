@@ -2,12 +2,13 @@
 name: fd-usage-insights
 description: >-
   Turn how the skills are actually used into evidence for improving them: which skills run and
-  where the tokens go, which rules change what a run does, what slips past the checks meant to
-  catch it, and which review passes keep their findings. Reads the run log every skill writes at
-  the end of a run, the review pass log and the session transcripts, then says what's worth acting
-  on. Use for "how am I using my skills", "what's worth improving", "which rules earn their keep",
-  before trimming a skill, or weekly from fd-maintain. Also lists the live sessions working
-  from an outdated copy of a skill.
+  where the tokens go, what each model costs in sessions and in their subagents, which rules change
+  what a run does, what slips past the checks meant to catch it, and which review passes keep their
+  findings. Reads the run log every skill writes at the end of a run, the review pass log and the
+  session transcripts, then says what's worth acting on. Use for "how am I using my skills", "what's
+  worth improving", "which rules earn their keep", "what do my subagents cost", before trimming a
+  skill, or weekly from fd-maintain. Also lists the live sessions working from an outdated copy of a
+  skill.
 ---
 
 # fd-usage-insights
@@ -28,7 +29,8 @@ The skill's own folder is the base dir for the paths below.
 |---|---|---|
 | `~/.agents/local/state/run-log.jsonl` | each skill, at the end of a run (`../fd-refs/run-log.md`) | the rules that changed what a run did, and what slipped past |
 | `~/.agents/local/state/review-passes.jsonl` | `fd-self-review` | which review passes applied, what each raised and kept |
-| Claude Code transcripts | the harness | how often each skill ran, in how many sessions, and the tokens spent under it |
+| Claude Code transcripts | the harness | how often each skill ran, in how many sessions, the tokens spent under it, and which model wrote each response, in a session or a subagent |
+| `~/.agents/local/state/model-prices.json` | you, from each vendor's price page (*Prices*) | what those tokens cost |
 | the history of Flight Deck and its companion | `fd-land`, `fd-maintain` | lessons and trims landed per skill |
 
 Transcripts and history are there anyway, so a log line records only what they can't show: a
@@ -50,10 +52,27 @@ wrong, so a report never goes into Flight Deck or its companion, a commit or a P
    - **Passes that keep little.** A pass raising many findings and keeping few costs review time
      for nothing; one keeping none is a candidate to narrow its *When it applies*.
    - **Where the tokens go**, when a skill's share is out of line with what it does.
+   - **Where the money goes.** Bounded work (exploring code, a review pass that checks a list) that
+     takes a large share on the dearest model is a candidate for a cheaper one; finding bugs,
+     security and architecture are not. The report can't say a cheaper model would do as well, so
+     propose a trial, never the switch itself.
    - **A skill that runs but doesn't log** is a gap in the evidence, not a finding about the skill:
      fix the logging first.
 3. Route each fix as `../fd-refs/self-educate.md` says, and say which you made. A cut goes
    through `fd-maintain`'s trim, which checks it with a second model.
+
+## Prices
+
+Flight Deck holds no model ids and no prices, since both change as models ship. When the report
+names a model with no price, or says the prices are old, look each one up on its vendor's own price
+page, never from memory, write it to `~/.agents/local/state/model-prices.json` in the form
+`prices.py`'s docstring gives, and run the report again. Set `checked` to today only once every model
+in the file has been looked up again. A name ending in " (fast)" is that model in fast mode, which
+has prices of its own.
+
+The costs are list prices, so they compare one kind of work with another; a subscription or a
+negotiated rate bills something else. They cover Claude Code's transcripts only: a second opinion
+run through another tool's command, and sessions on other harnesses, aren't in them.
 
 ## Sessions on an old copy
 

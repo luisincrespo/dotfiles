@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Tests for what a response costs. Run: `python3 <this file>`."""
+
+import json
+import sys
+import tempfile
+import unittest
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from prices import BadPrices, Prices, load_prices  # noqa: E402
+from transcripts import Usage  # noqa: E402
+
+NOON = datetime(2026, 12, 25, 12, tzinfo=timezone.utc)
+MILLION = 1_000_000
+RATES = {"input": 4, "cache_write_5m": 5, "cache_write_1h": 8, "cache_read": 0.2, "output": 20}
+
+
+def used(model: str = "model-a", **tokens: int) -> Usage:
+    """@returns the usage of one response, with no tokens but those given."""
+    return Usage(response_id="r", model=model, skill="", at=NOON, **{"output_tokens": 0, **tokens})
+
+
+class CostTest(unittest.TestCase):
+    def test_each_kind_of_token_is_charged_at_its_own_price(self) -> None:
+        # Arrange
+        prices = Prices(date(2026, 12, 25), {"model-a": RATES})
+        kinds = {"input_tokens": 4, "cache_write_5m_tokens": 5, "cache_write_1h_tokens": 8,
+                 "cache_read_tokens": 0.2, "output_tokens": 20}
+
+        # Act
+        costs = {kind: prices.cost(used(**{kind: MILLION})) for kind in kinds}
+
+        # Assert
+        self.assertEqual(costs, kinds)
+
+    def test_a_long_prompt_is_charged_its_own_prices_only_past_its_length(self) -> None:
+        # Arrange
+        doubled = {kind: rate * 2 for kind, rate in RATES.items()}
+        prices = Prices(date(2026, 12, 25),
+                        {"model-a": {**RATES, "long_prompt": {"over": 100, **doubled}}})
+
+        # Act
+        at_the_length = prices.cost(used(cache_read_tokens=100, output_tokens=MILLION))
+        past_it = prices.cost(used(cache_read_tokens=100, input_tokens=1, output_tokens=MILLION))
+
+        # Assert
+        self.assertAlmostEqual(at_the_length, 20, places=3)
+        self.assertAlmostEqual(past_it, 40, places=3)
+
+    def test_a_model_with_no_price_has_no_cost(self) -> None:
+        # Arrange
+        prices = Prices(date(2026, 12, 25), {"model-a": RATES})
+
+        # Act
+        cost = prices.cost(used("model-a (fast)", output_tokens=MILLION))
+
+        # Assert
+        self.assertIsNone(cost)
+
+
+class LoadPricesTest(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "model-prices.json"
+
+    def test_no_file_means_no_prices(self) -> None:
+        # Act
+        prices = load_prices(self.path)
+
+        # Assert
+        self.assertEqual(prices, Prices())
+
+    def test_a_price_missing_a_number_is_refused_by_name(self) -> None:
+        # Arrange
+        without_output = {kind: rate for kind, rate in RATES.items() if kind != "output"}
+        broken = {
+            "model-a needs a number for output": {"model-a": without_output},
+            "model-a's long_prompt needs a number for over": {
+                "model-a": {**RATES, "long_prompt": RATES}},
+        }
+
+        for message, models in broken.items():
+            with self.subTest(message):
+                self.path.write_text(json.dumps({"checked": "2026-12-25", "models": models}))
+
+                # Act
+                with self.assertRaises(BadPrices) as refused:
+                    load_prices(self.path)
+
+                # Assert
+                self.assertIn(message, str(refused.exception))
+
+    def test_a_file_that_isnt_prices_is_refused(self) -> None:
+        for text in ("{", "[]", '{"models": {}}', '{"checked": "today", "models": {}}',
+                     '{"checked": "2026-12-25", "models": {"model-a": 4}}'):
+            with self.subTest(text):
+                # Arrange
+                self.path.write_text(text)
+
+                # Act, Assert
+                with self.assertRaises(BadPrices):
+                    load_prices(self.path)
+
+
+if __name__ == "__main__":
+    unittest.main()

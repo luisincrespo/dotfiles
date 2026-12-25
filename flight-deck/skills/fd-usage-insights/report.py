@@ -3,7 +3,8 @@
 
 Reads, over the last N days: the run log `log_run.py` writes (the rules that changed a run, and
 what slipped past), the review pass log `fd-self-review` writes, the Claude Code transcripts (how
-often each skill ran, in how many sessions, and the tokens spent under it), and the history
+often each skill ran, in how many sessions, the tokens spent under it, and what each model cost in
+the sessions and their subagents, at the prices `prices.py` holds), and the history
 of Flight Deck and its companion (the lessons and trims landed per skill).
 
 Usage:
@@ -19,17 +20,21 @@ import subprocess
 import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Iterable, Iterator, Optional
 
 from log_run import RUN_LOG
+from prices import PRICES, BadPrices, Prices, load_prices
 from transcripts import (
     LOAD_MARKERS,
     USAGE_MARKERS,
+    Subagent,
+    Usage,
     loads_in,
     parse_time,
     read_records,
+    subagent_of,
     transcripts_written_since,
     usage_in,
 )
@@ -58,7 +63,10 @@ REPEATED_MISS = 2
 """Misses of one file that make a pattern, not an accident."""
 IDLE_PASS_RUNS = 5
 """Runs a pass can apply and keep nothing before that's worth a look."""
-
+PRICES_AGE = timedelta(days=90)
+"""How old prices get before they're worth looking up again."""
+REVIEW_SKILL = "fd-self-review"
+"""The skill whose folder holds the review passes."""
 
 
 def current_file(name: str) -> str:
@@ -85,15 +93,69 @@ class SkillActivity:
     context_tokens: int = 0
     """Tokens of context read by responses attributed to it."""
 
-    def merge(self, other: "SkillActivity") -> None:
-        """Add another tally of the same skill to this one.
+
+@dataclass
+class Spend:
+    """What one model used on one kind of work."""
+
+    responses: int = 0
+    """How many responses it wrote."""
+    context_tokens: int = 0
+    """Tokens of context they read."""
+    output_tokens: int = 0
+    """Tokens they wrote."""
+    cost: float = 0.0
+    """What they cost in dollars, for a model that has a price."""
+    runs: Counter = field(default_factory=Counter)
+    """The cost of each subagent that did it, by description and transcript; empty for a session."""
+
+    def add(self, usage: Usage, cost: float) -> None:
+        """Count one response.
+
+        @param usage: the tokens it used.
+        @param cost: what it cost.
+        """
+        self.responses += 1
+        self.context_tokens += usage.context_tokens
+        self.output_tokens += usage.output_tokens
+        self.cost += cost
+
+    def merge(self, other: "Spend") -> None:
+        """Add another tally to this one.
 
         @param other: the tally to add.
         """
-        self.run_times += other.run_times
-        self.sessions |= other.sessions
-        self.output_tokens += other.output_tokens
+        self.responses += other.responses
         self.context_tokens += other.context_tokens
+        self.output_tokens += other.output_tokens
+        self.cost += other.cost
+        self.runs.update(other.runs)  # `+=` would drop the runs that cost nothing
+
+
+@dataclass(frozen=True)
+class Work:
+    """Who did some work, and for what: what `Spend` is tallied by."""
+
+    model: str
+    """The model."""
+    skill: str
+    """The skill it ran under, or "" when none."""
+    subagent: str = ""
+    """What a subagent was doing (`subagent_work`), or "" for a session's own work."""
+
+
+def subagent_work(subagent: Subagent, skill: str) -> str:
+    """Name what a subagent was doing, by the most telling thing known of it.
+
+    @param subagent: the subagent.
+    @param skill: the skill its response is attributed to, or "" when none.
+    @returns the review pass it ran, else the skill, else its type.
+    """
+    if len(subagent.passes) == 1:
+        return f"{PASS_RENAMES.get(subagent.passes[0], subagent.passes[0])} pass"
+    if subagent.passes:
+        return "several passes"
+    return skill or subagent.kind
 
 
 def main(argv: list[str]) -> int:
@@ -112,9 +174,12 @@ def main(argv: list[str]) -> int:
     repos = platform_repos()
     ours = our_skills(repos)
     name = renamed(ours)
-    activity: dict[str, SkillActivity] = defaultdict(SkillActivity)
-    for skill, seen in scan_transcripts(since).items():
-        activity[name(skill)].merge(seen)
+    try:
+        prices = load_prices()
+    except BadPrices as error:
+        print(f"Couldn't read your prices. {error}", file=sys.stderr)
+        return 1
+    activity, spending = scan_transcripts(since, name, prices)
     edits: dict[str, Counter] = defaultdict(Counter)
     for skill, count in skill_edits(repos, since).items():
         edits[name(skill)] += count
@@ -132,6 +197,8 @@ def main(argv: list[str]) -> int:
         passes=passes,
         edits=edits,
         ours=ours,
+        spending=spending,
+        prices=prices,
     )
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -227,28 +294,49 @@ def entry_time(value: object) -> Optional[datetime]:
     return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 
-def scan_transcripts(since: datetime) -> dict[str, SkillActivity]:
-    """Tally each skill's runs, sessions and tokens across the transcripts.
+def scan_transcripts(
+    since: datetime, name: Callable[[str], str], prices: Prices
+) -> tuple[dict[str, SkillActivity], dict[Work, Spend]]:
+    """Tally each skill's runs, sessions and tokens, and each model's spend, across the transcripts.
 
     @param since: the start of the window.
-    @returns each skill's activity; tokens with no skill are under "".
+    @param name: gives a skill's current name (`renamed`).
+    @param prices: what the models cost.
+    @returns each skill's activity, with tokens under no skill under "", and what each piece of
+        work used.
     """
     activity: dict[str, SkillActivity] = defaultdict(SkillActivity)
-    for path in transcripts_written_since(since):
-        seen: set = set()
+    spending: dict[Work, Spend] = defaultdict(Spend)
+    # A copy of a session, or a subagent forked from one, repeats its responses under the same ids.
+    # Sessions come first, so a repeated response counts for the session that wrote it.
+    counted: set = set()
+    paths = sorted(transcripts_written_since(since), key=lambda path: "subagents" in path.parts)
+    for path in paths:
+        subagent = subagent_of(path)
         for record in read_records(path, LOAD_MARKERS + USAGE_MARKERS):
             for load in loads_in(record):
                 if load.how in ("tool", "command") and load.at >= since:
-                    activity[load.skill].run_times.append(load.at)
-                    activity[load.skill].sessions.add(path.stem)
+                    activity[name(load.skill)].run_times.append(load.at)
+                    activity[name(load.skill)].sessions.add(path.stem)
             usage = usage_in(record)
-            if usage is None or usage.at < since or usage.response_id in seen:
+            if usage is None or usage.at < since or usage.response_id in counted:
                 continue
             if usage.response_id is not None:
-                seen.add(usage.response_id)
-            activity[usage.skill].output_tokens += usage.output_tokens
-            activity[usage.skill].context_tokens += usage.context_tokens
-    return activity
+                counted.add(usage.response_id)
+            skill = name(usage.skill)
+            activity[skill].output_tokens += usage.output_tokens
+            activity[skill].context_tokens += usage.context_tokens
+            if not usage.context_tokens and not usage.output_tokens:
+                continue  # a message the harness wrote itself, such as an error
+            cost = prices.cost(usage) or 0.0
+            if subagent is None:
+                spending[Work(usage.model, skill)].add(usage, cost)
+                continue
+            work = Work(usage.model, skill or (REVIEW_SKILL if subagent.passes else ""),
+                        subagent_work(subagent, skill))
+            spending[work].add(usage, cost)
+            spending[work].runs[(subagent.description, path.stem)] += cost
+    return activity, spending
 
 
 def skill_edits(repos: Iterable[Path], since: datetime) -> dict[str, Counter]:
@@ -309,6 +397,8 @@ def render(
     passes: list[dict],
     edits: dict[str, Counter],
     ours: dict[str, bool],
+    spending: dict[Work, Spend],
+    prices: Prices,
 ) -> str:
     """Write the report.
 
@@ -320,6 +410,8 @@ def render(
     @param passes: the pass log's entries in the window.
     @param edits: each skill's lessons and trims landed in the window.
     @param ours: the skills Flight Deck and its companion hold, with whether each logs its runs.
+    @param spending: what each piece of work used, by model.
+    @param prices: what the models cost.
     @returns the report, in Markdown.
     """
     log_start = min((run["_at"] for run in runs), default=None)
@@ -345,6 +437,9 @@ def render(
                 f"{logged.get(skill, 0)} | {tokens(seen.output_tokens)} | "
                 f"{tokens(seen.context_tokens)} |"
             )
+
+    spending = {work: spend for work, spend in spending.items() if concerns(only, work.skill)}
+    lines += spend_tables(spending, prices)
 
     hits: Counter = Counter()
     # A miss or hit logged against a pass's old file counts against its new one.
@@ -445,8 +540,87 @@ def render(
         for name, t in pass_totals.items()
         if t["applied"] >= IDLE_PASS_RUNS and not t["kept"]
     ]
+    signals += price_signals({work.model for work in spending}, prices, until.date())
     lines += ["", "## Worth a look", ""] + (signals or ["Nothing stands out."])
     return "\n".join(lines) + "\n"
+
+
+def spend_tables(spending: dict[Work, Spend], prices: Prices) -> list[str]:
+    """Write what each model cost, and what the subagents' share of it went on.
+
+    @param spending: what each piece of work used.
+    @param prices: what the models cost.
+    @returns the lines, or none when no model was used.
+    """
+    if not spending:
+        return []
+    by_place: dict[tuple, Spend] = defaultdict(Spend)
+    by_work: dict[tuple, Spend] = defaultdict(Spend)
+    for work, spend in spending.items():
+        by_place[(work.model, "subagents" if work.subagent else "sessions")].merge(spend)
+        if work.subagent:
+            by_work[(work.subagent, work.model)].merge(spend)
+    total = sum(spend.cost for spend in spending.values())
+
+    def cost_and_share(model: str, spend: Spend) -> str:
+        if model not in prices.models:
+            return "no price | –"
+        share = spend.cost / total if total else 0
+        return f"{dollars(spend.cost)} | {'<1%' if 0 < share < 0.005 else f'{share:.0%}'}"
+
+    def costliest(item: tuple[tuple, Spend]) -> tuple:
+        return (-item[1].cost, -item[1].context_tokens)
+
+    lines = ["", "## What each model cost", ""]
+    if prices.checked is None:
+        lines.append("There are no prices on this machine yet, so this shows tokens only.")
+    else:
+        lines.append(f"About {dollars(total)}, at list prices checked on {prices.checked}. A "
+                     "subscription doesn't bill you this: it's for comparing work.")
+    lines += ["", "| Model | Where | Responses | Context tokens | Output tokens | Cost | Share |",
+              "|---|---|---|---|---|---|---|"]
+    lines += [
+        f"| {model} | {place} | {spend.responses} | {tokens(spend.context_tokens)} | "
+        f"{tokens(spend.output_tokens)} | {cost_and_share(model, spend)} |"
+        for (model, place), spend in sorted(by_place.items(), key=costliest)
+    ]
+    if by_work:
+        lines += ["", "### What your subagents did", "",
+                  "| Work | Model | Subagents | Context tokens | Cost | Share | Costliest one |",
+                  "|---|---|---|---|---|---|---|"]
+        for (work, model), spend in sorted(by_work.items(), key=costliest):
+            ((description, _), _), = spend.runs.most_common(1)
+            lines.append(
+                f"| {cell(work)} | {model} | {len(spend.runs)} | {tokens(spend.context_tokens)} | "
+                f"{cost_and_share(model, spend)} | "
+                f"{cell(description) if model in prices.models else ''} |"
+            )
+    return lines
+
+
+def price_signals(models: set[str], prices: Prices, today: date) -> list[str]:
+    """Say which prices to look up before trusting the costs.
+
+    @param models: the models used.
+    @param prices: what the models cost.
+    @param today: the report's last day.
+    @returns a line for each model with no price, and one when the prices are old.
+    """
+    signals = [
+        f"- `{model}` has no price, so its cost isn't counted: look it up on its vendor's price "
+        f"page and add it to `{PRICES}`."
+        for model in sorted(models - set(prices.models))
+    ]
+    if models and prices.checked is not None and today - prices.checked > PRICES_AGE:
+        signals.append(f"- Your model prices are from {prices.checked}: look them up again.")
+    return signals
+
+
+def dollars(amount: float) -> str:
+    """@returns an amount in dollars, with cents only below $100."""
+    if 0 < amount < 0.01:
+        return "<$0.01"
+    return f"${amount:,.0f}" if amount >= 100 else f"${amount:.2f}"
 
 
 def count_of(value: object) -> int:

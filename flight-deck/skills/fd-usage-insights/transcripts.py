@@ -1,5 +1,5 @@
-"""Read what Claude Code session transcripts record about skills: when each one's text entered a
-session, and the tokens each model response used.
+"""Read what Claude Code session transcripts record about skills and models: when each skill's text
+entered a session, the tokens each model response used, and what each subagent was started for.
 
 A skill's file is loaded whole when the `Skill` tool or a slash command loads its `SKILL.md`, or
 the session reads or writes the file with a file tool. A partial read, or a shell command naming the
@@ -31,6 +31,7 @@ _COMMAND = re.compile(r"<command-name>/([\w:.-]+)</command-name>")
 _SKILL_FILE = re.compile(r"/skills/([^/]+)/(.+)$")
 _FILE_TOOLS = {"Read", "Edit", "Write", "MultiEdit"}
 _SKILL_MENTION = re.compile(r"skills/([\w.-]+)(?:/([\w./-]*\w))?")
+_PASS_FILE = re.compile(r"self-review/passes/(?:stack/)?([\w-]+)\.md")
 WHOLE = ("tool", "command", "file", "write")
 """The ways of loading that put a whole file in the session."""
 
@@ -58,14 +59,41 @@ class Usage:
 
     response_id: Optional[str]
     """The response's id: its blocks can each be a record, all repeating the same usage."""
+    model: str
+    """The model that wrote it, with " (fast)" after its id when it ran in fast mode, which is
+    priced apart."""
     skill: str
     """The skill the harness attributed the response to, or "" when none."""
     at: datetime
     """When the response was recorded, timezone-aware."""
     output_tokens: int
     """Tokens the model wrote, thinking included."""
-    context_tokens: int
-    """Tokens of context it read: fresh input, cache reads and cache writes."""
+    input_tokens: int = 0
+    """Tokens of context it read that no cache was involved in."""
+    cache_read_tokens: int = 0
+    """Tokens of context it read from the prompt cache."""
+    cache_write_5m_tokens: int = 0
+    """Tokens of context it wrote to the prompt cache for five minutes."""
+    cache_write_1h_tokens: int = 0
+    """Tokens of context it wrote to the prompt cache for an hour."""
+
+    @property
+    def context_tokens(self) -> int:
+        """All the context it read, whatever the cache did with it."""
+        return (self.input_tokens + self.cache_read_tokens + self.cache_write_5m_tokens
+                + self.cache_write_1h_tokens)
+
+
+@dataclass(frozen=True)
+class Subagent:
+    """What a subagent was started for."""
+
+    kind: str
+    """Its type, as the harness names it."""
+    description: str
+    """The few words the session gave it, or "" when the harness kept none."""
+    passes: tuple[str, ...]
+    """The review passes its prompt hands it, by file name without the extension."""
 
 
 def transcript_of(session_id: str) -> Optional[Path]:
@@ -104,6 +132,29 @@ def read_records(path: Path, markers: tuple[str, ...]) -> Iterator[dict]:
                 yield json.loads(line)
             except json.JSONDecodeError:
                 continue  # the last line of a session still writing it
+
+
+def subagent_of(path: Path) -> Optional[Subagent]:
+    """Say what a subagent's transcript was started for.
+
+    @param path: a transcript.
+    @returns the subagent, or None when the transcript is a session's own.
+    """
+    if "subagents" not in path.parts:
+        return None
+    try:
+        started = json.loads(path.with_name(f"{path.stem}.meta.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        started = {}  # older versions kept no such file
+    if not isinstance(started, dict):
+        started = {}
+    prompt = next((record.get("message") for record in read_records(path, ('"user"',))
+                   if record.get("type") == "user"), None)
+    return Subagent(
+        kind=started.get("agentType") or "subagent",
+        description=started.get("description") or "",
+        passes=tuple(dict.fromkeys(_PASS_FILE.findall(json.dumps(prompt)))),
+    )
 
 
 def loads_in(record: dict) -> list[SkillLoad]:
@@ -159,16 +210,19 @@ def usage_in(record: dict) -> Optional[Usage]:
         return None
     if not isinstance(usage, dict):
         return None
-    context = sum(
-        usage.get(key) or 0
-        for key in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
-    )
+    written = usage.get("cache_creation_input_tokens") or 0
+    # A record that doesn't say how long a write is kept counts as the default, five minutes.
+    for_an_hour = (usage.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") or 0
     return Usage(
         response_id=message.get("id") or record.get("requestId"),
+        model=(message.get("model") or "") + (" (fast)" if usage.get("speed") == "fast" else ""),
         skill=record.get("attributionSkill") or "",
         at=parse_time(record["timestamp"]),
         output_tokens=usage.get("output_tokens") or 0,
-        context_tokens=context,
+        input_tokens=usage.get("input_tokens") or 0,
+        cache_read_tokens=usage.get("cache_read_input_tokens") or 0,
+        cache_write_5m_tokens=max(written - for_an_hour, 0),
+        cache_write_1h_tokens=for_an_hour,
     )
 
 
