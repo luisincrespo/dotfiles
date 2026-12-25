@@ -1,5 +1,5 @@
-"""Read what Claude Code session transcripts record about skills: when each one's text entered a
-session, and the tokens each model response used.
+"""Read what Claude Code session transcripts record about skills and models: when each skill's text
+entered a session, the tokens each model response used, and what each subagent was started for.
 
 A skill's file is loaded whole when the `Skill` tool or a slash command loads its `SKILL.md`, or
 the session reads or writes the file with a file tool. A partial read, or a shell command naming the
@@ -31,6 +31,12 @@ _COMMAND = re.compile(r"<command-name>/([\w:.-]+)</command-name>")
 _SKILL_FILE = re.compile(r"/skills/([^/]+)/(.+)$")
 _FILE_TOOLS = {"Read", "Edit", "Write", "MultiEdit"}
 _SKILL_MENTION = re.compile(r"skills/([\w.-]+)(?:/([\w./-]*\w))?")
+_PASS_FILE = r"(?:[`\"'][^`\"'\n]*|\S*)self-review/passes/(?:stack/)?([\w-]+)\.md\S*"
+_PASS_BRIEF = re.compile(
+    rf"\bapply(?:\s+\w+:?){{0,4}}\s+({_PASS_FILE}(?:\s+(?:and\s+)?{_PASS_FILE})*)", re.IGNORECASE)
+"""How a prompt hands over review passes: "Read and apply <its file>", as `fd-self-review` words it,
+or several files in a row. A file named anywhere else is one the prompt is about, not one it
+runs."""
 WHOLE = ("tool", "command", "file", "write")
 """The ways of loading that put a whole file in the session."""
 
@@ -58,14 +64,41 @@ class Usage:
 
     response_id: Optional[str]
     """The response's id: its blocks can each be a record, all repeating the same usage."""
+    model: str
+    """The model that wrote it, with " (fast)" after its id when it ran in fast mode, which is
+    priced apart."""
     skill: str
     """The skill the harness attributed the response to, or "" when none."""
     at: datetime
     """When the response was recorded, timezone-aware."""
     output_tokens: int
     """Tokens the model wrote, thinking included."""
-    context_tokens: int
-    """Tokens of context it read: fresh input, cache reads and cache writes."""
+    input_tokens: int = 0
+    """Tokens of context it read that no cache was involved in."""
+    cache_read_tokens: int = 0
+    """Tokens of context it read from the prompt cache."""
+    cache_write_5m_tokens: int = 0
+    """Tokens of context it wrote to the prompt cache for five minutes."""
+    cache_write_1h_tokens: int = 0
+    """Tokens of context it wrote to the prompt cache for an hour."""
+
+    @property
+    def context_tokens(self) -> int:
+        """All the context it read, whatever the cache did with it."""
+        return (self.input_tokens + self.cache_read_tokens + self.cache_write_5m_tokens
+                + self.cache_write_1h_tokens)
+
+
+@dataclass(frozen=True)
+class Subagent:
+    """What a subagent was started for."""
+
+    kind: str
+    """Its type, as the harness names it."""
+    description: str
+    """The few words the session gave it, or "" when the harness kept none."""
+    passes: tuple[str, ...]
+    """The files of `fd-self-review`'s `passes/` its prompt says to apply, without the extension."""
 
 
 def transcript_of(session_id: str) -> Optional[Path]:
@@ -104,6 +137,32 @@ def read_records(path: Path, markers: tuple[str, ...]) -> Iterator[dict]:
                 yield json.loads(line)
             except json.JSONDecodeError:
                 continue  # the last line of a session still writing it
+
+
+def subagent_of(path: Path) -> Optional[Subagent]:
+    """Say what a subagent's transcript was started for.
+
+    @param path: a transcript.
+    @returns the subagent, or None when the transcript is a session's own.
+    """
+    if "subagents" not in path.parts:
+        return None
+    try:
+        started = json.loads(path.with_name(f"{path.stem}.meta.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        started = {}  # not kept, or cut short as it was written
+    if not isinstance(started, dict):
+        started = {}
+    prompt = next((record.get("message") or {} for record in read_records(path, ('"user"',))
+                   if record.get("type") == "user"), {})
+    briefs = [brief[1] for text in _texts(prompt.get("content"))
+              for brief in _PASS_BRIEF.finditer(text)]
+    return Subagent(
+        kind=started.get("agentType") or "subagent",
+        description=started.get("description") or "",
+        passes=tuple(dict.fromkeys(name for brief in briefs
+                                   for name in re.findall(_PASS_FILE, brief))),
+    )
 
 
 def loads_in(record: dict) -> list[SkillLoad]:
@@ -159,16 +218,19 @@ def usage_in(record: dict) -> Optional[Usage]:
         return None
     if not isinstance(usage, dict):
         return None
-    context = sum(
-        usage.get(key) or 0
-        for key in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
-    )
+    written = usage.get("cache_creation_input_tokens") or 0
+    # A record that doesn't say how long a write is kept counts as the default, five minutes.
+    for_an_hour = (usage.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") or 0
     return Usage(
         response_id=message.get("id") or record.get("requestId"),
+        model=(message.get("model") or "") + (" (fast)" if usage.get("speed") == "fast" else ""),
         skill=record.get("attributionSkill") or "",
         at=parse_time(record["timestamp"]),
         output_tokens=usage.get("output_tokens") or 0,
-        context_tokens=context,
+        input_tokens=usage.get("input_tokens") or 0,
+        cache_read_tokens=usage.get("cache_read_input_tokens") or 0,
+        cache_write_5m_tokens=max(written - for_an_hour, 0),
+        cache_write_1h_tokens=for_an_hour,
     )
 
 
@@ -186,16 +248,20 @@ def _partial(tool_input: dict) -> bool:
     return tool_input.get("offset") is not None or tool_input.get("limit") is not None
 
 
-def _commands(content: object) -> list[str]:
-    """Name the slash commands a typed prompt ran. A tool result quoting the tag doesn't count."""
-    texts = [content] if isinstance(content, str) else [
+def _texts(content: object) -> list[str]:
+    """List the texts in a message's content, tool results left out."""
+    return [content] if isinstance(content, str) else [
         block.get("text", "")
         for block in content or []
         if isinstance(block, dict) and block.get("type") == "text"
     ]
+
+
+def _commands(content: object) -> list[str]:
+    """Name the slash commands a typed prompt ran. A tool result quoting the tag doesn't count."""
     return [
         name
-        for text in texts
+        for text in _texts(content)
         if text.lstrip().startswith("<command-")
         for name in _COMMAND.findall(text)
     ]

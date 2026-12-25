@@ -165,7 +165,7 @@ behind both.
 | `fd-land` | Lands changes to this repo pair, the whole of it — judges public vs private, groups by concern, commits, pushes, then brings this machine and its running sessions up to date (`flight-deck sync`) |
 | `fd-maintain` | The Air Boss's watch over the flight deck: lands what's pending each round through `fd-land`, folds the voice inbox, flags stale chat copies, trims the skill that's grown most |
 | `fd-own` | Runs a standing role: a project area's owner, a project's lead, or the flight deck's Air Boss, from notes that outlive the session |
-| `fd-usage-insights` | Reads the skills' run log, the review pass log and the transcripts for what's worth improving |
+| `fd-usage-insights` | Reads the skills' run log, the review pass log and the transcripts for what's worth improving, and what each model costs |
 | `fd-merge-freeze` | Holds merges into a branch until it's lifted, and pushes, CI reruns and rollouts when asked, across every session, a hook included |
 | `fd-shared-state` | Carries config, the freeze record, roles' notes and project skills to other machines and cloud sessions, through a backend the user picks |
 
