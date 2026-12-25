@@ -170,6 +170,7 @@ class SpendTest(unittest.TestCase):
                                         f"{passes}/claims.md says; {passes}/ux.md runs apart.",
             "words between": f"Your pass: cost.\nRead and apply the checklist in {passes}/cost.md.",
             "its own line": f"Read and apply\n{passes}/cost.md\nto the diff.",
+            "a space in the path": f"Read and apply `/my deck/{passes}/cost.md` to the diff.",
             "a long path": f"Read and apply /{'deep/' * 60}{passes}/cost.md.",
             "blocks of text": [{"type": "text", "text": f"Read and apply \"{passes}/cost.md\"."}],
         }
@@ -195,6 +196,17 @@ class SpendTest(unittest.TestCase):
         # Assert
         self.assertIn("| general-purpose | model-a | 2 |", text)
         self.assertNotIn("cost pass", text)
+
+    def test_a_subagent_that_loads_a_skill_partway_stays_in_one_row(self) -> None:
+        # Arrange
+        self.subagent("a", self.response("1", 5), self.response("2", 6, skill="simplify"))
+
+        # Act
+        text = self.report()
+
+        # Assert
+        self.assertIn("| general-purpose | model-a | 1 | 0 | $11.00 |", text)
+        self.assertNotIn("| simplify | model-a |", text)
 
     def test_the_costliest_subagents_of_a_kind_are_named(self) -> None:
         # Arrange

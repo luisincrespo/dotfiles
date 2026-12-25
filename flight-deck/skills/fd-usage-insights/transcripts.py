@@ -31,7 +31,7 @@ _COMMAND = re.compile(r"<command-name>/([\w:.-]+)</command-name>")
 _SKILL_FILE = re.compile(r"/skills/([^/]+)/(.+)$")
 _FILE_TOOLS = {"Read", "Edit", "Write", "MultiEdit"}
 _SKILL_MENTION = re.compile(r"skills/([\w.-]+)(?:/([\w./-]*\w))?")
-_PASS_FILE = r"\S*self-review/passes/(?:stack/)?([\w-]+)\.md\S*"
+_PASS_FILE = r"(?:[`\"'][^`\"'\n]*|\S*)self-review/passes/(?:stack/)?([\w-]+)\.md\S*"
 _PASS_BRIEF = re.compile(
     rf"\bapply(?:\s+\w+:?){{0,4}}\s+({_PASS_FILE}(?:\s+(?:and\s+)?{_PASS_FILE})*)", re.IGNORECASE)
 """How a prompt hands over review passes: "Read and apply <its file>", as `fd-self-review` words it,

@@ -145,7 +145,7 @@ def subagent_work(subagent: Subagent, skill: str) -> str:
     """Name what a subagent was doing, by the most telling thing known of it.
 
     @param subagent: the subagent.
-    @param skill: the skill its response is attributed to, or "" when none.
+    @param skill: the skill its first response is attributed to, or "" when none.
     @returns the review pass it ran, else the skill, else its type.
     """
     if len(subagent.passes) > 1:
@@ -306,6 +306,7 @@ def scan_transcripts(
     paths = sorted(transcripts_written_since(since), key=lambda path: "subagents" in path.parts)
     for path in paths:
         subagent = subagent_of(path)
+        doing = ""  # settled by its first response, so a skill it loads later doesn't split it
         for record in read_records(path, LOAD_MARKERS + USAGE_MARKERS):
             for load in loads_in(record):
                 if load.how in ("tool", "command") and load.at >= since:
@@ -325,7 +326,8 @@ def scan_transcripts(
             if subagent is None:
                 spending[Work(usage.model)].add(usage, cost)
                 continue
-            work = Work(usage.model, subagent_work(subagent, skill))
+            doing = doing or subagent_work(subagent, skill)
+            work = Work(usage.model, doing)
             spending[work].add(usage, cost)
             spending[work].runs[(subagent.description, path.stem)] += cost
     return activity, spending
