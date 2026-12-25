@@ -31,10 +31,12 @@ _COMMAND = re.compile(r"<command-name>/([\w:.-]+)</command-name>")
 _SKILL_FILE = re.compile(r"/skills/([^/]+)/(.+)$")
 _FILE_TOOLS = {"Read", "Edit", "Write", "MultiEdit"}
 _SKILL_MENTION = re.compile(r"skills/([\w.-]+)(?:/([\w./-]*\w))?")
-_PASS_FILE = re.compile(r"self-review/passes/(?:stack/)?([\w-]+)\.md")
-_PASS_BRIEF = re.compile(r"\bapply\b.{0,120}?self-review/passes/", re.IGNORECASE | re.DOTALL)
-"""How a prompt hands over a pass: "Read and apply <its file>", as `fd-self-review` words it. One
-that only names the file is about the file, such as an edit to it."""
+_PASS_FILE = r"\S*self-review/passes/(?:stack/)?([\w-]+)\.md\S*"
+_PASS_BRIEF = re.compile(
+    rf"\bapply(?:\s+\w+:?){{0,4}}\s+({_PASS_FILE}(?:\s+(?:and\s+)?{_PASS_FILE})*)", re.IGNORECASE)
+"""How a prompt hands over review passes: "Read and apply <its file>", as `fd-self-review` words it,
+or several files in a row. A file named anywhere else is one the prompt is about, not one it
+runs."""
 WHOLE = ("tool", "command", "file", "write")
 """The ways of loading that put a whole file in the session."""
 
@@ -151,13 +153,15 @@ def subagent_of(path: Path) -> Optional[Subagent]:
         started = {}  # not kept, or cut short as it was written
     if not isinstance(started, dict):
         started = {}
-    prompt = next((record.get("message") for record in read_records(path, ('"user"',))
-                   if record.get("type") == "user"), None)
-    asked = json.dumps(prompt)
+    prompt = next((record.get("message") or {} for record in read_records(path, ('"user"',))
+                   if record.get("type") == "user"), {})
+    briefs = [brief[1] for text in _texts(prompt.get("content"))
+              for brief in _PASS_BRIEF.finditer(text)]
     return Subagent(
         kind=started.get("agentType") or "subagent",
         description=started.get("description") or "",
-        passes=tuple(dict.fromkeys(_PASS_FILE.findall(asked))) if _PASS_BRIEF.search(asked) else (),
+        passes=tuple(dict.fromkeys(name for brief in briefs
+                                   for name in re.findall(_PASS_FILE, brief))),
     )
 
 
@@ -244,16 +248,20 @@ def _partial(tool_input: dict) -> bool:
     return tool_input.get("offset") is not None or tool_input.get("limit") is not None
 
 
-def _commands(content: object) -> list[str]:
-    """Name the slash commands a typed prompt ran. A tool result quoting the tag doesn't count."""
-    texts = [content] if isinstance(content, str) else [
+def _texts(content: object) -> list[str]:
+    """List the texts in a message's content, tool results left out."""
+    return [content] if isinstance(content, str) else [
         block.get("text", "")
         for block in content or []
         if isinstance(block, dict) and block.get("type") == "text"
     ]
+
+
+def _commands(content: object) -> list[str]:
+    """Name the slash commands a typed prompt ran. A tool result quoting the tag doesn't count."""
     return [
         name
-        for text in texts
+        for text in _texts(content)
         if text.lstrip().startswith("<command-")
         for name in _COMMAND.findall(text)
     ]

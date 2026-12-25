@@ -65,9 +65,6 @@ IDLE_PASS_RUNS = 5
 """Runs a pass can apply and keep nothing before that's worth a look."""
 PRICES_AGE = timedelta(days=90)
 """How old prices get before they're worth looking up again."""
-PASS_PROCEDURES = {"claims", "conventions", "exercise", "second-opinion"}
-"""The files beside the review passes that a pass is told to follow, rather than passes themselves
-(`skills/fd-self-review/CLAUDE.md`)."""
 COSTLIEST = 3
 """How many of a kind of work's subagents the report names."""
 
@@ -151,11 +148,10 @@ def subagent_work(subagent: Subagent, skill: str) -> str:
     @param skill: the skill its response is attributed to, or "" when none.
     @returns the review pass it ran, else the skill, else its type.
     """
-    passes = [name for name in subagent.passes if name not in PASS_PROCEDURES] or subagent.passes
-    if len(passes) > 1:
+    if len(subagent.passes) > 1:
         return "several passes"
-    if passes:
-        return f"{PASS_RENAMES.get(passes[0], passes[0])} pass"
+    if subagent.passes:
+        return f"{PASS_RENAMES.get(subagent.passes[0], subagent.passes[0])} pass"
     return skill or subagent.kind
 
 

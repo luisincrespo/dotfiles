@@ -89,7 +89,7 @@ class SpendTest(unittest.TestCase):
         """Write a session's own transcript."""
         self.write(self.projects / "repo" / f"{name}.jsonl", responses)
 
-    def subagent(self, name: str, *responses: dict, prompt: str = "Look around.",
+    def subagent(self, name: str, *responses: dict, prompt: object = "Look around.",
                  kind: str = "general-purpose", description: str = "") -> None:
         """Write a subagent's transcript, and what the harness keeps about how it was started."""
         folder = self.projects / "repo" / "session" / "subagents"
@@ -149,7 +149,9 @@ class SpendTest(unittest.TestCase):
         passes = "~/.claude/skills/fd-self-review/passes"
         self.subagent("a", self.response("1", 2), prompt=f"Read and apply {passes}/cost.md.")
         self.subagent("b", self.response("2", 4), prompt=f"Read and apply {passes}/stack/react.md.")
-        self.subagent("c", self.response("3", 3), prompt=f"Apply {passes}/ux.md and {passes}/cost.md")
+        self.subagent("c", self.response("3", 3), prompt=(
+            f"Read the files and apply them: `{passes}/ux.md`, `{passes}/rollout.md` and "
+            f"`{passes}/cost.md`."))
         self.subagent("d", self.response("4", 2, skill="code-review"))
         self.subagent("e", self.response("5", 1), kind="Explore")
 
@@ -160,30 +162,38 @@ class SpendTest(unittest.TestCase):
         for work in ("cost pass", "react pass", "several passes", "code-review", "Explore"):
             self.assertIn(f"| {work} | model-a | 1 |", text)
 
-    def test_a_pass_told_to_follow_a_procedure_keeps_its_own_name(self) -> None:
+    def test_a_pass_is_known_by_the_file_its_prompt_applies_whatever_else_it_names(self) -> None:
         # Arrange
         passes = "fd-self-review/passes"
-        self.subagent("a", self.response("1", 1), prompt=(
-            f"Read and apply {passes}/cost.md. Check each claim as {passes}/claims.md says."))
-        self.subagent("b", self.response("2", 1), prompt=f"Read and apply {passes}/conventions.md.")
+        prompts = {
+            "claims checked elsewhere": f"Read and apply `{passes}/cost.md`. Check each claim as "
+                                        f"{passes}/claims.md says; {passes}/ux.md runs apart.",
+            "words between": f"Your pass: cost.\nRead and apply the checklist in {passes}/cost.md.",
+            "its own line": f"Read and apply\n{passes}/cost.md\nto the diff.",
+            "a long path": f"Read and apply /{'deep/' * 60}{passes}/cost.md.",
+            "blocks of text": [{"type": "text", "text": f"Read and apply \"{passes}/cost.md\"."}],
+        }
+        for name, prompt in prompts.items():
+            self.subagent(name, self.response(name, 1), prompt=prompt, description=name)
 
         # Act
         text = self.report()
 
         # Assert
-        self.assertIn("| cost pass | model-a | 1 |", text)
-        self.assertIn("| conventions pass | model-a | 1 |", text)
+        self.assertIn(f"| cost pass | model-a | {len(prompts)} |", text)
 
     def test_a_subagent_that_only_works_on_a_pass_file_isnt_running_it(self) -> None:
         # Arrange
         self.subagent("a", self.response("1", 1), prompt=(
             "Cut the examples from fd-self-review/passes/cost.md, then apply the voice rules."))
+        self.subagent("b", self.response("2", 1), prompt=(
+            "Apply the voice rules. Files:\n- fd-self-review/passes/cost.md"))
 
         # Act
         text = self.report()
 
         # Assert
-        self.assertIn("| general-purpose | model-a | 1 |", text)
+        self.assertIn("| general-purpose | model-a | 2 |", text)
         self.assertNotIn("cost pass", text)
 
     def test_the_costliest_subagents_of_a_kind_are_named(self) -> None:
@@ -274,22 +284,11 @@ class SpendTest(unittest.TestCase):
         self.assertNotIn("<synthetic>", text)
 
 
-class PassNamingTest(unittest.TestCase):
-    """What the report takes for granted about the skill whose passes it names."""
-
-    PASSES = Path(__file__).resolve().parents[1] / "fd-self-review"
-
-    def test_a_procedure_is_any_file_there_that_never_says_when_it_applies(self) -> None:
-        # Act
-        procedures = {file.stem for file in (self.PASSES / "passes").glob("*.md")
-                      if "## When it applies" not in file.read_text(encoding="utf-8")}
-
-        # Assert
-        self.assertEqual(report.PASS_PROCEDURES, procedures)
-
+class PassBriefTest(unittest.TestCase):
     def test_the_skill_briefs_a_pass_in_the_words_the_report_knows(self) -> None:
         # Act
-        skill = (self.PASSES / "SKILL.md").read_text(encoding="utf-8")
+        skill = (Path(__file__).resolve().parents[1] / "fd-self-review" / "SKILL.md").read_text(
+            encoding="utf-8")
 
         # Assert
         self.assertIn('"Read and apply `<its file in passes/, by absolute path>`"', skill)

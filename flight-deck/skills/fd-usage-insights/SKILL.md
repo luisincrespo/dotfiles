@@ -75,7 +75,8 @@ the models that need a price in the round's summary instead.
 
 The costs are list prices, so they compare one kind of work with another; a subscription or a
 negotiated rate bills something else. They cover Claude Code's transcripts only: a second opinion
-run through another tool's command, and sessions on other harnesses, aren't in them.
+run through another tool's command, sessions on other harnesses, and tokens a second model used
+inside a response (an advisor, or a model that declined before a fallback) aren't in them.
 
 ## Sessions on an old copy
 
