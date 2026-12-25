@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from prices import BadPrices, Prices, load_prices  # noqa: E402
+from prices import Prices, load_prices  # noqa: E402
 from transcripts import Usage  # noqa: E402
 
 NOON = datetime(2026, 12, 25, 12, tzinfo=timezone.utc)
@@ -74,36 +74,42 @@ class LoadPricesTest(unittest.TestCase):
         # Assert
         self.assertEqual(prices, Prices())
 
-    def test_a_price_missing_a_number_is_refused_by_name(self) -> None:
-        # Arrange
+    def test_a_file_that_cant_be_read_whole_gives_no_prices_and_says_why(self) -> None:
         without_output = {kind: rate for kind, rate in RATES.items() if kind != "output"}
+        day = {"checked": "2026-12-25"}
         broken = {
-            "model-a needs a number for output": {"model-a": without_output},
-            "model-a's long_prompt needs a number for over": {
-                "model-a": {**RATES, "long_prompt": RATES}},
+            "it isn't JSON": "{",
+            "it has no `models`": json.dumps(day),
+            "`checked` isn't a YYYY-MM-DD date": json.dumps({"checked": 2026, "models": {}}),
+            "`model-b`: no number for `output`": json.dumps(
+                {**day, "models": {"model-a": RATES, "model-b": without_output}}),
+            "`model-b`: no number for `input`": json.dumps(
+                {**day, "models": {"model-a": RATES, "model-b": 4}}),
+            "`model-b`: `long_prompt`: no number for `over`": json.dumps(
+                {**day, "models": {"model-b": {**RATES, "long_prompt": RATES}}}),
         }
-
-        for message, models in broken.items():
-            with self.subTest(message):
-                self.path.write_text(json.dumps({"checked": "2026-12-25", "models": models}))
-
-                # Act
-                with self.assertRaises(BadPrices) as refused:
-                    load_prices(self.path)
-
-                # Assert
-                self.assertIn(message, str(refused.exception))
-
-    def test_a_file_that_isnt_prices_is_refused(self) -> None:
-        for text in ("{", "[]", '{"models": {}}', '{"checked": "today", "models": {}}',
-                     '{"checked": "2026-12-25", "models": {"model-a": 4}}'):
-            with self.subTest(text):
+        for problem, text in broken.items():
+            with self.subTest(problem):
                 # Arrange
                 self.path.write_text(text)
 
-                # Act, Assert
-                with self.assertRaises(BadPrices):
-                    load_prices(self.path)
+                # Act
+                prices = load_prices(self.path)
+
+                # Assert
+                self.assertTrue(prices.problem.startswith(problem), prices.problem)
+                self.assertEqual((prices.checked, prices.models), (None, {}))
+
+    def test_a_file_in_the_form_the_docstring_gives_is_read(self) -> None:
+        # Arrange
+        models = {"model-a": RATES, "model-b": {**RATES, "long_prompt": {"over": 100, **RATES}}}
+        self.path.write_text(json.dumps({"checked": "2026-12-25", "models": models}))
+
+        # Act
+        prices = load_prices(self.path)
+
+        # Assert
+        self.assertEqual(prices, Prices(date(2026, 12, 25), models))
 
 
 if __name__ == "__main__":

@@ -147,37 +147,68 @@ class SpendTest(unittest.TestCase):
     def test_a_subagent_is_named_by_its_review_pass_then_its_skill_then_its_type(self) -> None:
         # Arrange
         passes = "~/.claude/skills/fd-self-review/passes"
-        self.subagent("a", self.response("1", 2), prompt=f"Apply {passes}/cost.md", description="Cost")
-        self.subagent("b", self.response("2", 5), prompt=f"Apply {passes}/cost.md",
-                      description="Cost, again")
-        self.subagent("c", self.response("3", 4), prompt=f"Apply {passes}/stack/react.md")
-        self.subagent("d", self.response("4", 3), prompt=f"{passes}/ux.md and {passes}/cost.md")
-        self.subagent("e", self.response("5", 2, skill="code-review"))
-        self.subagent("f", self.response("6", 1), kind="Explore")
+        self.subagent("a", self.response("1", 2), prompt=f"Read and apply {passes}/cost.md.")
+        self.subagent("b", self.response("2", 4), prompt=f"Read and apply {passes}/stack/react.md.")
+        self.subagent("c", self.response("3", 3), prompt=f"Apply {passes}/ux.md and {passes}/cost.md")
+        self.subagent("d", self.response("4", 2, skill="code-review"))
+        self.subagent("e", self.response("5", 1), kind="Explore")
 
         # Act
         text = self.report()
 
         # Assert
-        self.assertIn("| cost pass | model-a | 2 | 0 | $7.00 | 41% | Cost, again |", text)
-        self.assertIn("| react pass | model-a | 1 |", text)
-        self.assertIn("| several passes | model-a | 1 |", text)
-        self.assertIn("| code-review | model-a | 1 |", text)
-        self.assertIn("| Explore | model-a | 1 |", text)
+        for work in ("cost pass", "react pass", "several passes", "code-review", "Explore"):
+            self.assertIn(f"| {work} | model-a | 1 |", text)
 
-    def test_a_report_on_one_skill_counts_only_its_work_review_passes_included(self) -> None:
+    def test_a_pass_told_to_follow_a_procedure_keeps_its_own_name(self) -> None:
         # Arrange
-        self.session("one", self.response("1", 1, skill="fd-self-review"), self.response("2", 90))
-        self.subagent("a", self.response("3", 3), prompt="fd-self-review/passes/cost.md")
-        self.subagent("b", self.response("4", 90))
+        passes = "fd-self-review/passes"
+        self.subagent("a", self.response("1", 1), prompt=(
+            f"Read and apply {passes}/cost.md. Check each claim as {passes}/claims.md says."))
+        self.subagent("b", self.response("2", 1), prompt=f"Read and apply {passes}/conventions.md.")
+
+        # Act
+        text = self.report()
+
+        # Assert
+        self.assertIn("| cost pass | model-a | 1 |", text)
+        self.assertIn("| conventions pass | model-a | 1 |", text)
+
+    def test_a_subagent_that_only_works_on_a_pass_file_isnt_running_it(self) -> None:
+        # Arrange
+        self.subagent("a", self.response("1", 1), prompt=(
+            "Cut the examples from fd-self-review/passes/cost.md, then apply the voice rules."))
+
+        # Act
+        text = self.report()
+
+        # Assert
+        self.assertIn("| general-purpose | model-a | 1 |", text)
+        self.assertNotIn("cost pass", text)
+
+    def test_the_costliest_subagents_of_a_kind_are_named(self) -> None:
+        # Arrange
+        for number, (description, cost) in enumerate(
+                [("Security", 3), ("Scan", 9), ("", 4), ("Tidy", 1)]):
+            self.subagent(str(number), self.response(str(number), cost), description=description)
+
+        # Act
+        text = self.report()
+
+        # Assert
+        self.assertIn("| 4 | 0 | $17.00 | 100% | Scan ($9.00), unnamed ($4.00), Security ($3.00) |",
+                      text)
+
+    def test_a_report_on_one_skill_leaves_the_costs_out(self) -> None:
+        # Arrange
+        self.session("one", self.response("1", 1, skill="fd-self-review", model="model-new"))
 
         # Act
         text = self.report(only="fd-self-review")
 
         # Assert
-        self.assertIn("About $4.00,", text)
-        self.assertIn("| cost pass | model-a | 1 | 0 | $3.00 | 75% |", text)
-        self.assertNotIn("general-purpose", text)
+        self.assertNotIn("What each model cost", text)
+        self.assertNotIn("has no price", text)
 
     def test_a_model_with_no_price_keeps_its_tokens_and_is_named(self) -> None:
         # Arrange
@@ -188,7 +219,7 @@ class SpendTest(unittest.TestCase):
         text = self.report()
 
         # Assert
-        self.assertIn("About $2.00,", text)
+        self.assertIn("About $2.00, not counting the models with no price, at list prices", text)
         self.assertIn("| model-new | sessions | 1 | 0 | 5.0M | no price | – |", text)
         self.assertIn("| general-purpose | model-new | 1 | 0 | no price | – |  |", text)
         self.assertIn("- `model-new` has no price, so its cost isn't counted", text)
@@ -203,8 +234,21 @@ class SpendTest(unittest.TestCase):
         text = self.report(prices=Prices())
 
         # Assert
-        self.assertIn("There are no prices on this machine yet", text)
+        self.assertIn("Tokens only: there's no price for any of these models yet", text)
         self.assertIn("| model-a | subagents | 1 | 0 | 1.0M | no price | – |", text)
+
+    def test_prices_that_cant_be_read_leave_the_rest_of_the_report(self) -> None:
+        # Arrange
+        self.session("one", self.response("1", 2))
+
+        # Act
+        text = self.report(prices=Prices(problem="it isn't JSON"))
+
+        # Assert
+        self.assertIn("| model-a | sessions | 1 | 0 | 2.0M | no price | – |", text)
+        self.assertIn("- Your model prices couldn't be read, so no cost is counted.", text)
+        self.assertIn("it isn't JSON.", text)
+        self.assertNotIn("`model-a` has no price", text)
 
     def test_old_prices_are_worth_a_look(self) -> None:
         # Arrange
@@ -230,6 +274,27 @@ class SpendTest(unittest.TestCase):
         self.assertNotIn("<synthetic>", text)
 
 
+class PassNamingTest(unittest.TestCase):
+    """What the report takes for granted about the skill whose passes it names."""
+
+    PASSES = Path(__file__).resolve().parents[1] / "fd-self-review"
+
+    def test_a_procedure_is_any_file_there_that_never_says_when_it_applies(self) -> None:
+        # Act
+        procedures = {file.stem for file in (self.PASSES / "passes").glob("*.md")
+                      if "## When it applies" not in file.read_text(encoding="utf-8")}
+
+        # Assert
+        self.assertEqual(report.PASS_PROCEDURES, procedures)
+
+    def test_the_skill_briefs_a_pass_in_the_words_the_report_knows(self) -> None:
+        # Act
+        skill = (self.PASSES / "SKILL.md").read_text(encoding="utf-8")
+
+        # Assert
+        self.assertIn('"Read and apply `<its file in passes/, by absolute path>`"', skill)
+
+
 class UsageTest(unittest.TestCase):
     """What one response's record says it used."""
 
@@ -250,6 +315,22 @@ class UsageTest(unittest.TestCase):
         self.assertEqual((split.cache_write_5m_tokens, split.cache_write_1h_tokens), (10, 20))
         self.assertEqual(split.context_tokens, 33)
         self.assertEqual((older.cache_write_5m_tokens, older.cache_write_1h_tokens), (30, 0))
+
+    def test_a_subagents_record_cut_short_leaves_only_its_type_unknown(self) -> None:
+        # Arrange
+        with tempfile.TemporaryDirectory() as folder:
+            transcript = Path(folder) / "subagents" / "agent-a.jsonl"
+            transcript.parent.mkdir()
+            transcript.write_text("")
+            for cut_short in (b"", b'{"agentType": "Explore"', '{"description": "é'.encode()[:-1]):
+                with self.subTest(cut_short):
+                    transcript.with_name("agent-a.meta.json").write_bytes(cut_short)
+
+                    # Act
+                    subagent = transcripts.subagent_of(transcript)
+
+                    # Assert
+                    self.assertEqual(subagent, transcripts.Subagent("subagent", "", ()))
 
     def test_fast_mode_is_a_model_of_its_own(self) -> None:
         # Act

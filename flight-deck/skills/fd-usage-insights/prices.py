@@ -32,10 +32,6 @@ KINDS = ("input", "cache_write_5m", "cache_write_1h", "cache_read", "output")
 """The kinds of token a price page lists, each priced on its own."""
 
 
-class BadPrices(ValueError):
-    """The prices file doesn't say what a price needs. The message says where."""
-
-
 @dataclass(frozen=True)
 class Prices:
     """The list prices this machine holds."""
@@ -44,6 +40,8 @@ class Prices:
     """When they were looked up, or None when there are none."""
     models: dict[str, dict] = field(default_factory=dict)
     """Each model's prices, as `PRICES` holds them."""
+    problem: str = ""
+    """What's wrong with the file, when it's there and can't be read."""
 
     def cost(self, usage: Usage) -> Optional[float]:
         """@returns what a response costs in dollars, or None when its model has no price here."""
@@ -66,26 +64,35 @@ def load_prices(path: Path = PRICES) -> Prices:
     """Read the prices file.
 
     @param path: the file; a missing one holds no prices.
-    @returns the prices.
-    @raises BadPrices: when the file is there but a price or the date can't be read.
+    @returns the prices, or none and what's wrong when any of the file can't be read: a report on
+        half the prices would look whole.
     """
     if not path.exists():
         return Prices()
     try:
         held = json.loads(path.read_text(encoding="utf-8"))
-        checked, models = date.fromisoformat(held["checked"]), held["models"]
-        for model, price in models.items():
-            _check(model, price, KINDS)
-            if "long_prompt" in price:
-                _check(f"{model}'s long_prompt", price["long_prompt"], ("over", *KINDS))
-    except (ValueError, KeyError, TypeError, AttributeError) as error:
-        raise BadPrices(f"{path}: {error}") from error
-    return Prices(checked, models)
+    except ValueError as error:
+        return Prices(problem=f"it isn't JSON: {error}")
+    if not isinstance(held, dict) or not isinstance(held.get("models"), dict):
+        return Prices(problem="it has no `models`")
+    try:
+        checked = date.fromisoformat(held.get("checked") or "")
+    except (TypeError, ValueError):
+        return Prices(problem="`checked` isn't a YYYY-MM-DD date")
+    for model, price in held["models"].items():
+        problem = _missing(price, KINDS)
+        if not problem and "long_prompt" in price:
+            problem = _missing(price["long_prompt"], ("over", *KINDS))
+            problem = problem and f"`long_prompt`: {problem}"
+        if problem:
+            return Prices(problem=f"`{model}`: {problem}")
+    return Prices(checked, held["models"])
 
 
-def _check(name: str, price: dict, keys: tuple[str, ...]) -> None:
-    """Refuse a price missing one of its numbers, so no cost is ever counted short."""
+def _missing(price: object, keys: tuple[str, ...]) -> str:
+    """@returns which of a price's numbers isn't there, or "" when they all are."""
     for key in keys:
-        value = price.get(key)
+        value = price.get(key) if isinstance(price, dict) else None
         if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ValueError(f"{name} needs a number for {key}")
+            return f"no number for `{key}`"
+    return ""

@@ -32,6 +32,9 @@ _SKILL_FILE = re.compile(r"/skills/([^/]+)/(.+)$")
 _FILE_TOOLS = {"Read", "Edit", "Write", "MultiEdit"}
 _SKILL_MENTION = re.compile(r"skills/([\w.-]+)(?:/([\w./-]*\w))?")
 _PASS_FILE = re.compile(r"self-review/passes/(?:stack/)?([\w-]+)\.md")
+_PASS_BRIEF = re.compile(r"\bapply\b.{0,120}?self-review/passes/", re.IGNORECASE | re.DOTALL)
+"""How a prompt hands over a pass: "Read and apply <its file>", as `fd-self-review` words it. One
+that only names the file is about the file, such as an edit to it."""
 WHOLE = ("tool", "command", "file", "write")
 """The ways of loading that put a whole file in the session."""
 
@@ -93,7 +96,7 @@ class Subagent:
     description: str
     """The few words the session gave it, or "" when the harness kept none."""
     passes: tuple[str, ...]
-    """The review passes its prompt hands it, by file name without the extension."""
+    """The files of `fd-self-review`'s `passes/` its prompt says to apply, without the extension."""
 
 
 def transcript_of(session_id: str) -> Optional[Path]:
@@ -144,16 +147,17 @@ def subagent_of(path: Path) -> Optional[Subagent]:
         return None
     try:
         started = json.loads(path.with_name(f"{path.stem}.meta.json").read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        started = {}  # older versions kept no such file
+    except (OSError, ValueError):
+        started = {}  # not kept, or cut short as it was written
     if not isinstance(started, dict):
         started = {}
     prompt = next((record.get("message") for record in read_records(path, ('"user"',))
                    if record.get("type") == "user"), None)
+    asked = json.dumps(prompt)
     return Subagent(
         kind=started.get("agentType") or "subagent",
         description=started.get("description") or "",
-        passes=tuple(dict.fromkeys(_PASS_FILE.findall(json.dumps(prompt)))),
+        passes=tuple(dict.fromkeys(_PASS_FILE.findall(asked))) if _PASS_BRIEF.search(asked) else (),
     )
 
 

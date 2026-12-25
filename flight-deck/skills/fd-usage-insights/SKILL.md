@@ -40,8 +40,8 @@ wrong, so a report never goes into Flight Deck or its companion, a commit or a P
 ## Reporting
 
 1. Run `report.py --days 7`; `--days 28` to judge whether a rule earns its keep, `--skill <name>`
-   for one skill. Keep the week's copy with
-   `--out ~/.agents/local/state/usage-reports/<YYYY-MM-DD>.md`.
+   for one skill, without the costs, since transcripts seldom say which skill started a subagent.
+   Keep the week's copy with `--out ~/.agents/local/state/usage-reports/<YYYY-MM-DD>.md`.
 2. Say what's worth acting on, a line each, with the numbers behind it:
    - **What keeps slipping.** Repeated misses of one file mean its lesson never landed, or never
      got written: the ones not captured are the cue.
@@ -55,7 +55,9 @@ wrong, so a report never goes into Flight Deck or its companion, a commit or a P
    - **Where the money goes.** Bounded work (exploring code, a review pass that checks a list) that
      takes a large share on the dearest model is a candidate for a cheaper one; finding bugs,
      security and architecture are not. The report can't say a cheaper model would do as well, so
-     propose a trial, never the switch itself.
+     propose a trial, never the switch itself. A subagent counts as a review pass when its prompt
+     says to apply the pass's file; one named only by its type can be any work, security and
+     simplify reviews included, so read its costliest before judging the row.
    - **A skill that runs but doesn't log** is a gap in the evidence, not a finding about the skill:
      fix the logging first.
 3. Route each fix as `../fd-refs/self-educate.md` says, and say which you made. A cut goes
@@ -68,7 +70,8 @@ names a model with no price, or says the prices are old, look each one up on its
 page, never from memory, write it to `~/.agents/local/state/model-prices.json` in the form
 `prices.py`'s docstring gives, and run the report again. Set `checked` to today only once every model
 in the file has been looked up again. A name ending in " (fast)" is that model in fast mode, which
-has prices of its own.
+has prices of its own. On `fd-maintain`'s watch, where nobody may be there to allow a web page, name
+the models that need a price in the round's summary instead.
 
 The costs are list prices, so they compare one kind of work with another; a subscription or a
 negotiated rate bills something else. They cover Claude Code's transcripts only: a second opinion
