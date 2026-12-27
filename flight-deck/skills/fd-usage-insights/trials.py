@@ -31,7 +31,7 @@ TRIAL = timedelta(days=14)
 TRIAL_RUNS = 3
 """Runs a pass needs before there's anything to compare, on its old model or the one being tried."""
 CHEAPER = 0.75
-"""The most a cheaper model may cost, as a share of what the work costs now, to be worth the risk."""
+"""The most a model may cost, as a share of what the work costs now, to be worth the risk."""
 WORTH_TRYING = 0.03
 """The least a trial must promise to save, as a share of all the spend, to be worth asking about."""
 
@@ -169,8 +169,8 @@ def suggestion(evidence: PassEvidence, choices: dict[str, Choice], prices: Price
     listed = f"{', '.join(names[:-1])} and {names[-1]} passes" if names[1:] else f"{names[0]} pass"
     return [
         f"- Worth a trial on `{prices.run_as[model]}` (`{model}`): the {listed} cost ${now:,.2f}, "
-        f"{now / total:.0%} of your spend. The same tokens at its prices come to ${cost:,.2f}, which "
-        f"would take {(now - cost) / total:.0%} off the total."
+        f"{now / total:.0%} of your spend. The same tokens at its prices come to ${cost:,.2f}, "
+        f"which would take {(now - cost) / total:.0%} off the total."
     ]
 
 
@@ -229,8 +229,8 @@ def trials(evidence: PassEvidence, choices: dict[str, Choice], prices: Prices,
         )
         if others and not trial.runs:
             signals.append(
-                f"- The {name} pass isn't running on `{choice.model}`: since its trial began it has "
-                f"run on {_listed(others)}. Either the session didn't follow `pass_models`, or "
+                f"- The {name} pass isn't running on `{choice.model}`: since its trial began it "
+                f"has run on {_listed(others)}. Either the session didn't follow `pass_models`, or "
                 f"no model in the prices file has `run_as` set to `{choice.model}`.")
     if ready:
         signals.append(f"- The trial of {_listed(ready)} is over: decide whether to keep "

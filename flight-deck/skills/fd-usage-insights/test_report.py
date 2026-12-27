@@ -331,8 +331,8 @@ class ModelTrialTest(TranscriptsTest):
 
         # Assert
         self.assertIn("- Worth a trial on `b` (`model-b`): the ux pass cost $6.00, 50% of your "
-                      "spend. The same tokens at its prices come to $3.00, which would take 25% off "
-                      "the total.", text)
+                      "spend. The same tokens at its prices come to $3.00, which would take 25% "
+                      "off the total.", text)
 
     def test_a_trial_is_followed_through_the_costs_and_both_logs(self) -> None:
         # Arrange
@@ -356,9 +356,9 @@ class ModelTrialTest(TranscriptsTest):
 
     def test_a_subagent_that_ran_several_passes_counts_for_none(self) -> None:
         # Arrange
-        self.passes(2)
-        self.subagent("both", self.response("both", 2), prompt=(
-            "Apply `fd-self-review/passes/ux.md` and `fd-self-review/passes/cost.md`."))
+        for name in ("a", "b", "c"):
+            self.subagent(name, self.response(name, 2), prompt=(
+                "Apply `fd-self-review/passes/ux.md` and `fd-self-review/passes/cost.md`."))
 
         # Act
         text = self.report_on()

@@ -41,8 +41,8 @@ class SuggestionTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(
-            line, "- Worth a trial on `b` (`model-b`): the rollout and ux passes cost $20.00, 20% of "
-                  "your spend. The same tokens at its prices come to $10.00, which would take 10% "
+            line, "- Worth a trial on `b` (`model-b`): the rollout and ux passes cost $20.00, 20% "
+                  "of your spend. The same tokens at its prices come to $10.00, which would take 10% "
                   "off the total.")
 
     def test_a_pass_is_left_out_when_its_model_is_settled_or_it_judges_the_whole(self) -> None:

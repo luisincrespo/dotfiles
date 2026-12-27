@@ -590,8 +590,8 @@ def render(
     signals += price_signals({work.model for work in spending}, prices, until.date())
     signals += trial_signals
     if choices_problem and not only:
-        signals.append(f"- `pass_models` in `{CONFIG}` couldn't be read, so no model is suggested and "
-                       f"no trial is shown: {choices_problem}.")
+        signals.append(f"- `pass_models` in `{CONFIG}` couldn't be read, so no model is suggested "
+                       f"and no trial is shown: {choices_problem}.")
     elif spending:
         signals += suggestion(evidence, choices, prices,
                               sum(spend.cost for spend in spending.values()))
