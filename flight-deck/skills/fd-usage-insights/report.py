@@ -196,11 +196,11 @@ def main(argv: list[str]) -> int:
         edits[name(skill)] += count
     runs = list(read_log(RUN_LOG))
     passes = list(read_log(PASS_LOG))
-    add_logs(evidence, runs, passes)
-    passes = [entry for entry in passes if entry["_at"] >= since]
     for entry in runs + passes:
         if "skill" in entry:
             entry["skill"] = name(entry["skill"])
+    add_logs(evidence, runs, passes)
+    passes = [entry for entry in passes if entry["_at"] >= since]
     report = render(
         since=since,
         until=until,
@@ -372,8 +372,9 @@ def scan_transcripts(
                 continue
             if usage.response_id is not None:
                 counted.add(usage.response_id)
+            by_model = usage.context_tokens or usage.output_tokens  # not an error of the harness's
             cost = prices.cost(usage) or 0.0
-            if usage.at >= evidence.since:
+            if by_model and usage.at >= evidence.since:
                 evidence.total += cost
                 if only_pass(subagent):
                     began = began or usage.at.date()
@@ -385,8 +386,8 @@ def scan_transcripts(
             skill = name(usage.skill)
             activity[skill].output_tokens += usage.output_tokens
             activity[skill].context_tokens += usage.context_tokens
-            if not usage.context_tokens and not usage.output_tokens:
-                continue  # a message the harness wrote itself, such as an error
+            if not by_model:
+                continue
             if subagent is None:
                 spending[Work(usage.model)].add(usage, cost)
                 continue

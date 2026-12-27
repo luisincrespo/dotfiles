@@ -19,6 +19,7 @@ TODAY = date(2026, 12, 27)
 NOW = datetime(2026, 12, 27, 12, tzinfo=timezone.utc)
 BEGAN = TODAY - timedelta(days=14)
 BEFORE = BEGAN - timedelta(days=3)
+LONG_AGO = BEGAN - timedelta(days=29)
 DURING = BEGAN + timedelta(days=3)
 PRICES = Prices(TODAY, {"model-a": {}, "model-b1": {"run_as": "b"}, "model-b": {"run_as": "b"},
                         "model-c": {"run_as": "c"}})
@@ -141,10 +142,12 @@ class TrialsTest(unittest.TestCase):
             ran("ux", 4, 4, day=BEFORE), ran("ux", 1, 4, model="model-b", day=BEFORE),
             ran("ux", 1, 0, model="model-x", day=BEFORE),
             ran("ux", 3, 2, model="model-b", day=BEGAN), ran("cost", 9, 10),
-            logged=[("ux", "", BEFORE, 2), ("ux", "", BEFORE, 1), ("ux", "b", BEGAN, 1),
-                    ("ux", "b", DURING, 0), ("ux", "b", DURING, 1), ("ux", "", DURING, 9),
-                    ("cost", "", DURING, 9)],
-            misses=[("ux", BEFORE), ("ux", BEGAN), ("ux", TODAY), ("cost", TODAY)])
+            ran("ux", 9, 50, day=LONG_AGO),
+            logged=[("ux", "", LONG_AGO, 50), ("ux", "", BEFORE, 2), ("ux", "", BEFORE, 1),
+                    ("ux", "b", BEGAN, 1), ("ux", "b", DURING, 0), ("ux", "b", DURING, 1),
+                    ("ux", "", DURING, 9), ("cost", "", DURING, 9)],
+            misses=[("ux", LONG_AGO), ("ux", BEFORE), ("ux", BEGAN), ("ux", TODAY),
+                    ("cost", TODAY)])
 
         # Act
         text, signals = self.follow(held, {"ux": Choice("b", BEGAN), "rollout": Choice("b")})
@@ -162,8 +165,9 @@ class TrialsTest(unittest.TestCase):
                             logged=[("ux", "b", DURING, 1)] * logged)
 
         cases = [(tried(3, 3), 13, "day 14 of 14", False), (tried(3, 3), 14, "over", True),
-                 (tried(2, 3), 14, "waiting for 3 reviews", False),
-                 (tried(3, 2), 19, "waiting for 3 reviews", False),
+                 (tried(2, 3), 14, "over", True), (tried(3, 0), 14, "over", True),
+                 (tried(2, 2), 14, "waiting for 3 reviews", False),
+                 (tried(2, 2), 19, "waiting for 3 reviews", False),
                  (tried(2, 2), 20, "over, under 3 reviews", True)]
         for held, days, state, over in cases:
             with self.subTest(days=days, state=state):
@@ -215,7 +219,19 @@ class TrialsTest(unittest.TestCase):
 
         # Assert
         self.assertIn("| 0 → 3 | – → $2.00 |", text)
-        self.assertEqual(signals, "")
+        self.assertNotIn("mostly not run", signals)
+
+    def test_a_trial_on_a_model_the_prices_dont_have_cant_be_followed(self) -> None:
+        # Arrange
+        held = evidence(ran("ux", 5, 0, model="model-d"))
+
+        # Act
+        text, signals = self.follow(held, {"ux": Choice("d", BEGAN)}, BEGAN + timedelta(days=20))
+
+        # Assert
+        self.assertIn("| can't tell |", text)
+        self.assertRegex(signals, r"^- The trial of `ux` can't be followed: no model in `.*` has "
+                                  r"`d` as its `run_as`\.$")
 
     def test_nothing_is_suggested_while_something_is_tried_or_unreadable(self) -> None:
         # Arrange
@@ -235,7 +251,7 @@ class TrialsTest(unittest.TestCase):
 
 
 class EvidenceTest(unittest.TestCase):
-    def test_it_goes_back_to_two_weeks_before_the_oldest_trial(self) -> None:
+    def test_it_goes_back_to_four_weeks_before_the_oldest_trial(self) -> None:
         # Arrange
         choices = {"ux": Choice("b", TODAY - timedelta(days=20)), "cost": Choice("b", TODAY),
                    "rollout": Choice()}
@@ -245,13 +261,13 @@ class EvidenceTest(unittest.TestCase):
         without = trials.evidence_since({"cost": Choice("b", TODAY)}, NOW)
 
         # Assert
-        self.assertEqual(with_trials, NOW - timedelta(days=34))
+        self.assertEqual(with_trials, NOW - timedelta(days=48))
         self.assertEqual(without, NOW - timedelta(days=28))
 
     def test_a_pass_is_told_from_the_other_files_beside_it(self) -> None:
         # Arrange
         files = {"fd-self-review/passes/ux.md": "ux",
-                 "fd-self-review/passes/stack/react.md": "react",
+                 "skills/fd-self-review/passes/stack/react.md": "react",
                  "fd-self-review/passes/personal-conventions/react.md": "",
                  "fd-write-code/react.md": "", "": ""}
 

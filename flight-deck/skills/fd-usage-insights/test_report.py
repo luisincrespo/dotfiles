@@ -325,6 +325,7 @@ class ModelTrialTest(TranscriptsTest):
         self.subagent("a", self.response("1", 2), late, prompt=self.BRIEF)
         self.subagent("b", self.response("3", 1), prompt=self.BRIEF)
         self.subagent("c", self.response("4", 1, model="model-b"), prompt=self.BRIEF)
+        self.subagent("d", self.response("5", 0, model="<synthetic>"), prompt=self.BRIEF)
 
         # Act
         held = self.evidence()
@@ -401,7 +402,9 @@ class ModelTrialTest(TranscriptsTest):
         (local / "state" / "model-prices.json").write_text(json.dumps(
             {"checked": since, "models": self.CHEAP.models}))
         self.write(local / "state" / "review-passes.jsonl", [
-            {"date": since, "passes": {"ux": {"applied": True, "kept": 4, "model": "b"}}}])
+            {"date": since, "passes": {"ux": {"applied": True, "kept": 4, "model": "b"}}},
+            {"date": since, "skill": "pr-review",
+             "passes": {"ux": {"applied": True, "kept": 9, "model": "b"}}}])
         response = {**self.response("1", 2, model="model-b"), "timestamp": f"{since}T23:59:00Z"}
         self.write(home / ".claude/projects/repo/session/subagents/agent-a.jsonl", [
             {"type": "user", "message": {"role": "user", "content": self.BRIEF}}, response])

@@ -69,7 +69,8 @@ wrong, so a report never goes into Flight Deck or its companion, a commit or a P
 
 A review pass that checks a diff against a list may do as well on a cheaper model, and only trying
 it tells. Any report but one on a single skill says when a trial is worth it and how a running one
-is going, over days of its own. The user decides twice; the rest is yours. Ask one question at a time:
+is going, over days of its own. The user decides twice; the rest is yours. Ask one question at a
+time:
 
 1. **"Worth a trial on …"** → ask whether to try it for two weeks, with the passes, their share of
    the spend and what it would save. On yes, give each pass its entry in local config's
@@ -81,15 +82,18 @@ is going, over days of its own. The user decides twice; the rest is yours. Ask o
    more slipped past, and the findings kept haven't dropped by more than about a quarter. Before
    counting a miss against it, read the miss in the run log: one from a change reviewed before the
    trial isn't the new model's. A few reviews show whether something went clearly wrong, not that
-   the models are equal, so give the counts and say so; under three, recommend going back, since a
-   pass that seldom runs saves little. On keep, remove `trial_since`; on going back, set the pass to
-   `false`.
+   the models are equal, so give the counts and say so, and say what a dash leaves unknown; under
+   three reviews, recommend going back, since a pass that seldom runs saves little. On keep, remove
+   `trial_since`; on going back, set the pass to `false`.
 3. **"… has mostly not run on …"** → find out why now, or the trial ends with nothing to compare:
    the sessions didn't follow `pass_models`, or the name starts a newer model the prices file
-   doesn't have yet (*Prices*).
+   doesn't have yet (*Prices*). The same goes for **"… can't be followed"**, where the prices file
+   lacks the model.
 
 Between the two questions, a running trial isn't worth a line. Say what you wrote each time, and how
-to undo it: without its entry, a pass runs on the session's model and can be suggested again.
+to undo it: without its entry, a pass runs on the session's model and can be suggested again. The
+report sees this machine's reviews alone, so where `fd-shared-state` shares local config, say with
+both questions that the trial also runs on the user's other machines and in the cloud, uncounted.
 
 ## Prices
 

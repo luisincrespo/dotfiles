@@ -11,10 +11,11 @@ model, and may be suggested:
     }
 
 How the passes did is gathered over days of its own, whatever days the report covers: a trial is set
-beside the two weeks before it.
+beside the four weeks before it, less what the harness has deleted of its transcripts since.
 """
 
 import json
+import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -31,9 +32,9 @@ OWN_MODEL = {"architecture", "customer-data"}
 """Passes never suggested: one judges a change as a whole rather than against a list, and what the
 other misses can't be taken back."""
 LOOK_BACK = timedelta(days=28)
-"""How far back a suggestion looks."""
+"""How far back a suggestion looks, and how long before a trial the pass is compared with."""
 TRIAL = timedelta(days=14)
-"""How long a trial lasts, and how long before it the pass is compared with."""
+"""How long a trial lasts."""
 LONGEST_TRIAL = timedelta(days=20)
 """How long one lasts when a pass has hardly run, so the third weekly check always ends it: a trial
 holds up the next suggestion, and the harness deletes the transcripts from before it."""
@@ -45,6 +46,7 @@ CHEAPER = 0.75
 """The most a model may cost, as a share of what the pass costs now, to be worth the risk."""
 WORTH_TRYING = 0.03
 """The least a trial must promise to save, as a share of all the spend, to be worth asking about."""
+_PASS_FILE = re.compile(r"(?:^|/)fd-self-review/passes/(?:stack/)?([\w-]+)\.md$")
 
 
 @dataclass(frozen=True)
@@ -60,7 +62,8 @@ class Choice:
 @dataclass(frozen=True)
 class Review:
     """One review's run of a pass: what a session's subagents did of it in a day, since a review
-    that loops starts the pass again."""
+    that loops starts the pass again. Two reviews in one session on one day count as one, before a
+    trial and during it alike."""
 
     name: str
     """The pass."""
@@ -114,17 +117,15 @@ class PassEvidence:
 def evidence_since(choices: dict[str, Choice], until: datetime) -> datetime:
     """@returns how far back to look: far enough for a suggestion, and for what a running trial is
     compared with."""
-    began = [choice.trial_since for choice in choices.values() if choice.trial_since]
-    trial_ages = [until.date() - since + TRIAL for since in began]
-    return until - max([LOOK_BACK, *trial_ages])
+    ages = [until.date() - choice.trial_since for choice in choices.values() if choice.trial_since]
+    return until - max(ages, default=timedelta()) - LOOK_BACK
 
 
 def pass_of(file: str) -> str:
     """@returns the pass a file under the skills folder holds, or "" for any other file, the user's
     own conventions beside the passes included."""
-    folder, _, name = file.rpartition("/")
-    held = folder in ("fd-self-review/passes", "fd-self-review/passes/stack")
-    return name.removesuffix(".md") if held else ""
+    held = _PASS_FILE.search(file)
+    return held[1] if held else ""
 
 
 def plain(name: str) -> str:
@@ -190,7 +191,7 @@ def model_trials(evidence: PassEvidence, choices: dict[str, Choice], problem: st
     if not running:
         return [], suggestion(evidence, choices, prices)
     lines = ["", "## Model trials", "",
-             f"Before → now: each pass in the {TRIAL.days} days before its trial, then on the "
+             f"Before → now: each pass in the {LOOK_BACK.days} days before its trial, then on the "
              "model being tried.", "",
              "| Pass | Trying | Since | Reviews | Cost a review | Kept a review | Missed a review "
              "| State |",
@@ -198,27 +199,34 @@ def model_trials(evidence: PassEvidence, choices: dict[str, Choice], problem: st
     signals: list[str] = []
     over: list[str] = []
     for name, choice in running.items():
-        since = choice.trial_since
+        since, compared = choice.trial_since, choice.trial_since - LOOK_BACK
         ran = {review: cost for review, cost in evidence.reviews.items() if review.name == name}
-        before = {review: cost for review, cost in ran.items() if review.day < since}
+        before = {review: cost for review, cost in ran.items()
+                  if compared <= review.day < since}
         after = {review: cost for review, cost in ran.items() if review.day >= since}
         trial = {review: cost for review, cost in after.items()
                  if prices.run_as.get(review.model) == choice.model}
         kept_before = [kept for other, _, day, kept in evidence.logged
-                       if other == name and day < since]
+                       if other == name and compared <= day < since]
         kept_after = [(model, kept) for other, model, day, kept in evidence.logged
                       if other == name and day >= since]
         kept_trial = [kept for model, kept in kept_after if model == choice.model]
         age = today - since
-        enough = min(len(trial), len(kept_trial)) >= TRIAL_REVIEWS
-        if age >= (TRIAL if enough else LONGEST_TRIAL):
+        # Each count can miss reviews the other has: two in a session's day, or one never logged.
+        enough = max(len(trial), len(kept_trial)) >= TRIAL_REVIEWS
+        if choice.model not in prices.startable:
+            state = "can't tell"
+            signals.append(f"- The trial of `{name}` can't be followed: no model in `{PRICES}` has "
+                           f"`{choice.model}` as its `run_as`.")
+        elif age >= (TRIAL if enough else LONGEST_TRIAL):
             state = "over" if enough else f"over, under {TRIAL_REVIEWS} reviews"
             over.append(name)
         elif age >= TRIAL:
             state = f"waiting for {TRIAL_REVIEWS} reviews"
         else:
             state = f"day {age.days + 1} of {TRIAL.days}"
-        missed = Counter(day >= since for other, day in evidence.misses if other == name)
+        missed = Counter(day >= since for other, day in evidence.misses
+                         if other == name and day >= compared)
         lines.append(
             f"| {name} | {choice.model} | {since} | {len(before)} → {len(trial)} | "
             f"{_dollars_each(before, prices)} → {_dollars_each(trial, prices)} | "
@@ -229,12 +237,12 @@ def model_trials(evidence: PassEvidence, choices: dict[str, Choice], problem: st
         )
         # The day it began can hold reviews from before it did.
         strays = {review for review in after if review not in trial and review.day > since}
-        if len(strays) > len(trial):
+        if len(strays) > len(trial) and choice.model in prices.startable:
             signals.append(
                 f"- The {name} pass has mostly not run on `{choice.model}` since its trial began: "
                 f"{len(strays)} reviews ran it on {_code({review.model for review in strays})}. "
-                "Either the sessions didn't follow `pass_models`, or that model's `run_as` in "
-                f"`{PRICES}` isn't `{choice.model}`.")
+                f"Either the sessions didn't follow `pass_models`, or `{choice.model}` starts a "
+                f"model now that `{PRICES}` doesn't have.")
     if len(over) == len(running):  # they were agreed to together, so they're decided together
         signals.append(f"- The trial of {_code(over)} is over: decide whether to keep "
                        f"{'each' if over[1:] else 'it'}.")
@@ -277,8 +285,8 @@ def suggestion(evidence: PassEvidence, choices: dict[str, Choice], prices: Price
     listed = f"{', '.join(names[:-1])} and {names[-1]} passes" if names[1:] else f"{names[0]} pass"
     return [
         f"- Worth a trial on `{model}` (`{prices.startable[model]}`): over {LOOK_BACK.days} days "
-        f"the {listed} cost ${now:,.2f}, {now / evidence.total:.0%} of your spend. The same tokens at "
-        f"its prices come to ${there:,.2f}, which would take "
+        f"the {listed} cost ${now:,.2f}, {now / evidence.total:.0%} of your spend. The same tokens "
+        f"at its prices come to ${there:,.2f}, which would take "
         f"{(now - there) / evidence.total:.0%} off the total."
     ]
 
