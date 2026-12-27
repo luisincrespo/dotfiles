@@ -160,8 +160,7 @@ before reading the skill whole.
 days in `~/.agents/local/state/usage-reports/`, run `fd-usage-insights` and put what it finds worth
 acting on in the round's summary. Its misses show what to strengthen, which no trim does. When it
 has a model trial to offer, or one to decide on, ask as its *Model trials* says, in a `needs input:`
-turn, and act on the answer: those are the user's two decisions, and the rest of a trial runs by
-itself.
+turn, and act on the answer.
 
 **On that round, measure the evidence too.** Verification evidence
 (`../fd-self-review/passes/exercise.md`, *Keep the evidence*) only grows, mostly in screenshots,

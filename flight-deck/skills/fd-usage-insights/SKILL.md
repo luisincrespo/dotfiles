@@ -43,7 +43,6 @@ wrong, so a report never goes into Flight Deck or its companion, a commit or a P
 
 1. Run `report.py --days 7`; `--days 28` to judge whether a rule earns its keep, `--skill <name>`
    for one skill, without the costs, since transcripts seldom say which skill started a subagent.
-   Weekly, run both: the 28 days are what *Model trials* reads.
    Keep the week's copy with `--out ~/.agents/local/state/usage-reports/<YYYY-MM-DD>.md`.
 2. Say what's worth acting on, a line each, with the numbers behind it:
    - **What keeps slipping.** Repeated misses of one file mean its lesson never landed, or never
@@ -69,25 +68,28 @@ wrong, so a report never goes into Flight Deck or its companion, a commit or a P
 ## Model trials
 
 A review pass that checks a diff against a list may do as well on a cheaper model, and only trying
-it tells. The report says when a trial is worth it and how one is going; the user decides twice,
-and the rest is yours. Read it from the 28-day report, one question at a time:
+it tells. Any report but one on a single skill says when a trial is worth it and how a running one
+is going, over days of its own. The user decides twice; the rest is yours. Ask one question at a time:
 
 1. **"Worth a trial on …"** → ask whether to try it for two weeks, with the passes, their share of
    the spend and what it would save. On yes, give each pass its entry in local config's
-   `pass_models`: the model, and today as `trial_since`. On no, set each to `false`, so it isn't
-   asked again. `fd-self-review` reads the entry on its next run, so nothing restarts.
-2. **"The trial of … is over"** → show its rows of the *Model trials* table and ask whether to keep
-   it, recommending one. Recommend keeping it when a run costs less, no more was missed, and the
-   findings kept a run haven't dropped by more than about a quarter; otherwise going back. A few
-   runs show whether something went clearly wrong, not that the two are equal, so give the counts
-   and say so. On keep, remove `trial_since`; on going back, set the pass to `false`. Passes can end
-   differently.
-3. **"… isn't running on …"** → find out why before the two weeks run out: usually a new version of
-   the model took over the name, so the prices file needs it.
+   `pass_models`: as `model`, the first name in that line, not the id in brackets, and today as
+   `trial_since`. On no, set each to `false`, so it isn't asked again. The next self-review reads
+   the entry, so nothing restarts.
+2. **"The trial of … is over"** → show the *Model trials* table and ask which passes to keep on the
+   new model, recommending an answer. A pass is worth keeping there when a review costs less, no
+   more slipped past, and the findings kept haven't dropped by more than about a quarter. Before
+   counting a miss against it, read the miss in the run log: one from a change reviewed before the
+   trial isn't the new model's. A few reviews show whether something went clearly wrong, not that
+   the models are equal, so give the counts and say so; under three, recommend going back, since a
+   pass that seldom runs saves little. On keep, remove `trial_since`; on going back, set the pass to
+   `false`.
+3. **"… has mostly not run on …"** → find out why now, or the trial ends with nothing to compare:
+   the sessions didn't follow `pass_models`, or the name starts a newer model the prices file
+   doesn't have yet (*Prices*).
 
 Between the two questions, a running trial isn't worth a line. Say what you wrote each time, and how
-to undo it: removing a pass's entry puts it back on the session's model, open to being suggested
-again.
+to undo it: without its entry, a pass runs on the session's model and can be suggested again.
 
 ## Prices
 
@@ -96,11 +98,15 @@ names a model with no price, or says the prices are old, look each one up on its
 page, never from memory, write it to `~/.agents/local/state/model-prices.json` in the form
 `prices.py`'s docstring gives, and run the report again. Set `checked` to today only once every model
 in the file has been looked up again. A name ending in " (fast)" is that model in fast mode, which
-has prices of its own. Add the models your harness can start a subagent on, whether or not anything
-has run on them, each with the name it starts them by as `run_as`: those are the ones a trial can be
-suggested on. On `fd-maintain`'s watch nobody may be there to allow a web page, and only the price
-page of Claude Code's own models is allowed in advance: when another is needed, name the models in
-the round's summary instead.
+has prices of its own.
+
+When no model there has a `run_as`, or a new one ships, add each model your harness can start a
+subagent on, whether or not anything has run on it, with the name the harness starts it by as
+`run_as`: only those can be suggested for a trial.
+
+On `fd-maintain`'s watch nobody may be there to allow a web page, and only the price page of Claude
+Code's own models is allowed in advance. When another is needed, name the models in the round's
+summary instead.
 
 The costs are list prices, so they compare one kind of work with another; a subscription or a
 negotiated rate bills something else. They cover Claude Code's transcripts only: a second opinion

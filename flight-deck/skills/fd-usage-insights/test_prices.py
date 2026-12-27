@@ -116,7 +116,7 @@ class LoadPricesTest(unittest.TestCase):
 
     def test_a_file_in_the_form_the_docstring_gives_is_read(self) -> None:
         # Arrange
-        models = {"model-a": {**RATES, "run_as": "a"},
+        models = {"model-0": {**RATES, "run_as": "a"}, "model-a": {**RATES, "run_as": "a"},
                   "model-b": {**RATES, "long_prompt": {"over": 100, **RATES}}}
         self.path.write_text(json.dumps({"checked": "2026-12-25", "models": models}))
 
@@ -125,7 +125,8 @@ class LoadPricesTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(prices, Prices(date(2026, 12, 25), models))
-        self.assertEqual(prices.run_as, {"model-a": "a"})
+        self.assertEqual(prices.run_as, {"model-0": "a", "model-a": "a"})
+        self.assertEqual(prices.startable, {"a": "model-a"})
 
 
 if __name__ == "__main__":

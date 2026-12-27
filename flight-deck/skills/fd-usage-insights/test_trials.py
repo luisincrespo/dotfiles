@@ -13,68 +13,111 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import trials  # noqa: E402
 from prices import Prices  # noqa: E402
-from trials import Choice, PassEvidence, PassFindings, PassSpend  # noqa: E402
+from trials import Choice, PassEvidence, Review, ReviewCost  # noqa: E402
 
 TODAY = date(2026, 12, 27)
+NOW = datetime(2026, 12, 27, 12, tzinfo=timezone.utc)
 BEGAN = TODAY - timedelta(days=14)
-PRICES = Prices(TODAY, {"model-a": {}, "model-b": {"run_as": "b"}, "model-c": {"run_as": "c"}})
-"""What a response costs isn't looked at here, only which models have a price and a name."""
+BEFORE = BEGAN - timedelta(days=3)
+DURING = BEGAN + timedelta(days=3)
+PRICES = Prices(TODAY, {"model-a": {}, "model-b1": {"run_as": "b"}, "model-b": {"run_as": "b"},
+                        "model-c": {"run_as": "c"}})
+"""What a token costs isn't looked at here, only which models have a price and a name."""
 
 
-def ran(runs: int, cost: float, on_b: float = 0, on_c: float = 0, day: date = TODAY) -> PassSpend:
-    """@returns what a pass used, with what it would have cost on the two cheaper models."""
-    latest = datetime(day.year, day.month, day.day, 12, tzinfo=timezone.utc)
-    return PassSpend(runs, cost, Counter({"model-b": on_b, "model-c": on_c}), latest)
+def evidence(*reviews: dict, total: float = 100, **logs: list) -> PassEvidence:
+    """@returns the evidence of these reviews."""
+    held = PassEvidence(NOW - timedelta(days=28), total, **logs)
+    for each in reviews:
+        held.reviews.update(each)
+    return held
+
+
+def ran(name: str, count: int, cost: float, model: str = "model-a", day: date = DURING,
+        b: float = 0, c: float = 0) -> dict:
+    """@returns that many reviews' runs of a pass, with what each cost and would on b and c."""
+    return {Review(name, model, f"session-{n}", day): ReviewCost(cost, Counter(b=b, c=c))
+            for n in range(count)}
 
 
 class SuggestionTest(unittest.TestCase):
-    def suggest(self, spend: dict, choices: dict = {}, total: float = 100) -> str:
-        return "\n".join(trials.suggestion(PassEvidence(spend), choices, PRICES, total))
+    def suggest(self, held: PassEvidence, choices: dict = {}, prices: Prices = PRICES) -> str:
+        return "\n".join(trials.suggestion(held, choices, prices))
 
     def test_passes_are_suggested_together_on_the_dearest_model_that_saves(self) -> None:
         # Arrange
-        spend = {("ux", "model-a"): ran(3, 12, on_b=6, on_c=1),
-                 ("rollout", "model-a"): ran(4, 8, on_b=4, on_c=1)}
+        held = evidence(ran("ux", 6, 2, b=1, c=0.1), ran("rollout", 5, 1.6, b=0.8, c=0.1))
 
         # Act
-        line = self.suggest(spend)
+        line = self.suggest(held)
 
         # Assert
         self.assertEqual(
-            line, "- Worth a trial on `b` (`model-b`): the rollout and ux passes cost $20.00, 20% "
-                  "of your spend. The same tokens at its prices come to $10.00, which would take 10% "
-                  "off the total.")
+            line, "- Worth a trial on `b` (`model-b`): over 28 days the rollout and ux passes cost "
+                  "$20.00, 20% of your spend. The same tokens at its prices come to $10.00, which "
+                  "would take 10% off the total.")
 
     def test_a_pass_is_left_out_when_its_model_is_settled_or_it_judges_the_whole(self) -> None:
         # Arrange
-        spend = {(name, "model-a"): ran(5, 10, on_b=5)
-                 for name in ("ux", "rollout", "cost", "architecture", "customer-data", "gone")}
+        held = evidence(*(ran(name, 5, 2, b=1) for name in (
+            "ux", "rollout", "cost", "architecture", "customer-data", "gone")))
         choices = {"ux": Choice(), "rollout": Choice("b")}
 
         # Act
-        line = self.suggest(spend, choices)
+        line = self.suggest(held, choices)
 
         # Assert
         self.assertIn("the cost pass cost $10.00", line)
 
+    def test_a_pass_that_would_cost_more_there_isnt_carried_along(self) -> None:
+        # Arrange
+        held = evidence(ran("ux", 5, 0.2, model="model-c", b=1), ran("rollout", 5, 4, b=2, c=4))
+
+        # Act
+        line = self.suggest(held)
+
+        # Assert
+        self.assertIn("the rollout pass cost $20.00", line)
+
+    def test_a_cheaper_model_is_suggested_when_the_next_one_down_saves_too_little(self) -> None:
+        # Arrange
+        held = evidence(ran("ux", 5, 0.8, b=0.58, c=0.08))
+
+        # Act
+        line = self.suggest(held)
+
+        # Assert
+        self.assertIn("Worth a trial on `c`", line)
+
     def test_nothing_is_suggested_when_a_trial_could_not_pay_or_be_judged(self) -> None:
         # Arrange
         cases = {
-            "a trial is running": ({("ux", "model-a"): ran(5, 20, on_b=10)},
-                                   {"cost": Choice("b", TODAY)}),
-            "too few runs to compare": ({("ux", "model-a"): ran(2, 20, on_b=10)}, {}),
-            "hardly cheaper": ({("ux", "model-a"): ran(5, 20, on_b=16, on_c=15.5)}, {}),
-            "little to save": ({("ux", "model-a"): ran(5, 5, on_b=2.5)}, {}),
-            "no price for its model": ({("ux", "model-x"): ran(5, 20, on_b=10)}, {}),
-            "nothing ran": ({}, {}),
+            "too few reviews to compare": evidence(ran("ux", 4, 5, b=2.5)),
+            "hardly cheaper": evidence(ran("ux", 5, 4, b=3.2, c=3.1)),
+            "little to save": evidence(ran("ux", 5, 1, b=0.5, c=0.5)),
+            "no price for its model": evidence(ran("ux", 5, 4, model="model-x", b=2)),
+            "free models": evidence(ran("ux", 5, 0), total=0),
+            "nothing ran": evidence(),
         }
-        for name, (spend, choices) in cases.items():
+        for name, held in cases.items():
             with self.subTest(name):
                 # Act
-                line = self.suggest(spend, choices)
+                line = self.suggest(held)
 
                 # Assert
                 self.assertEqual(line, "")
+
+    def test_no_model_to_start_a_subagent_on_is_said_once_a_pass_could_use_one(self) -> None:
+        # Arrange
+        prices = Prices(TODAY, {"model-a": {}})
+
+        # Act
+        line = self.suggest(evidence(ran("ux", 5, 4)), prices=prices)
+        with_no_pass = self.suggest(evidence(), prices=prices)
+
+        # Assert
+        self.assertIn("has a `run_as`, so no cheaper one can be suggested", line)
+        self.assertEqual(with_no_pass, "")
 
     def test_the_passes_it_can_suggest_are_the_ones_self_review_starts(self) -> None:
         # Act
@@ -87,63 +130,136 @@ class SuggestionTest(unittest.TestCase):
 
 
 class TrialsTest(unittest.TestCase):
-    def follow(self, evidence: PassEvidence, choices: dict) -> tuple[str, str]:
-        lines, signals = trials.trials(evidence, choices, PRICES, TODAY)
+    def follow(self, held: PassEvidence, choices: dict, today: date = TODAY,
+               problem: str = "") -> tuple[str, str]:
+        lines, signals = trials.model_trials(held, choices, problem, PRICES, today)
         return "\n".join(lines), "\n".join(signals)
 
     def test_a_pass_is_set_beside_how_it_did_before(self) -> None:
         # Arrange
-        evidence = PassEvidence(
-            spend={("ux", "model-a"): ran(4, 16), ("ux", "model-b"): ran(3, 6),
-                   ("cost", "model-a"): ran(9, 90, day=BEGAN)},
-            findings={("ux", ""): PassFindings(4, 8), ("ux", "b"): PassFindings(3, 3),
-                      ("cost", ""): PassFindings(9, 90)},
-            misses=[("ux", BEGAN - timedelta(days=1)), ("ux", BEGAN), ("ux", TODAY),
-                    ("cost", TODAY)])
+        held = evidence(
+            ran("ux", 4, 4, day=BEFORE), ran("ux", 1, 4, model="model-b", day=BEFORE),
+            ran("ux", 1, 0, model="model-x", day=BEFORE),
+            ran("ux", 3, 2, model="model-b", day=BEGAN), ran("cost", 9, 10),
+            logged=[("ux", "", BEFORE, 2), ("ux", "", BEFORE, 1), ("ux", "b", BEGAN, 1),
+                    ("ux", "b", DURING, 0), ("ux", "b", DURING, 1), ("ux", "", DURING, 9),
+                    ("cost", "", DURING, 9)],
+            misses=[("ux", BEFORE), ("ux", BEGAN), ("ux", TODAY), ("cost", TODAY)])
 
         # Act
-        text, signals = self.follow(evidence, {"ux": Choice("b", BEGAN), "rollout": Choice("b")})
+        text, signals = self.follow(held, {"ux": Choice("b", BEGAN), "rollout": Choice("b")})
 
         # Assert
-        self.assertIn("| ux | b | 2026-12-13 | 4 → 3 | $4.00 → $2.00 | 2.0 → 1.0 | 1 → 2 | "
-                      "ready to decide |", text)
+        self.assertIn("| ux | b | 2026-12-13 | 6 → 3 | $4.00 → $2.00 | 1.5 → 0.7 | 0.5 → 0.5 | "
+                      "over |", text)
         self.assertNotIn("| rollout |", text)
         self.assertEqual(signals, "- The trial of `ux` is over: decide whether to keep it.")
 
-    def test_a_trial_isnt_over_before_two_weeks_or_without_enough_runs(self) -> None:
+    def test_a_trial_ends_at_two_weeks_or_at_twenty_days_when_the_pass_hardly_ran(self) -> None:
         # Arrange
-        spend = {("ux", "model-b"): ran(5, 5), ("cost", "model-b"): ran(2, 2)}
-        choices = {"ux": Choice("b", BEGAN + timedelta(days=1)), "cost": Choice("b", BEGAN)}
+        def tried(runs: int, logged: int) -> PassEvidence:
+            return evidence(ran("ux", runs, 2, model="model-b"),
+                            logged=[("ux", "b", DURING, 1)] * logged)
 
-        # Act
-        text, signals = self.follow(PassEvidence(spend), choices)
+        cases = [(tried(3, 3), 13, "day 14 of 14", False), (tried(3, 3), 14, "over", True),
+                 (tried(2, 3), 14, "waiting for 3 reviews", False),
+                 (tried(3, 2), 19, "waiting for 3 reviews", False),
+                 (tried(2, 2), 20, "over, under 3 reviews", True)]
+        for held, days, state, over in cases:
+            with self.subTest(days=days, state=state):
+                # Act
+                text, signals = self.follow(held, {"ux": Choice("b", BEGAN)},
+                                            BEGAN + timedelta(days=days))
 
-        # Assert
-        self.assertIn("| – → $1.00 | – → – | 0 → 0 | day 14 of 14 |", text)
-        self.assertIn("too few runs yet (2 of 3)", text)
-        self.assertEqual(signals, "")
+                # Assert
+                self.assertIn(f"| {state} |", text)
+                self.assertEqual("is over" in signals, over)
 
-    def test_a_trial_that_isnt_happening_says_so(self) -> None:
+    def test_passes_tried_together_are_decided_together(self) -> None:
         # Arrange
-        spend = {("ux", "model-a"): ran(3, 9), ("ux", "model-x"): ran(1, 0),
-                 ("cost", "model-a"): ran(3, 9, day=BEGAN)}
+        held = evidence(ran("ux", 3, 2, model="model-b"), logged=[("ux", "b", DURING, 1)] * 3)
         choices = {"ux": Choice("b", BEGAN), "cost": Choice("b", BEGAN)}
 
         # Act
-        text, signals = self.follow(PassEvidence(spend), choices)
+        _, at_two_weeks = self.follow(held, choices)
+        _, at_the_end = self.follow(held, choices, BEGAN + timedelta(days=20))
 
         # Assert
-        self.assertIn("The ux pass isn't running on `b`: since its trial began it has run on "
-                      "`model-a`, `model-x`.", signals)
-        self.assertNotIn("The cost pass", signals)
-        self.assertIn("| ux | b | 2026-12-13 | 3 → 0 | $3.00 → – |", text)
+        self.assertEqual(at_two_weeks, "")
+        self.assertIn("The trial of `cost`, `ux` is over: decide whether to keep each.", at_the_end)
 
-    def test_nothing_is_shown_with_nothing_being_tried(self) -> None:
+    def test_a_trial_thats_mostly_not_happening_says_so(self) -> None:
+        # Arrange
+        held = evidence(
+            ran("ux", 2, 2, model="model-b"), ran("ux", 3, 4), ran("ux", 1, 0, model="model-x"),
+            ran("cost", 1, 2, model="model-b"), ran("cost", 1, 4),
+            ran("rollout", 5, 4, day=BEGAN), ran("rollout", 5, 4, day=BEFORE))
+        choices = {name: Choice("b", BEGAN) for name in ("ux", "cost", "rollout")}
+
         # Act
-        shown = self.follow(PassEvidence(), {"ux": Choice(), "cost": Choice("b")})
+        text, signals = self.follow(held, choices)
 
         # Assert
-        self.assertEqual(shown, ("", ""))
+        self.assertIn("The ux pass has mostly not run on `b` since its trial began: 4 reviews ran "
+                      "it on `model-a`, `model-x`.", signals)
+        self.assertNotIn("The cost pass", signals)
+        self.assertNotIn("The rollout pass", signals)
+        self.assertIn("| ux | b | 2026-12-13 | 0 → 2 | – → $2.00 | – → – | – → – |", text)
+
+    def test_a_name_that_moved_to_a_newer_model_keeps_what_ran_on_the_older_one(self) -> None:
+        # Arrange
+        held = evidence(ran("ux", 2, 1, model="model-b1"), ran("ux", 1, 4, model="model-b"))
+
+        # Act
+        text, signals = self.follow(held, {"ux": Choice("b", BEGAN)})
+
+        # Assert
+        self.assertIn("| 0 → 3 | – → $2.00 |", text)
+        self.assertEqual(signals, "")
+
+    def test_nothing_is_suggested_while_something_is_tried_or_unreadable(self) -> None:
+        # Arrange
+        held = evidence(ran("ux", 5, 4, b=2))
+
+        # Act
+        _, free = self.follow(held, {"cost": Choice("b"), "rollout": Choice()})
+        _, trying = self.follow(held, {"cost": Choice("b", TODAY)})
+        text, unreadable = self.follow(held, {}, problem="it isn't an object")
+
+        # Assert
+        self.assertIn("Worth a trial", free)
+        self.assertNotIn("Worth a trial", trying)
+        self.assertEqual(text, "")
+        self.assertIn("no trial is shown: it isn't an object.", unreadable)
+        self.assertNotIn("Worth a trial", unreadable)
+
+
+class EvidenceTest(unittest.TestCase):
+    def test_it_goes_back_to_two_weeks_before_the_oldest_trial(self) -> None:
+        # Arrange
+        choices = {"ux": Choice("b", TODAY - timedelta(days=20)), "cost": Choice("b", TODAY),
+                   "rollout": Choice()}
+
+        # Act
+        with_trials = trials.evidence_since(choices, NOW)
+        without = trials.evidence_since({"cost": Choice("b", TODAY)}, NOW)
+
+        # Assert
+        self.assertEqual(with_trials, NOW - timedelta(days=34))
+        self.assertEqual(without, NOW - timedelta(days=28))
+
+    def test_a_pass_is_told_from_the_other_files_beside_it(self) -> None:
+        # Arrange
+        files = {"fd-self-review/passes/ux.md": "ux",
+                 "fd-self-review/passes/stack/react.md": "react",
+                 "fd-self-review/passes/personal-conventions/react.md": "",
+                 "fd-write-code/react.md": "", "": ""}
+
+        # Act
+        passes = {file: trials.pass_of(file) for file in files}
+
+        # Assert
+        self.assertEqual(passes, files)
 
 
 class LoadChoicesTest(unittest.TestCase):

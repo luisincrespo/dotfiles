@@ -16,9 +16,10 @@ report looks the missing ones up on the vendor's price page and writes them to `
 
 Each price is in dollars per million tokens. `long_prompt` is only for a model that charges more
 once a prompt passes a length: its prices apply to the whole of such a request. `run_as` is only for
-a model a subagent can be started on, and is the name the harness starts it by; when the name moves
-to a newer model, `run_as` moves with it. Such a model can be suggested for a trial (`trials.py`)
-even when nothing has run on it yet.
+a model a subagent can be started on, and is the name the harness starts it by; such a
+model can be suggested for a trial (`trials.py`) even when nothing has run on it yet. When the name
+moves to a newer model the older one keeps its `run_as`, so what ran on it still counts, and the
+newer one goes after it in the file.
 """
 
 import json
@@ -48,8 +49,13 @@ class Prices:
 
     @property
     def run_as(self) -> dict[str, str]:
-        """The models a subagent can be started on, each with the name the harness starts it by."""
+        """The name the harness starts each model by, or once did, by the model's id."""
         return {model: price["run_as"] for model, price in self.models.items() if "run_as" in price}
+
+    @property
+    def startable(self) -> dict[str, str]:
+        """The model each of those names starts now: the last one in the file to have it."""
+        return {name: model for model, name in self.run_as.items()}
 
     def cost(self, usage: Usage, model: str = "") -> Optional[float]:
         """Price a response.

@@ -4,8 +4,9 @@
 Reads, over the last N days: the run log `log_run.py` writes (the rules that changed a run, and
 what slipped past), the review pass log `fd-self-review` writes, the Claude Code transcripts (how
 often each skill ran, in how many sessions, the tokens spent under it, and what each model cost in
-the sessions and their subagents, at the prices kept on this machine), and the history
-of Flight Deck and its companion (the lessons and trims landed per skill).
+the sessions and their subagents, at the prices kept on this machine), what local config says of the
+review passes' models (`trials.py`), and the history of Flight Deck and its companion (the lessons
+and trims landed per skill).
 
 Usage:
     report.py [--days N] [--skill NAME] [--out FILE]
@@ -39,14 +40,13 @@ from transcripts import (
     usage_in,
 )
 from trials import (
-    CONFIG,
-    Choice,
     PassEvidence,
-    PassSpend,
+    Review,
+    evidence_since,
     load_choices,
+    model_trials,
+    pass_of,
     plain,
-    suggestion,
-    trials,
 )
 
 PASS_LOG = RUN_LOG.parent / "review-passes.jsonl"
@@ -118,11 +118,6 @@ class Spend:
     """What they cost in dollars, for a model that has a price."""
     runs: Counter = field(default_factory=Counter)
     """The cost of each subagent that did it, by description and transcript; empty for a session."""
-    elsewhere: Counter = field(default_factory=Counter)
-    """What the same tokens would have cost on each model a subagent can be started on; empty for
-    anything but a review pass."""
-    latest: Optional[datetime] = None
-    """When the last of the responses was written."""
 
     def add(self, usage: Usage, cost: float) -> None:
         """Count one response.
@@ -134,11 +129,9 @@ class Spend:
         self.context_tokens += usage.context_tokens
         self.output_tokens += usage.output_tokens
         self.cost += cost
-        self.latest = max(self.latest or usage.at, usage.at)
 
     def merge(self, other: "Spend") -> None:
-        """Add another tally's totals to this one's. What's known per subagent stays with the
-        work they did.
+        """Add another tally's totals to this one's. Its runs stay with the work they did.
 
         @param other: the tally to add.
         """
@@ -156,8 +149,6 @@ class Work:
     """The model."""
     subagent: str = ""
     """What a subagent was doing (`subagent_work`), or "" for a session's own work."""
-    review_pass: str = ""
-    """The review pass it ran, when it ran one and no more."""
 
 
 def subagent_work(subagent: Subagent, skill: str) -> str:
@@ -172,9 +163,10 @@ def subagent_work(subagent: Subagent, skill: str) -> str:
     return f"{only_pass(subagent)} pass" if subagent.passes else skill or subagent.kind
 
 
-def only_pass(subagent: Subagent) -> str:
-    """@returns the review pass a subagent ran, by its current name, or "" for none or several."""
-    if len(subagent.passes) != 1:
+def only_pass(subagent: Optional[Subagent]) -> str:
+    """@returns the review pass a subagent ran, by its current name, or "" for a session's own work
+    and for a subagent that ran none or several."""
+    if subagent is None or len(subagent.passes) != 1:
         return ""
     return PASS_RENAMES.get(subagent.passes[0], subagent.passes[0])
 
@@ -197,12 +189,15 @@ def main(argv: list[str]) -> int:
     name = renamed(ours)
     prices = load_prices()
     choices, choices_problem = load_choices()
-    activity, spending = scan_transcripts(since, name, prices)
+    evidence = PassEvidence(evidence_since(choices, until))
+    activity, spending = scan_transcripts(since, name, prices, evidence)
     edits: dict[str, Counter] = defaultdict(Counter)
     for skill, count in skill_edits(repos, since).items():
         edits[name(skill)] += count
     runs = list(read_log(RUN_LOG))
-    passes = [entry for entry in read_log(PASS_LOG) if entry["_at"] >= since]
+    passes = list(read_log(PASS_LOG))
+    add_logs(evidence, runs, passes)
+    passes = [entry for entry in passes if entry["_at"] >= since]
     for entry in runs + passes:
         if "skill" in entry:
             entry["skill"] = name(entry["skill"])
@@ -217,8 +212,7 @@ def main(argv: list[str]) -> int:
         ours=ours,
         spending=spending,
         prices=prices,
-        choices=choices,
-        choices_problem=choices_problem,
+        trials=model_trials(evidence, choices, choices_problem, prices, until.date()),
     )
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -314,14 +308,46 @@ def entry_time(value: object) -> Optional[datetime]:
     return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 
+def add_logs(evidence: PassEvidence, runs: list[dict], passes: list[dict]) -> None:
+    """Add what the logs say of the review passes to the evidence on them. Reviews of other people's
+    PRs are left out: what they keep is what went out as a comment, which is another measure.
+
+    @param evidence: the evidence, which says how far back to go.
+    @param runs: all the run log's entries.
+    @param passes: all the pass log's entries.
+    """
+    for entry in passes:
+        if entry.get("skill") == "fd-pr-review" or entry["_at"] < evidence.since:
+            continue
+        for name, result in passes_applied(entry):
+            evidence.logged.append((plain(name), str(result.get("model") or ""),
+                                    entry["_at"].date(), count_of(result.get("kept"))))
+    for run in runs:
+        if run.get("skill") == "fd-pr-review" or run["_at"] < evidence.since:
+            continue
+        for miss in run.get("misses", []):
+            missed_by = pass_of(current_file(miss.get("should_have", "")))
+            if missed_by:
+                evidence.misses.append((missed_by, run["_at"].date()))
+
+
+def passes_applied(entry: dict) -> list[tuple[str, dict]]:
+    """@returns the passes that applied in a review, by their current names, with what the pass log
+    says of each."""
+    return [(PASS_RENAMES.get(name, name), result)
+            for name, result in (entry.get("passes") or {}).items()
+            if isinstance(result, dict) and result.get("applied")]
+
+
 def scan_transcripts(
-    since: datetime, name: Callable[[str], str], prices: Prices
+    since: datetime, name: Callable[[str], str], prices: Prices, evidence: PassEvidence
 ) -> tuple[dict[str, SkillActivity], dict[Work, Spend]]:
     """Tally each skill's runs, sessions and tokens, and each model's spend, across the transcripts.
 
     @param since: the start of the window.
     @param name: gives a skill's current name (`renamed`).
     @param prices: what the models cost.
+    @param evidence: takes what each review pass cost, over days of its own.
     @returns each skill's activity, with tokens under no skill under "", and what each piece of
         work used.
     """
@@ -330,36 +356,44 @@ def scan_transcripts(
     # A copy of a session repeats its responses under the same ids, and a subagent forked from one
     # repeats the response that forked it. Sessions come first, so each counts where it was written.
     counted: set = set()
-    paths = sorted(transcripts_written_since(since), key=lambda path: "subagents" in path.parts)
+    earliest = min(since, evidence.since)
+    paths = sorted(transcripts_written_since(earliest), key=lambda path: "subagents" in path.parts)
     for path in paths:
         subagent = subagent_of(path)
-        doing = ""  # settled by its first response, so a skill it loads later doesn't split it
+        # Both settled by its first response: loading a skill later, or midnight, doesn't split it.
+        doing, began = "", None
         for record in read_records(path, LOAD_MARKERS + USAGE_MARKERS):
             for load in loads_in(record):
                 if load.how in ("tool", "command") and load.at >= since:
                     activity[name(load.skill)].run_times.append(load.at)
                     activity[name(load.skill)].sessions.add(path.stem)
             usage = usage_in(record)
-            if usage is None or usage.at < since or usage.response_id in counted:
+            if usage is None or usage.at < earliest or usage.response_id in counted:
                 continue
             if usage.response_id is not None:
                 counted.add(usage.response_id)
+            cost = prices.cost(usage) or 0.0
+            if usage.at >= evidence.since:
+                evidence.total += cost
+                if only_pass(subagent):
+                    began = began or usage.at.date()
+                    session = path.parts[path.parts.index("subagents") - 1]
+                    evidence.add_response(
+                        Review(only_pass(subagent), usage.model, session, began), usage, prices)
+            if usage.at < since:
+                continue
             skill = name(usage.skill)
             activity[skill].output_tokens += usage.output_tokens
             activity[skill].context_tokens += usage.context_tokens
             if not usage.context_tokens and not usage.output_tokens:
                 continue  # a message the harness wrote itself, such as an error
-            cost = prices.cost(usage) or 0.0
             if subagent is None:
                 spending[Work(usage.model)].add(usage, cost)
                 continue
             doing = doing or subagent_work(subagent, skill)
-            work = Work(usage.model, doing, only_pass(subagent))
+            work = Work(usage.model, doing)
             spending[work].add(usage, cost)
             spending[work].runs[(subagent.description, path.stem)] += cost
-            if work.review_pass:
-                for model in prices.run_as:
-                    spending[work].elsewhere[model] += prices.cost(usage, model)
     return activity, spending
 
 
@@ -423,8 +457,7 @@ def render(
     ours: dict[str, bool],
     spending: dict[Work, Spend],
     prices: Prices,
-    choices: Optional[dict[str, Choice]] = None,
-    choices_problem: str = "",
+    trials: tuple[list[str], list[str]] = ([], []),
 ) -> str:
     """Write the report.
 
@@ -438,16 +471,9 @@ def render(
     @param ours: the skills Flight Deck and its companion hold, with whether each logs its runs.
     @param spending: what each piece of work used, by model.
     @param prices: what the models cost.
-    @param choices: the model the user agreed to for each review pass.
-    @param choices_problem: what's wrong with those choices, when they couldn't be read.
+    @param trials: the section on the models being tried, and what to look at (`model_trials`).
     @returns the report, in Markdown.
     """
-    choices = choices or {}
-    evidence = PassEvidence({
-        (work.review_pass, work.model): PassSpend(len(spend.runs), spend.cost, spend.elsewhere,
-                                                  spend.latest)
-        for work, spend in spending.items() if work.review_pass
-    })
     log_start = min((run["_at"] for run in runs), default=None)
     runs = [run for run in runs if run["_at"] >= since]
     if only:
@@ -474,6 +500,7 @@ def render(
 
     if only:
         spending = {}  # the transcripts seldom say which skill started a subagent
+        trials = ([], [])
     lines += spend_tables(spending, prices)
 
     hits: Counter = Counter()
@@ -488,10 +515,7 @@ def render(
                 latest_change[key] = hit.get("changed", "")
         for miss in run.get("misses", []):
             if concerns(only, run.get("skill", ""), miss.get("should_have", "")):
-                should_have = current_file(miss.get("should_have", ""))
-                misses[should_have].append(miss)
-                if should_have.startswith("fd-self-review/passes/"):
-                    evidence.misses.append((Path(should_have).stem, run["_at"].date()))
+                misses[current_file(miss.get("should_have", ""))].append(miss)
 
     lines += ["", "## Rules that changed a run", ""]
     if hits:
@@ -520,16 +544,11 @@ def render(
     pass_totals: dict[str, Counter] = defaultdict(Counter)
     if passes:
         for entry in passes:
-            for name, result in (entry.get("passes") or {}).items():
-                if isinstance(result, dict) and result.get("applied"):
-                    totals = pass_totals[PASS_RENAMES.get(name, name)]
-                    totals["applied"] += 1
-                    totals["raised"] += count_of(result.get("raised"))
-                    totals["kept"] += count_of(result.get("kept"))
-                    found = evidence.findings[(plain(PASS_RENAMES.get(name, name)),
-                                               str(result.get("model") or ""))]
-                    found.runs += 1
-                    found.kept += count_of(result.get("kept"))
+            for name, result in passes_applied(entry):
+                totals = pass_totals[name]
+                totals["applied"] += 1
+                totals["raised"] += count_of(result.get("raised"))
+                totals["kept"] += count_of(result.get("kept"))
         lines += ["", "## Review passes", "", f"{len(passes)} reviews logged.", ""]
         lines += ["| Pass | Applied | Raised | Kept |", "|---|---|---|---|"]
         lines += [
@@ -537,11 +556,8 @@ def render(
             for name, t in sorted(pass_totals.items(), key=lambda item: -item[1]["applied"])
         ]
 
-    trying, trial_signals = trials(evidence, choices, prices, until.date())
-    if only:
-        trying = trial_signals = []  # like the costs
-    lines += trying
-
+    trial_lines, trial_signals = trials
+    lines += trial_lines
     lines += ["", "## Skill edits landed", "", "| Skill | Lessons | Trims |", "|---|---|---|"]
     lines += [
         f"| {skill} | {count['lessons']} | {count['trims']} |"
@@ -589,12 +605,6 @@ def render(
     ]
     signals += price_signals({work.model for work in spending}, prices, until.date())
     signals += trial_signals
-    if choices_problem and not only:
-        signals.append(f"- `pass_models` in `{CONFIG}` couldn't be read, so no model is suggested "
-                       f"and no trial is shown: {choices_problem}.")
-    elif spending:
-        signals += suggestion(evidence, choices, prices,
-                              sum(spend.cost for spend in spending.values()))
     lines += ["", "## Worth a look", ""] + (signals or ["Nothing stands out."])
     return "\n".join(lines) + "\n"
 

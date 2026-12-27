@@ -9,6 +9,9 @@ model, and may be suggested:
                  "trial_since": "<YYYY-MM-DD, only while it's being tried>"},
       "<pass>": false        stays on the session's model, and isn't suggested again
     }
+
+How the passes did is gathered over days of its own, whatever days the report covers: a trial is set
+beside the two weeks before it.
 """
 
 import json
@@ -19,19 +22,27 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 from log_run import RUN_LOG
-from prices import Prices
+from prices import PRICES, Prices
+from transcripts import Usage
 
 CONFIG = RUN_LOG.parents[1] / "config.json"
 PASSES = Path(__file__).resolve().parents[1] / "fd-self-review" / "passes"
 OWN_MODEL = {"architecture", "customer-data"}
 """Passes never suggested: one judges a change as a whole rather than against a list, and what the
 other misses can't be taken back."""
+LOOK_BACK = timedelta(days=28)
+"""How far back a suggestion looks."""
 TRIAL = timedelta(days=14)
-"""How long a trial lasts."""
-TRIAL_RUNS = 3
-"""Runs a pass needs before there's anything to compare, on its old model or the one being tried."""
+"""How long a trial lasts, and how long before it the pass is compared with."""
+LONGEST_TRIAL = timedelta(days=20)
+"""How long one lasts when a pass has hardly run, so the third weekly check always ends it: a trial
+holds up the next suggestion, and the harness deletes the transcripts from before it."""
+TRIAL_REVIEWS = 3
+"""Reviews a pass has to run in on the new model before there's much to compare."""
+OFFER_REVIEWS = 5
+"""Reviews a pass has to run in while a suggestion looks back, to likely reach that in a trial."""
 CHEAPER = 0.75
-"""The most a model may cost, as a share of what the work costs now, to be worth the risk."""
+"""The most a model may cost, as a share of what the pass costs now, to be worth the risk."""
 WORTH_TRYING = 0.03
 """The least a trial must promise to save, as a share of all the spend, to be worth asking about."""
 
@@ -46,51 +57,74 @@ class Choice:
     """When its trial began, or None when it isn't being tried."""
 
 
-@dataclass
-class PassSpend:
-    """What a review pass's subagents used on one model."""
+@dataclass(frozen=True)
+class Review:
+    """One review's run of a pass: what a session's subagents did of it in a day, since a review
+    that loops starts the pass again."""
 
-    runs: int = 0
-    """How many ran."""
-    cost: float = 0.0
-    """What they cost in dollars."""
+    name: str
+    """The pass."""
+    model: str
+    """The model it ran on, by its id."""
+    session: str
+    """The session that started it."""
+    day: date
+    """The day it began."""
+
+
+@dataclass
+class ReviewCost:
+    """What a review's run of a pass cost."""
+
+    now: float = 0.0
+    """On the model it ran on, in dollars; 0 when that has no price."""
     elsewhere: Counter = field(default_factory=Counter)
-    """What the same tokens would have cost on each model a subagent can be started on."""
-    latest: Optional[datetime] = None
-    """When the last of them wrote its last response."""
-
-    def merge(self, other: "PassSpend") -> None:
-        """Add another model's tally to this one.
-
-        @param other: the tally to add.
-        """
-        self.runs += other.runs
-        self.cost += other.cost
-        self.elsewhere.update(other.elsewhere)
-        self.latest = max(filter(None, (self.latest, other.latest)), default=None)
-
-
-@dataclass
-class PassFindings:
-    """What a review pass found, by the pass log, on the model being tried or on any other."""
-
-    runs: int = 0
-    """How many times it applied."""
-    kept: int = 0
-    """How many of its findings were kept."""
+    """What the same tokens would cost on each model a subagent can be started on, by its name."""
 
 
 @dataclass
 class PassEvidence:
-    """All that's known of how the review passes did in the window, each under its plain name."""
+    """How the review passes did since a moment."""
 
-    spend: dict[tuple[str, str], PassSpend] = field(default_factory=dict)
-    """What each used, by pass and model id."""
-    findings: dict[tuple[str, str], PassFindings] = field(
-        default_factory=lambda: defaultdict(PassFindings))
-    """What each found, by pass and the `pass_models` name it ran on, "" for the session's."""
+    since: datetime
+    """The start of the days it covers, timezone-aware."""
+    total: float = 0.0
+    """What all the work in those days cost, the passes' and everything else's."""
+    reviews: dict[Review, ReviewCost] = field(default_factory=lambda: defaultdict(ReviewCost))
+    """What each review's run of a pass cost."""
+    logged: list[tuple[str, str, date, int]] = field(default_factory=list)
+    """Each time a pass applied in a self-review, by the pass log: the pass, the `pass_models` name
+    it ran on or "" for the session's model, the day, and how many findings were kept."""
     misses: list[tuple[str, date]] = field(default_factory=list)
-    """Each problem a pass should have caught and didn't, by pass, with the day it surfaced."""
+    """Each problem a pass should have caught and didn't: the pass, and the day it surfaced."""
+
+    def add_response(self, review: Review, usage: Usage, prices: Prices) -> None:
+        """Count one response of a subagent running a pass.
+
+        @param review: the review it's part of.
+        @param usage: the tokens it used.
+        @param prices: what the models cost.
+        """
+        cost = self.reviews[review]
+        cost.now += prices.cost(usage) or 0.0
+        for name, model in prices.startable.items():
+            cost.elsewhere[name] += prices.cost(usage, model)
+
+
+def evidence_since(choices: dict[str, Choice], until: datetime) -> datetime:
+    """@returns how far back to look: far enough for a suggestion, and for what a running trial is
+    compared with."""
+    began = [choice.trial_since for choice in choices.values() if choice.trial_since]
+    trial_ages = [until.date() - since + TRIAL for since in began]
+    return until - max([LOOK_BACK, *trial_ages])
+
+
+def pass_of(file: str) -> str:
+    """@returns the pass a file under the skills folder holds, or "" for any other file, the user's
+    own conventions beside the passes included."""
+    folder, _, name = file.rpartition("/")
+    held = folder in ("fd-self-review/passes", "fd-self-review/passes/stack")
+    return name.removesuffix(".md") if held else ""
 
 
 def plain(name: str) -> str:
@@ -138,111 +172,129 @@ def checklist_passes(folder: Path = PASSES) -> set[str]:
             if "\n## When it applies\n" in path.read_text(encoding="utf-8")} - OWN_MODEL
 
 
-def suggestion(evidence: PassEvidence, choices: dict[str, Choice], prices: Prices,
-               total: float) -> list[str]:
-    """Say which passes are worth trying on a cheaper model, once no trial is running.
+def model_trials(evidence: PassEvidence, choices: dict[str, Choice], problem: str, prices: Prices,
+                 today: date) -> tuple[list[str], list[str]]:
+    """Say how the trials are going, and suggest one when none is.
 
-    @param evidence: how the passes did.
+    @param evidence: how the passes did, since `evidence_since`.
     @param choices: what the user agreed to.
-    @param prices: what the models cost.
-    @param total: what all the work in the window cost.
-    @returns the line that says so, or none.
-    """
-    if any(choice.trial_since for choice in choices.values()):
-        return []
-    open_passes = checklist_passes() - set(choices)
-    tried: dict[str, PassSpend] = defaultdict(PassSpend)
-    for (name, model), spend in evidence.spend.items():
-        if name in open_passes and model in prices.models:
-            tried[name].merge(spend)
-    tried = {name: spend for name, spend in tried.items() if spend.runs >= TRIAL_RUNS}
-    now = sum(spend.cost for spend in tried.values())
-    elsewhere: Counter = Counter()
-    for spend in tried.values():
-        elsewhere.update(spend.elsewhere)
-    # The dearest of the cheaper ones: the smallest step down that still saves something.
-    cost, model = max(((cost, model) for model, cost in elsewhere.items()
-                       if cost <= now * CHEAPER), default=(0.0, ""))
-    if not model or now - cost < total * WORTH_TRYING:
-        return []
-    names = sorted(tried)
-    listed = f"{', '.join(names[:-1])} and {names[-1]} passes" if names[1:] else f"{names[0]} pass"
-    return [
-        f"- Worth a trial on `{prices.run_as[model]}` (`{model}`): the {listed} cost ${now:,.2f}, "
-        f"{now / total:.0%} of your spend. The same tokens at its prices come to ${cost:,.2f}, "
-        f"which would take {(now - cost) / total:.0%} off the total."
-    ]
-
-
-def trials(evidence: PassEvidence, choices: dict[str, Choice], prices: Prices,
-           today: date) -> tuple[list[str], list[str]]:
-    """Set each pass being tried beside how it did before.
-
-    @param evidence: how the passes did.
-    @param choices: what the user agreed to.
+    @param problem: what's wrong with the choices, when they couldn't be read.
     @param prices: what the models cost.
     @param today: the report's last day.
-    @returns the section's lines, none when nothing is being tried, and what to look at.
+    @returns the section on the running trials, empty when there are none, and what to look at.
     """
+    if problem:
+        return [], [f"- `pass_models` in `{CONFIG}` couldn't be read, so no model is suggested and "
+                    f"no trial is shown: {problem}."]
     running = {name: choice for name, choice in sorted(choices.items()) if choice.trial_since}
     if not running:
-        return [], []
-    signals: list[str] = []
-    ready: list[str] = []
+        return [], suggestion(evidence, choices, prices)
     lines = ["", "## Model trials", "",
-             "Before → now: each pass on any other model in this report's days, then on the one "
-             "being tried.", "",
-             "| Pass | Trying | Since | Runs | Cost a run | Kept a run | Missed | State |",
+             f"Before → now: each pass in the {TRIAL.days} days before its trial, then on the "
+             "model being tried.", "",
+             "| Pass | Trying | Since | Reviews | Cost a review | Kept a review | Missed a review "
+             "| State |",
              "|---|---|---|---|---|---|---|---|"]
+    signals: list[str] = []
+    over: list[str] = []
     for name, choice in running.items():
-        before, trial = PassSpend(), PassSpend()
-        others = set()
-        for (other, model), spend in evidence.spend.items():
-            if other != name:
-                continue
-            on_trial = prices.run_as.get(model) == choice.model
-            if model in prices.models:
-                (trial if on_trial else before).merge(spend)
-            if not on_trial and spend.latest.date() > choice.trial_since:
-                others.add(model)
-        found_before, found = PassFindings(), evidence.findings.get((name, choice.model),
-                                                                    PassFindings())
-        for (other, model), findings in evidence.findings.items():
-            if other == name and model != choice.model:
-                found_before.runs += findings.runs
-                found_before.kept += findings.kept
-        missed = Counter(day >= choice.trial_since for other, day in evidence.misses
-                         if other == name)
-        over = today - choice.trial_since >= TRIAL
-        if over and trial.runs >= TRIAL_RUNS:
-            state = "ready to decide"
-            ready.append(name)
-        elif over:
-            state = f"too few runs yet ({trial.runs} of {TRIAL_RUNS})"
+        since = choice.trial_since
+        ran = {review: cost for review, cost in evidence.reviews.items() if review.name == name}
+        before = {review: cost for review, cost in ran.items() if review.day < since}
+        after = {review: cost for review, cost in ran.items() if review.day >= since}
+        trial = {review: cost for review, cost in after.items()
+                 if prices.run_as.get(review.model) == choice.model}
+        kept_before = [kept for other, _, day, kept in evidence.logged
+                       if other == name and day < since]
+        kept_after = [(model, kept) for other, model, day, kept in evidence.logged
+                      if other == name and day >= since]
+        kept_trial = [kept for model, kept in kept_after if model == choice.model]
+        age = today - since
+        enough = min(len(trial), len(kept_trial)) >= TRIAL_REVIEWS
+        if age >= (TRIAL if enough else LONGEST_TRIAL):
+            state = "over" if enough else f"over, under {TRIAL_REVIEWS} reviews"
+            over.append(name)
+        elif age >= TRIAL:
+            state = f"waiting for {TRIAL_REVIEWS} reviews"
         else:
-            state = f"day {max((today - choice.trial_since).days, 0) + 1} of {TRIAL.days}"
+            state = f"day {age.days + 1} of {TRIAL.days}"
+        missed = Counter(day >= since for other, day in evidence.misses if other == name)
         lines.append(
-            f"| {name} | {choice.model} | {choice.trial_since} | {before.runs} → {trial.runs} | "
-            f"{_each(before.cost, before.runs, '$')} → {_each(trial.cost, trial.runs, '$')} | "
-            f"{_each(found_before.kept, found_before.runs)} → {_each(found.kept, found.runs)} | "
-            f"{missed[False]} → {missed[True]} | {state} |"
+            f"| {name} | {choice.model} | {since} | {len(before)} → {len(trial)} | "
+            f"{_dollars_each(before, prices)} → {_dollars_each(trial, prices)} | "
+            f"{_each(sum(kept_before), len(kept_before))} → "
+            f"{_each(sum(kept_trial), len(kept_trial))} | "
+            f"{_each(missed[False], len(kept_before))} → {_each(missed[True], len(kept_after))} | "
+            f"{state} |"
         )
-        if others and not trial.runs:
+        # The day it began can hold reviews from before it did.
+        strays = {review for review in after if review not in trial and review.day > since}
+        if len(strays) > len(trial):
             signals.append(
-                f"- The {name} pass isn't running on `{choice.model}`: since its trial began it "
-                f"has run on {_listed(others)}. Either the session didn't follow `pass_models`, or "
-                f"no model in the prices file has `run_as` set to `{choice.model}`.")
-    if ready:
-        signals.append(f"- The trial of {_listed(ready)} is over: decide whether to keep "
-                       f"{'each' if ready[1:] else 'it'}.")
+                f"- The {name} pass has mostly not run on `{choice.model}` since its trial began: "
+                f"{len(strays)} reviews ran it on {_code({review.model for review in strays})}. "
+                "Either the sessions didn't follow `pass_models`, or that model's `run_as` in "
+                f"`{PRICES}` isn't `{choice.model}`.")
+    if len(over) == len(running):  # they were agreed to together, so they're decided together
+        signals.append(f"- The trial of {_code(over)} is over: decide whether to keep "
+                       f"{'each' if over[1:] else 'it'}.")
     return lines, signals
 
 
-def _each(amount: float, runs: int, unit: str = "") -> str:
-    """@returns an amount per run, or a dash when there was no run."""
-    return f"{unit}{amount / runs:.{2 if unit else 1}f}" if runs else "–"
+def suggestion(evidence: PassEvidence, choices: dict[str, Choice], prices: Prices) -> list[str]:
+    """Say which passes are worth trying on a cheaper model.
+
+    @param evidence: how the passes did.
+    @param choices: what the user agreed to.
+    @param prices: what the models cost.
+    @returns the line that says so, or none.
+    """
+    open_passes = checklist_passes() - set(choices)
+    ran: dict[str, list[ReviewCost]] = defaultdict(list)
+    for review, cost in evidence.reviews.items():
+        if review.name in open_passes and review.model in prices.models:
+            ran[review.name].append(cost)
+    ran = {name: costs for name, costs in ran.items() if len(costs) >= OFFER_REVIEWS}
+    if ran and not prices.startable:
+        return [f"- No model in `{PRICES}` has a `run_as`, so no cheaper one can be suggested for "
+                "a review pass: add the models a subagent can be started on."]
+    offers = []
+    for model in prices.startable:
+        moves = {}
+        for name, costs in ran.items():
+            now = sum(cost.now for cost in costs)
+            there = sum(cost.elsewhere[model] for cost in costs)
+            if there <= now * CHEAPER:
+                moves[name] = (now, there)
+        now = sum(now for now, _ in moves.values())
+        there = sum(there for _, there in moves.values())
+        if now > there and now - there >= evidence.total * WORTH_TRYING:
+            offers.append((there / now, model, sorted(moves), now, there))
+    if not offers:
+        return []
+    # The smallest step down that's worth it, since a dearer model is the safer bet.
+    _, model, names, now, there = max(offers)
+    listed = f"{', '.join(names[:-1])} and {names[-1]} passes" if names[1:] else f"{names[0]} pass"
+    return [
+        f"- Worth a trial on `{model}` (`{prices.startable[model]}`): over {LOOK_BACK.days} days "
+        f"the {listed} cost ${now:,.2f}, {now / evidence.total:.0%} of your spend. The same tokens at "
+        f"its prices come to ${there:,.2f}, which would take "
+        f"{(now - there) / evidence.total:.0%} off the total."
+    ]
 
 
-def _listed(names: Iterable[str]) -> str:
+def _each(amount: float, reviews: int) -> str:
+    """@returns an amount per review, or a dash when there was none."""
+    return f"{amount / reviews:.1f}" if reviews else "–"
+
+
+def _dollars_each(ran: dict[Review, ReviewCost], prices: Prices) -> str:
+    """@returns what a review's run cost on average, or a dash when none ran on a model with a
+    price."""
+    costs = [cost.now for review, cost in ran.items() if review.model in prices.models]
+    return f"${sum(costs) / len(costs):.2f}" if costs else "–"
+
+
+def _code(names: Iterable[str]) -> str:
     """@returns names in order, as code."""
     return ", ".join(f"`{name}`" for name in sorted(names))
