@@ -94,6 +94,9 @@
     { "kind": "slack-channel", "channel": { "name": "#reviews", "id": "C0000000000" }, "days": 7 }
   ],
 
+  "//pass_models": "Per review pass, by its file name in fd-self-review's passes/ without .md: the model fd-self-review starts that pass's subagent on, in place of the session's. Written for you when you agree to a trial fd-usage-insights suggests; see its Model trials section. {\"model\": \"<the name your harness starts a subagent on it by>\", \"trial_since\": \"<YYYY-MM-DD>\"} while it's being tried, without trial_since once you keep it, and false for a pass that stays on the session's model and isn't suggested again. Unset → the session's model.",
+  "pass_models": {},
+
   "//code_review_effort": "Per-repo, keyed by 'github/<owner>/<repo>' with a '*' fallback, like second_opinion_review. The effort level fd-self-review and fd-pr-review pass to Claude Code's bundled /code-review for their correctness pass: low (only its most confident findings), medium, high, xhigh, or max (the widest, and the costliest: it starts many reviewer subagents). Unset → high. Never ultra: that is a paid cloud review, run only when the user asks for one.",
   "code_review_effort": {
     "github/acme-org/example-repo": "xhigh"

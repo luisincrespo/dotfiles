@@ -27,6 +27,8 @@ allowed-tools:
   - Bash(./skills/fd-usage-insights/report.py:*)
   - Bash(./skills/fd-usage-insights/log_run.py:*)
   - Bash(rm -f ~/.agents/local/state/roles/flight-deck/air-boss/inbox/:*)
+  # The price page fd-usage-insights reads for the models Claude Code runs.
+  - WebFetch(domain:platform.claude.com)
   - Skill(loop)
   - Skill(fd-land)
   - Skill(fd-usage-insights)
@@ -156,7 +158,10 @@ before reading the skill whole.
 
 **Once a week, read the usage first.** On the first idle round with no report from the last seven
 days in `~/.agents/local/state/usage-reports/`, run `fd-usage-insights` and put what it finds worth
-acting on in the round's summary. Its misses show what to strengthen, which no trim does.
+acting on in the round's summary. Its misses show what to strengthen, which no trim does. When it
+has a model trial to offer, or one to decide on, ask as its *Model trials* says, in a `needs input:`
+turn, and act on the answer: those are the user's two decisions, and the rest of a trial runs by
+itself.
 
 **On that round, measure the evidence too.** Verification evidence
 (`../fd-self-review/passes/exercise.md`, *Keep the evidence*) only grows, mostly in screenshots,

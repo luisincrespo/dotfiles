@@ -7,7 +7,8 @@ description: >-
   findings. Reads the run log every skill writes at the end of a run, the review pass log and the
   session transcripts, then says what's worth acting on. Use for "how am I using my skills", "what's
   worth improving", "which rules earn their keep", "what do my subagents cost", before trimming a
-  skill, or weekly from fd-maintain. Also lists the live sessions working from an outdated copy of a
+  skill, or weekly from fd-maintain. Suggests review passes to try on a cheaper model, and follows
+  each trial the user agrees to until they keep it or go back. Also lists the live sessions working from an outdated copy of a
   skill.
 ---
 
@@ -30,6 +31,7 @@ The skill's own folder is the base dir for the paths below.
 | `~/.agents/local/state/run-log.jsonl` | each skill, at the end of a run (`../fd-refs/run-log.md`) | the rules that changed what a run did, and what slipped past |
 | `~/.agents/local/state/review-passes.jsonl` | `fd-self-review` | which review passes applied, what each raised and kept |
 | Claude Code transcripts | the harness | how often each skill ran, in how many sessions, the tokens spent under it, and which model wrote each response, in a session or a subagent |
+| local config's `pass_models` | you, on the user's word (*Model trials*) | the model each review pass runs on, and which are being tried |
 | `~/.agents/local/state/model-prices.json` | you, from each vendor's price page (*Prices*) | what those tokens cost |
 | the history of Flight Deck and its companion | `fd-land`, `fd-maintain` | lessons and trims landed per skill |
 
@@ -41,6 +43,7 @@ wrong, so a report never goes into Flight Deck or its companion, a commit or a P
 
 1. Run `report.py --days 7`; `--days 28` to judge whether a rule earns its keep, `--skill <name>`
    for one skill, without the costs, since transcripts seldom say which skill started a subagent.
+   Weekly, run both: the 28 days are what *Model trials* reads.
    Keep the week's copy with `--out ~/.agents/local/state/usage-reports/<YYYY-MM-DD>.md`.
 2. Say what's worth acting on, a line each, with the numbers behind it:
    - **What keeps slipping.** Repeated misses of one file mean its lesson never landed, or never
@@ -55,13 +58,36 @@ wrong, so a report never goes into Flight Deck or its companion, a commit or a P
    - **Where the money goes.** Bounded work (exploring code, a review pass that checks a list) that
      takes a large share on the dearest model is a candidate for a cheaper one; finding bugs,
      security and architecture are not. The report can't say a cheaper model would do as well, so
-     propose a trial, never the switch itself. A subagent counts as a review pass when its prompt
+     propose a trial, never the switch itself; for a review pass, *Model trials* runs one. A subagent counts as a review pass when its prompt
      says to apply the pass's file; one named only by its type can be any work, security and
      simplify reviews included, so read its costliest before judging the row.
    - **A skill that runs but doesn't log** is a gap in the evidence, not a finding about the skill:
      fix the logging first.
 3. Route each fix as `../fd-refs/self-educate.md` says, and say which you made. A cut goes
    through `fd-maintain`'s trim, which checks it with a second model.
+
+## Model trials
+
+A review pass that checks a diff against a list may do as well on a cheaper model, and only trying
+it tells. The report says when a trial is worth it and how one is going; the user decides twice,
+and the rest is yours. Read it from the 28-day report, one question at a time:
+
+1. **"Worth a trial on …"** → ask whether to try it for two weeks, with the passes, their share of
+   the spend and what it would save. On yes, give each pass its entry in local config's
+   `pass_models`: the model, and today as `trial_since`. On no, set each to `false`, so it isn't
+   asked again. `fd-self-review` reads the entry on its next run, so nothing restarts.
+2. **"The trial of … is over"** → show its rows of the *Model trials* table and ask whether to keep
+   it, recommending one. Recommend keeping it when a run costs less, no more was missed, and the
+   findings kept a run haven't dropped by more than about a quarter; otherwise going back. A few
+   runs show whether something went clearly wrong, not that the two are equal, so give the counts
+   and say so. On keep, remove `trial_since`; on going back, set the pass to `false`. Passes can end
+   differently.
+3. **"… isn't running on …"** → find out why before the two weeks run out: usually a new version of
+   the model took over the name, so the prices file needs it.
+
+Between the two questions, a running trial isn't worth a line. Say what you wrote each time, and how
+to undo it: removing a pass's entry puts it back on the session's model, open to being suggested
+again.
 
 ## Prices
 
@@ -70,8 +96,11 @@ names a model with no price, or says the prices are old, look each one up on its
 page, never from memory, write it to `~/.agents/local/state/model-prices.json` in the form
 `prices.py`'s docstring gives, and run the report again. Set `checked` to today only once every model
 in the file has been looked up again. A name ending in " (fast)" is that model in fast mode, which
-has prices of its own. On `fd-maintain`'s watch, where nobody may be there to allow a web page, name
-the models that need a price in the round's summary instead.
+has prices of its own. Add the models your harness can start a subagent on, whether or not anything
+has run on them, each with the name it starts them by as `run_as`: those are the ones a trial can be
+suggested on. On `fd-maintain`'s watch nobody may be there to allow a web page, and only the price
+page of Claude Code's own models is allowed in advance: when another is needed, name the models in
+the round's summary instead.
 
 The costs are list prices, so they compare one kind of work with another; a subscription or a
 negotiated rate bills something else. They cover Claude Code's transcripts only: a second opinion

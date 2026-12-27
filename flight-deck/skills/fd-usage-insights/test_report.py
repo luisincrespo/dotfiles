@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import report  # noqa: E402
 import transcripts  # noqa: E402
 from prices import Prices  # noqa: E402
+from trials import Choice  # noqa: E402
 
 NOW = datetime(2026, 12, 25, tzinfo=timezone.utc)
 SINCE = NOW - timedelta(days=7)
@@ -74,8 +75,8 @@ class RunLogTest(unittest.TestCase):
         self.assertIn("`fd-refs/ledger.md` missed 2 times", text)
 
 
-class SpendTest(unittest.TestCase):
-    """What each model cost, from transcripts on disk to the report."""
+class TranscriptsTest(unittest.TestCase):
+    """Tests that write transcripts to disk and report on them."""
 
     def setUp(self) -> None:
         folder = tempfile.TemporaryDirectory()
@@ -108,6 +109,10 @@ class SpendTest(unittest.TestCase):
         """@returns a response that wrote that many million tokens, so it costs as many dollars."""
         return {"type": "assistant", "timestamp": "2026-12-24T12:00:00Z", "attributionSkill": skill,
                 "message": {"id": id, "model": model, "usage": {"output_tokens": millions * 10**6}}}
+
+
+class SpendTest(TranscriptsTest):
+    """What each model cost, from transcripts on disk to the report."""
 
     @staticmethod
     def report(only: str = "", prices: Prices = PRICES, until: datetime = NOW) -> str:
@@ -294,6 +299,108 @@ class SpendTest(unittest.TestCase):
 
         # Assert
         self.assertNotIn("<synthetic>", text)
+
+
+class ModelTrialTest(TranscriptsTest):
+    """From the transcripts and the logs to what the report says of the passes' models."""
+
+    CHEAP = Prices(date(2026, 12, 25), {
+        "model-a": RATES, "model-b": {**dict.fromkeys(RATES, 0.5), "run_as": "b"}})
+
+    def passes(self, count: int, model: str = "model-a", file: str = "ux") -> None:
+        """Write the transcripts of that many runs of a pass, each writing two million tokens."""
+        for n in range(count):
+            self.subagent(f"{file.replace('/', '-')}-{model}-{n}",
+                          self.response(f"{file}-{model}-{n}", 2, model=model),
+                          prompt=f"Read and apply `fd-self-review/passes/{file}.md`.")
+
+    def report_on(self, choices: dict = {}, only: str = "", problem: str = "", runs: list = [],
+                  passes: list = []) -> str:
+        activity, spending = report.scan_transcripts(SINCE, lambda skill: skill, self.CHEAP)
+        return report.render(since=SINCE, until=NOW, only=only, activity=activity, runs=runs,
+                             passes=passes, edits={}, ours={}, spending=spending,
+                             prices=self.CHEAP, choices=choices, choices_problem=problem)
+
+    def test_a_pass_that_would_cost_less_elsewhere_is_suggested(self) -> None:
+        # Arrange
+        self.passes(3)
+        self.subagent("other", self.response("other", 6))
+
+        # Act
+        text = self.report_on()
+
+        # Assert
+        self.assertIn("- Worth a trial on `b` (`model-b`): the ux pass cost $6.00, 50% of your "
+                      "spend. The same tokens at its prices come to $3.00, which would take 25% off "
+                      "the total.", text)
+
+    def test_a_trial_is_followed_through_the_costs_and_both_logs(self) -> None:
+        # Arrange
+        self.passes(3, file="stack/react")
+        self.passes(1, model="model-b", file="stack/react")
+        at = NOW - timedelta(days=1)
+        passes = [{"passes": {"stack/react": {"applied": True, "raised": 4, "kept": 2}}},
+                  {"passes": {"stack/react": {"applied": True, "raised": 4, "kept": 1,
+                                              "model": "b"}}}]
+        runs = [{"_at": at, "skill": "fd-deliver", "misses": [
+            {"by": "ci", "should_have": "fd-self-review/passes/stack/react.md"},
+            {"by": "ci", "should_have": "fd-write-code/react.md"}]}]
+
+        # Act
+        text = self.report_on({"react": Choice("b", at.date())}, runs=runs, passes=passes)
+
+        # Assert
+        self.assertIn("| react | b | 2026-12-24 | 3 → 1 | $2.00 → $1.00 | 2.0 → 1.0 | 0 → 1 | "
+                      "day 2 of 14 |", text)
+        self.assertNotIn("Worth a trial", text)
+
+    def test_a_subagent_that_ran_several_passes_counts_for_none(self) -> None:
+        # Arrange
+        self.passes(2)
+        self.subagent("both", self.response("both", 2), prompt=(
+            "Apply `fd-self-review/passes/ux.md` and `fd-self-review/passes/cost.md`."))
+
+        # Act
+        text = self.report_on()
+
+        # Assert
+        self.assertNotIn("Worth a trial", text)
+
+    def test_a_pass_still_on_its_old_model_after_its_trial_began_is_noticed(self) -> None:
+        # Arrange
+        first = {**self.response("1", 1), "timestamp": "2026-12-23T12:00:00Z"}
+        self.subagent("a", first, self.response("2", 1),
+                      prompt="Read and apply `fd-self-review/passes/ux.md`.")
+
+        # Act
+        text = self.report_on({"ux": Choice("b", date(2026, 12, 23))})
+
+        # Assert
+        self.assertIn("- The ux pass isn't running on `b`", text)
+
+    def test_choices_that_cant_be_read_stop_the_suggestion_and_say_so(self) -> None:
+        # Arrange
+        self.passes(3)
+
+        # Act
+        text = self.report_on(problem="it isn't an object")
+
+        # Assert
+        self.assertIn("no trial is shown: it isn't an object.", text)
+        self.assertNotIn("Worth a trial", text)
+
+    def test_a_report_on_one_skill_leaves_the_models_out(self) -> None:
+        # Arrange
+        self.passes(3)
+
+        # Act
+        text = self.report_on({"ux": Choice("b", SINCE.date())}, only="fd-self-review",
+                              problem="it isn't an object")
+
+        # Assert
+        self.assertNotIn("Model trials", text)
+        self.assertNotIn("pass_models", text)
+        self.assertNotIn("ux pass", text)
 
 
 class PassBriefTest(unittest.TestCase):

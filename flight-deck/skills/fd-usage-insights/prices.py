@@ -8,14 +8,17 @@ report looks the missing ones up on the vendor's price page and writes them to `
       "models": {
         "<model, as the report names it>": {
           "input": 1.0, "cache_write_5m": 1.25, "cache_write_1h": 2.0, "cache_read": 0.1,
-          "output": 5.0,
+          "output": 5.0, "run_as": "<name>",
           "long_prompt": {"over": 200000, "input": 2.0, ...the same five}
         }
       }
     }
 
 Each price is in dollars per million tokens. `long_prompt` is only for a model that charges more
-once a prompt passes a length: its prices apply to the whole of such a request.
+once a prompt passes a length: its prices apply to the whole of such a request. `run_as` is only for
+a model a subagent can be started on, and is the name the harness starts it by; when the name moves
+to a newer model, `run_as` moves with it. Such a model can be suggested for a trial (`trials.py`)
+even when nothing has run on it yet.
 """
 
 import json
@@ -43,9 +46,19 @@ class Prices:
     problem: str = ""
     """What's wrong with the file, when it's there and can't be read."""
 
-    def cost(self, usage: Usage) -> Optional[float]:
-        """@returns what a response costs in dollars, or None when its model has no price here."""
-        price = self.models.get(usage.model)
+    @property
+    def run_as(self) -> dict[str, str]:
+        """The models a subagent can be started on, each with the name the harness starts it by."""
+        return {model: price["run_as"] for model, price in self.models.items() if "run_as" in price}
+
+    def cost(self, usage: Usage, model: str = "") -> Optional[float]:
+        """Price a response.
+
+        @param usage: the tokens it used.
+        @param model: the model to price them on, when not the one that wrote it.
+        @returns what it costs in dollars, or None when the model has no price here.
+        """
+        price = self.models.get(model or usage.model)
         if price is None:
             return None
         long_prompt = price.get("long_prompt")
@@ -84,6 +97,8 @@ def load_prices(path: Path = PRICES) -> Prices:
         if not problem and "long_prompt" in price:
             problem = _missing(price["long_prompt"], ("over", *KINDS))
             problem = problem and f"`long_prompt`: {problem}"
+        if not problem and not isinstance(price.get("run_as", ""), str):
+            problem = "`run_as` isn't a name"
         if problem:
             return Prices(problem=f"`{model}`: {problem}")
     return Prices(checked, held["models"])

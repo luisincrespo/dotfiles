@@ -23,6 +23,7 @@ implying it ran: a watch nothing re-runs isn't a watch.
 | **Block a tool call** before it runs | `PreToolUse` hook (`fd-merge-freeze/guard.py`) | `fd-merge-freeze` | Only the skills' own checks hold a freeze (`fd-pr-merge` condition 12, `fd-pr-babysit` 0.7). Say so when setting one: a merge made outside them goes through |
 | **Ask with options** | `AskUserQuestion` | `fd-understand-task`, `fd-pr-review` | Ask in chat, the options numbered |
 | **Parallel subagents** | `Agent` (`Explore`, `general-purpose`) | `fd-understand-task`, review passes | Do the same work inline, one area at a time |
+| **Start a subagent on another model** | `Agent`'s `model` | `fd-self-review`, for a pass in `pass_models` | Run it on the session's model, and leave `model` out of the pass log |
 | **Enter or leave a worktree** | `EnterWorktree`, `ExitWorktree` | `fd-post-merge-cleanup`, `fd-respawn` | `git worktree` and `cd` |
 | **Notify the user** on their desktop | `PushNotification` | `fd-deliver` (a worktree move waiting for approval) | Skip it: the approval prompt itself is all they get |
 | **Bundled correctness review** | `/code-review` | `fd-self-review`, `fd-pr-review` | Skip that sweep and say so; the passes still run |

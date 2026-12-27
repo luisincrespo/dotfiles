@@ -50,6 +50,18 @@ class CostTest(unittest.TestCase):
         self.assertAlmostEqual(at_the_length, 20, places=3)
         self.assertAlmostEqual(past_it, 40, places=3)
 
+    def test_a_response_can_be_priced_on_another_model(self) -> None:
+        # Arrange
+        dear = {kind: price * 10 for kind, price in RATES.items()}
+        prices = Prices(date(2026, 12, 25), {"model-a": dear, "model-b": RATES})
+        usage = used(input_tokens=1_000_000)
+
+        # Act
+        own, other = prices.cost(usage), prices.cost(usage, "model-b")
+
+        # Assert
+        self.assertEqual(own, other * 10)
+
     def test_a_model_with_no_price_has_no_cost(self) -> None:
         # Arrange
         prices = Prices(date(2026, 12, 25), {"model-a": RATES})
@@ -87,6 +99,8 @@ class LoadPricesTest(unittest.TestCase):
                 {**day, "models": {"model-a": RATES, "model-b": 4}}),
             "`model-b`: `long_prompt`: no number for `over`": json.dumps(
                 {**day, "models": {"model-b": {**RATES, "long_prompt": RATES}}}),
+            "`model-b`: `run_as` isn't a name": json.dumps(
+                {**day, "models": {"model-b": {**RATES, "run_as": 5}}}),
         }
         for problem, text in broken.items():
             with self.subTest(problem):
@@ -102,7 +116,8 @@ class LoadPricesTest(unittest.TestCase):
 
     def test_a_file_in_the_form_the_docstring_gives_is_read(self) -> None:
         # Arrange
-        models = {"model-a": RATES, "model-b": {**RATES, "long_prompt": {"over": 100, **RATES}}}
+        models = {"model-a": {**RATES, "run_as": "a"},
+                  "model-b": {**RATES, "long_prompt": {"over": 100, **RATES}}}
         self.path.write_text(json.dumps({"checked": "2026-12-25", "models": models}))
 
         # Act
@@ -110,6 +125,7 @@ class LoadPricesTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(prices, Prices(date(2026, 12, 25), models))
+        self.assertEqual(prices.run_as, {"model-a": "a"})
 
 
 if __name__ == "__main__":
