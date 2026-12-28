@@ -28,13 +28,25 @@ touches.>
 ## Breaking
 
 - <What stops working as it did, and the migration that catches a machine up, by its id
-  (`0010-<what>`), or what to do by hand when none can.>
+  (`0010-<what>`). What to do by hand, when none can, goes in one of the sections below.>
 
 ## After pulling
 
 - <What the Air Boss does once it has pulled, beyond what the migrations do: re-read a skill,
   restart a role, run a command.>
+
+## For you
+
+- <What only the person running the deck can do or decide: sign in somewhere, choose a setting. Say
+  it so it makes sense to someone who reads nothing else here.>
 ```
+
+`flight-deck start`, `status` and `sync` list each item of the last two until it's marked done on
+that machine (`flight-deck done <step>`), however the change was pulled, and those under *For you*
+apart. On a machine with no Air Boss they're all the user's, so open an item that's about the Air
+Boss itself with `Air Boss: `: there, it isn't listed. An item goes by its entry's name and its
+place in the entry, counting *After pulling* first, so once an entry has landed, don't add, remove
+or reorder its items. A machine Flight Deck hasn't run on before starts with none.
 
 Leave out a section with nothing in it. Write for the person running the deck: the commits say how,
 the entry says what changes for them. `bin/check` refuses an entry named any other way or with

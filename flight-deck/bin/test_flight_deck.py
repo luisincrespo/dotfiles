@@ -109,18 +109,9 @@ class PullTest(unittest.TestCase):
         commit(self.theirs, "first")
         sh(self.theirs, "push", "--quiet", "origin", "HEAD:main")
         subprocess.run(["git", "clone", "--quiet", str(upstream), str(self.mine)], check=True)
-        self.local = root / "local"
-        self.inbox = fd.air_boss_folder(self.local) / "inbox"
-        local = mock.patch.dict(os.environ, {"AGENTS_LOCAL": str(self.local)})
-        local.start()
-        self.addCleanup(local.stop)
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
-
-    def with_an_air_boss(self) -> None:
-        config = {"flight_deck": {"air_boss": {"name": "air-boss"}}}
-        write(self.local, "config.json", json.dumps(config))
 
     def advance(self, path: str, text: str) -> None:
         write(self.theirs, path, text)
@@ -140,9 +131,6 @@ class PullTest(unittest.TestCase):
 
     ENTRY = ("# Skills say what they changed\n\nEach skill now ends with a line.\n\n"
              "## After pulling\n\n- Re-read `fd-land`\n  before its next round.\n- Run `flight-deck sync`.\n")
-    STEPS = ['after pulling "Skills say what they changed": Re-read `fd-land` before its next '
-             'round.', 'after pulling "Skills say what they changed": Run `flight-deck sync`.']
-    """The next steps a pull of ENTRY names."""
 
     def as_flight_deck(self):
         """@returns a patch under which this checkout is Flight Deck's."""
@@ -196,7 +184,7 @@ class PullTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("Up to date", said.getvalue())
 
-    def test_a_pull_names_what_it_brought_and_what_to_do_after(self) -> None:
+    def test_a_pull_names_what_it_brought(self) -> None:
         self.advance("changes/2026-12-14-2234.md", self.ENTRY)
         for dry in (True, False):  # the dry run first, since it leaves the pull to do
             with self.subTest(dry=dry):
@@ -210,52 +198,6 @@ class PullTest(unittest.TestCase):
                 # Assert
                 verb = "would bring" if dry else "brought"
                 self.assertIn(f"Flight Deck {verb}: Skills say what they changed", report.done)
-                self.assertEqual(report.next_steps, [] if dry else self.STEPS)
-                self.assertFalse(self.inbox.exists())  # no Air Boss here to leave a note
-
-    def test_a_pull_leaves_the_air_boss_a_note_of_what_to_do_after(self) -> None:
-        self.advance("changes/2026-12-14-2234.md", self.ENTRY)
-        self.with_an_air_boss()
-        for dry in (True, False):  # the dry run first, since it leaves the pull to do
-            with self.subTest(dry=dry):
-                # Arrange
-                report = fd.Report()
-
-                # Act
-                with self.as_flight_deck():
-                    fd.pull(self.mine, "Flight Deck", dry, report)
-
-                # Assert
-                notes = sorted(self.inbox.glob("*.md")) if self.inbox.is_dir() else []
-                if dry:
-                    self.assertEqual(notes, [])
-                    self.assertEqual(report.next_steps, [
-                        "would leave the Air Boss a note in its inbox of what to do after pulling "
-                        '"Skills say what they changed"'])
-                else:
-                    self.assertEqual(len(notes), 1)
-                    self.assertRegex(notes[0].name, r"^\d{8}T\d{6}Z-after-pulling\.md$")
-                    text = notes[0].read_text(encoding="utf-8")
-                    self.assertIn("## Skills say what they changed\n\n- Re-read `fd-land` before "
-                                  "its next round.\n- Run `flight-deck sync`.\n", text)
-                    self.assertEqual(report.next_steps, self.STEPS + [
-                        "the Air Boss does these from the note it has in its inbox "
-                        f"({notes[0].name})"])
-
-    def test_entries_with_nothing_to_do_after_pulling_leave_the_air_boss_no_note(self) -> None:
-        # Arrange
-        self.advance("changes/2026-12-14-2234.md", "# A change\n\nWhat it does.\n")
-        self.with_an_air_boss()
-        report = fd.Report()
-
-        # Act
-        with self.as_flight_deck():
-            fd.pull(self.mine, "Flight Deck", False, report)
-
-        # Assert
-        self.assertIn("Flight Deck brought: A change", report.done)
-        self.assertEqual(report.next_steps, [])
-        self.assertFalse(self.inbox.exists())
 
     def test_the_companion_s_pull_reads_no_changelog(self) -> None:
         # Arrange
@@ -395,6 +337,279 @@ class PullTest(unittest.TestCase):
         self.assertEqual(report.needs_you, [])
         self.assertIn("pulled 1 commit(s)", report.done[0])
         self.assertEqual((self.mine / "skills/b/SKILL.md").read_text(), "b")
+
+
+class TodosTest(unittest.TestCase):
+    """What the changelog asks for after pulling, and what this machine has done of it."""
+
+    OLD, FIRST, SECOND = "2026-12-14-2234", "2026-12-24-1451", "2026-12-28-1343"
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        root = Path(scratch.name)
+        self.public, self.local, self.claude = root / "public", root / "local", root / ".claude"
+        write(self.public, "bin/flight-deck", "")
+        self.entry(self.OLD, "An old one", "## After pulling\n\n- Re-read a skill\n")
+        self.entry(self.FIRST, "Shared files moved", (
+            "## After pulling\n\n- Look the prices up\n- Air Boss: Re-read a skill\n\n"
+            "## For you\n\n- Choose a channel\n"))
+        self.entry("2026-12-25-1510", "Nothing to do for this one", "")
+        for patch in (mock.patch.multiple(fd, PUBLIC=self.public, CLAUDE_DIR=self.claude, HOME=root),
+                      mock.patch.dict(os.environ, {"AGENTS_LOCAL": str(self.local),
+                                                   "DOTFILES_PRIVATE": str(root / "private")})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def entry(self, name: str, title: str, sections: str) -> None:
+        write(self.public, f"changes/{name}.md", f"# {title}\n\nWhat it does.\n\n{sections}")
+
+    def ran_before(self) -> None:
+        fd.save_machine_state(self.local, {"migrations": {"0010-pass-names": "2026-12-15T00:00:00"}})
+
+    def with_the_seeded_config(self) -> None:
+        """As the installer leaves it, whether or not an Air Boss ever runs."""
+        write(self.local, "config.json",
+              json.dumps({"flight_deck": {"air_boss": {"name": "air-boss"}}}))
+
+    def with_an_air_boss(self) -> None:
+        self.with_the_seeded_config()
+        write(fd.air_boss_folder(self.local), "notes.md", "# Notes\n")
+
+    def listed(self) -> list[tuple[str, bool]]:
+        """@returns each open step's id, and whether it's the user's."""
+        return [(todo.id, todo.yours) for todo in fd.open_todos(self.local)]
+
+    def finish(self, *names: str) -> tuple[int, str]:
+        """@returns the exit code of `flight-deck done`, and all it said."""
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+            code = fd.finish(list(names))
+        return code, said.getvalue()
+
+    def test_a_machine_that_ran_before_has_every_step_open_however_it_was_pulled(self) -> None:
+        # Arrange: nothing recorded a pull, as after a plain `git pull`.
+        self.ran_before()
+        self.with_an_air_boss()
+
+        # Act
+        listed = self.listed()
+
+        # Assert
+        self.assertEqual(listed, [(f"{self.FIRST}.1", False), (f"{self.FIRST}.2", False),
+                                  (f"{self.FIRST}.3", True)])
+        self.assertEqual(fd.open_todos(self.local)[1].says, "Re-read a skill")
+
+    def test_where_no_air_boss_has_run_the_steps_are_the_users_but_the_ones_about_it(self) -> None:
+        # Arrange
+        self.ran_before()
+        self.with_the_seeded_config()
+
+        # Act
+        listed = self.listed()
+
+        # Assert
+        self.assertEqual(listed, [(f"{self.FIRST}.1", True), (f"{self.FIRST}.3", True)])
+
+    def test_a_new_machine_starts_with_nothing_to_do_and_gets_what_comes_later(self) -> None:
+        # Arrange
+        before = self.listed()
+
+        # Act
+        fd.settle_new_machine(self.local)
+        self.with_an_air_boss()  # which it only gets once it's set up
+        settled = self.listed()
+        self.entry(self.SECOND, "A later one", "## For you\n\n- Sign in\n")
+        fd.settle_new_machine(self.local)
+        later = self.listed()
+
+        # Assert
+        self.assertEqual((before, settled), ([], []))
+        self.assertEqual(later, [(f"{self.SECOND}.1", True)])
+
+    def installed_from(self, root: Path) -> None:
+        link = self.claude / "skills" / "fd-own"
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.unlink(missing_ok=True)
+        link.symlink_to(root / "skills" / "fd-own")
+
+    def test_a_skill_linked_from_elsewhere_leaves_a_machine_new(self) -> None:
+        # Arrange: the user's own skills, in a folder above the repo.
+        subprocess.run(["git", "init", "--quiet", str(self.public)], check=True)
+        self.installed_from(self.public.parent)
+
+        # Act
+        listed = self.listed()
+
+        # Assert
+        self.assertEqual(listed, [])
+
+    def test_settling_leaves_a_machine_that_isnt_new_as_it_is(self) -> None:
+        subprocess.run(["git", "init", "--quiet", str(self.public.parent)], check=True)
+        record = self.local / "state" / "flight-deck.json"
+        cases = {"ran before": self.ran_before,
+                 "installed by hand": lambda: self.installed_from(self.public),
+                 "installed by hand before Flight Deck's folder":
+                     lambda: self.installed_from(self.public.parent),
+                 "a record cut short": lambda: write(self.local, "state/flight-deck.json", '{"mig')}
+        for name, arrange in cases.items():
+            with self.subTest(name):
+                # Arrange
+                record.unlink(missing_ok=True)
+                arrange()
+
+                # Act
+                fd.settle_new_machine(self.local)
+
+                # Assert
+                self.assertEqual(len(self.listed()), 2)
+
+    def test_a_step_done_while_a_migration_runs_stays_done(self) -> None:
+        # Arrange
+        self.ran_before()
+        during = mock.Mock(__doc__="A move.", plan=lambda ctx: self.finish(f"{self.FIRST}.1") and [])
+
+        # Act
+        with mock.patch.object(fd, "migrations", return_value=[("0099-move", Path("x"))]), \
+                mock.patch.object(fd, "load_migration", return_value=during):
+            fd.migrate(False, fd.Report())
+
+        # Assert
+        self.assertEqual(self.listed(), [(f"{self.FIRST}.3", True)])
+        self.assertEqual(sorted(fd.machine_state(self.local)["migrations"]),
+                         ["0010-pass-names", "0099-move"])
+
+    def test_a_step_marked_done_leaves_the_list_and_keeps_the_rest_of_the_record(self) -> None:
+        # Arrange
+        self.ran_before()
+
+        # Act
+        code, said = self.finish(f"{self.FIRST}.3")
+
+        # Assert
+        self.assertEqual(code, 0)
+        self.assertIn(f"Marked done: {self.FIRST}.3\n1 left", said)
+        self.assertEqual(self.listed(), [(f"{self.FIRST}.1", True)])
+        self.assertIn("0010-pass-names", fd.machine_state(self.local)["migrations"])
+
+    def test_an_entrys_name_marks_all_its_steps_and_no_other_entrys(self) -> None:
+        # Arrange
+        self.ran_before()
+        self.entry(self.SECOND, "A later one", "## For you\n\n- Sign in\n")
+
+        # Act
+        code, _ = self.finish(self.FIRST)
+        left = self.listed()
+        _, last = self.finish(f"{self.SECOND}.1")
+
+        # Assert
+        self.assertEqual(code, 0)
+        self.assertEqual(left, [(f"{self.SECOND}.1", True)])
+        self.assertIn("Nothing left to do after pulling", last)
+
+    def test_marking_a_step_again_keeps_when_it_was_first_done(self) -> None:
+        # Arrange
+        fd.save_machine_state(self.local, {"after_pulling": {f"{self.FIRST}.1": "2026-12-24"}})
+
+        # Act
+        code, _ = self.finish(f"{self.FIRST}.1")
+
+        # Assert
+        self.assertEqual(code, 0)
+        self.assertEqual(fd.machine_state(self.local)["after_pulling"],
+                         {f"{self.FIRST}.1": "2026-12-24"})
+
+    def test_marking_a_step_on_a_new_machine_settles_the_rest(self) -> None:
+        # Act
+        code, _ = self.finish(f"{self.FIRST}.1")
+
+        # Assert
+        self.assertEqual(code, 0)
+        self.assertEqual(self.listed(), [])
+
+    def test_a_name_that_isnt_a_step_marks_nothing(self) -> None:
+        # Arrange
+        self.ran_before()
+
+        # Act
+        code, said = self.finish(f"{self.FIRST}.1", f"{self.FIRST}.9", "2026-12-24")
+        no_names, _ = self.finish()
+
+        # Assert
+        self.assertEqual((code, no_names), (1, 2))
+        self.assertIn(f"no such step: {self.FIRST}.9, 2026-12-24.", said)
+        self.assertEqual(len(self.listed()), 2)
+
+    def test_the_list_keeps_yours_apart_and_says_how_to_mark_one_done(self) -> None:
+        yours = fd.Todo("a.2", "A change", "Choose a channel", True)
+        air_boss = fd.Todo("a.1", "A change", "Catch the sessions up", False)
+        cases = {
+            "both": ([air_boss, yours], "\nAfter pulling, for you\n"
+                     "  a.2  A change\n       Choose a channel\n"
+                     "\nAfter pulling, for the Air Boss\n"
+                     "  a.1  A change\n       Catch the sessions up\n"
+                     "\nEach stays listed until it's marked done: `flight-deck done a.2`. "
+                     "The Air Boss marks its own.\n"),
+            "yours alone": ([yours], "\nAfter pulling, for you\n"
+                            "  a.2  A change\n       Choose a channel\n"
+                            "\nEach stays listed until it's marked done: `flight-deck done a.2`.\n"),
+            "the Air Boss's alone": ([air_boss], "\nAfter pulling, for the Air Boss\n"
+                                     "  a.1  A change\n       Catch the sessions up\n"
+                                     "\nThe Air Boss marks each one done, and it leaves this list.\n"),
+            "none": ([], ""),
+        }
+        for name, (left, expected) in cases.items():
+            with self.subTest(name):
+                # Arrange
+                said = io.StringIO()
+
+                # Act
+                with contextlib.redirect_stdout(said):
+                    fd.print_todos(left)
+
+                # Assert
+                self.assertEqual(said.getvalue(), expected)
+
+    def run_main(self, *argv: str) -> str:
+        """@returns what a command says, with all it does to the machine but its own record left out."""
+        said = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            for name in ("pull", "pull_state", "resync", "sync", "settle_mode", "drift", "resume",
+                         "first_run_steps", "sessions_behind", "undriven_tasks", "uploads_behind"):
+                stack.enter_context(mock.patch.object(fd, name, return_value=[]))
+            stack.enter_context(mock.patch.object(fd, "migrations", return_value=[]))
+            stack.enter_context(contextlib.redirect_stdout(said))
+            fd.main(list(argv))
+        return said.getvalue()
+
+    def test_start_status_and_sync_list_what_is_left_every_time(self) -> None:
+        # Arrange
+        self.ran_before()
+
+        # Act
+        said = [self.run_main(command) for command in ("start", "start", "status", "sync")]
+        self.run_main("done", self.FIRST)
+        after = self.run_main("status")
+
+        # Assert
+        for each in said:
+            self.assertIn("Choose a channel", each)
+        self.assertNotIn("After pulling", after)
+
+    def test_a_first_run_settles_the_machine_unless_its_a_dry_one(self) -> None:
+        # Act
+        self.run_main("start", "--dry-run")
+        after_dry = fd.machine_state(self.local)
+        for first in ("migrate", "sync", "start"):
+            with self.subTest(first):
+                (self.local / "state" / "flight-deck.json").unlink(missing_ok=True)
+                said = self.run_main(first) + self.run_main("start")
+
+                # Assert
+                self.assertEqual(after_dry, {})
+                self.assertEqual(list(fd.machine_state(self.local)["after_pulling"]),
+                                 [f"{self.FIRST}.{n}" for n in (1, 2, 3)])
+                self.assertNotIn("After pulling", said)
 
 
 class DriftTest(unittest.TestCase):
@@ -2739,7 +2954,7 @@ class MainTest(unittest.TestCase):
                         mock.patch.dict(os.environ, {"DOTFILES_PRIVATE": str(root / "private"),
                                                      "AGENTS_LOCAL": str(root / "local")})]
         for name in ("pull", "migrate", "resync", "sync", "settle_mode", "drift", "resume",
-                     "first_run_steps", "adopt", "changes", "catch_up"):
+                     "first_run_steps", "adopt", "changes", "catch_up", "finish"):
             stub = [] if name == "migrate" else 0
             self.patches.append(mock.patch.object(fd, name, return_value=stub))
         for patch in self.patches:
@@ -2786,11 +3001,11 @@ class MainTest(unittest.TestCase):
 
         # Act
         with mock.patch("builtins.print") as printed:
-            refused = [fd.main([command]) for command in ("migrate", "sync", "start")]
+            refused = [fd.main([command]) for command in ("migrate", "sync", "start", "done")]
             checked = fd.main(["migrate", "--check"])
 
         # Assert
-        self.assertEqual((refused, checked), ([1, 1, 1], 0))
+        self.assertEqual((refused, checked), ([1, 1, 1, 1], 0))
         self.assertIn(str(self.other.resolve()), printed.call_args_list[0].args[0])
         fd.resync.assert_not_called()
         fd.sync.assert_not_called()

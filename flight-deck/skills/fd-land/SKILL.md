@@ -98,8 +98,7 @@ runs. Put each entry's title and its *Breaking* items in the round's summary, so
 changed without asking. Then `git pull` in each repo behind (merge, never rebase: global rule 3)
 before anything else, then `./bin/flight-deck migrate` from Flight Deck's folder: a pull can bring a
 breaking change, and that catches this machine's own files up with it, saying what it did. It stops
-on what needs the user; pass that on, and don't run Step 6 until it's done. Note each entry's
-*After pulling* items for Step 6.
+on what needs the user; pass that on, and don't run Step 6 until it's done.
 
 A rewritten upstream can bring back what the rewrite took out. The fetch reports a force-push as
 `(forced update)`, and `git reflog @{u}` keeps one an earlier fetch saw, as `forced-update`. After
@@ -219,10 +218,12 @@ lists what it can't bring up to date itself: running sessions on an old copy of 
 (Step 7), and the copies uploaded to a chat app that are now behind. Pass the second on in one line
 of the summary; offering an upload is `fd-maintain`'s, once a day.
 
-Then do the *After pulling* items Step 1 noted, now that the installers have linked what the pull
-brought (a role restarted before then starts without a new skill), or pass on the ones that need the
-user. Run by the Air Boss, keep each one not yet done in its notes until it is: once pulled, the
-next round finds nothing incoming to read it from.
+It ends with the steps the changelog asks for after pulling that aren't done on this machine, from
+this pull or an earlier one. The Air Boss does its own now that the installers have linked what the
+pull brought (a role restarted before then starts without a new skill), and marks each one done as
+it finishes: `bin/flight-deck done <step>`. Any other session leaves those for the Air Boss's next
+round. The user's go in the summary: mark one only once they say it's done or not wanted. An
+unmarked step stays listed, so none needs a note.
 
 A change to the leak guard comes back as a diff in the companion's `.githooks/`, since the install
 copies it there: commit it in the companion the same round, as `Sync the leak guard: <what
