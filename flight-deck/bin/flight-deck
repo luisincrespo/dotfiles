@@ -1033,10 +1033,19 @@ class Todo:
     """Whether it's the user's to do, rather than the Air Boss's."""
 
 
-def todos(local: Path) -> list[Todo]:
-    """@returns every step this checkout's changelog asks for, oldest first. With no Air Boss here,
-    they're all the user's, but for the ones about the Air Boss itself, which are left out."""
-    boss = (machine_config(local).get("flight_deck") or {}).get("air_boss")
+def has_air_boss(local: Path) -> bool:
+    """@returns whether an Air Boss works on this machine: one is configured, as the installer does
+    everywhere, and it has run here, which leaves its notes."""
+    return bool((machine_config(local).get("flight_deck") or {}).get("air_boss")
+                and (air_boss_folder(local) / "notes.md").exists())
+
+
+def todos(boss: bool = True) -> list[Todo]:
+    """@returns the steps this checkout's changelog asks for, oldest first.
+
+    @param boss: whether there's an Air Boss. Without one the steps are all the user's, but for the
+        ones about the Air Boss itself, which are left out.
+    """
     found = []
     for entry in entries():
         name = entry.name.removesuffix(".md")
@@ -1056,21 +1065,23 @@ def open_todos(local: Path) -> list[Todo]:
     if never_ran(local):
         return []
     done = machine_state(local).get("after_pulling", {})
-    return [todo for todo in todos(local) if todo.id not in done]
+    return [todo for todo in todos(has_air_boss(local)) if todo.id not in done]
 
 
 def never_ran(local: Path) -> bool:
     """@returns whether this is a machine Flight Deck has yet to run on: nothing recorded, and no
-    skills installed, as an installer run by hand leaves them. A record that can't be read is still
-    one, so its steps are listed again rather than lost."""
-    return not (local / "state" / "flight-deck.json").exists() and installed_checkout() is None
+    skills linked from here, as an installer run by hand leaves them, even to where Flight Deck sat
+    in this repo before. A record that can't be read is still one, so its steps are listed again
+    rather than lost."""
+    return (not (local / "state" / "flight-deck.json").exists() and installed_checkout() is None
+            and not any(PUBLIC.resolve().is_relative_to(root.resolve()) for root in linked_roots()))
 
 
 def settle_new_machine(local: Path) -> None:
     """On a machine Flight Deck has never run on, count every step so far as done: they catch a
     machine up from how things were, and this one starts from how they are."""
     if never_ran(local):
-        record(local, "after_pulling", [todo.id for todo in todos(local)])
+        record(local, "after_pulling", [todo.id for todo in todos()])
 
 
 def print_todos(left: list[Todo]) -> None:
@@ -1096,7 +1107,7 @@ def finish(names: list[str]) -> int:
         print("flight-deck done <step>...: `flight-deck status` lists the steps", file=sys.stderr)
         return 2
     local = local_dir()
-    known = todos(local)
+    known = todos()
     matched = {name: [todo for todo in known if name in (todo.id, todo.id.rpartition(".")[0])]
                for name in names}
     unknown = [name for name, found in matched.items() if not found]
@@ -1223,12 +1234,8 @@ def link_self(dry: bool, report: Report) -> None:
         report.next_steps.append(f"add {BIN_LINK.parent} to your PATH, so `flight-deck` runs from anywhere")
 
 
-def installed_checkout() -> Optional[Path]:
-    """@returns the checkout the installed skills link into, when one does and it's still there.
-
-    The skills each harness loads come from that checkout, and what `start`, `migrate`, `sync` and
-    `adopt` change is this machine's (its config, rc files, hooks and links), so they run from it.
-    """
+def linked_roots() -> dict[Path, int]:
+    """@returns each folder the installed skills link into, a checkout or not, with how many do."""
     counts: dict[Path, int] = {}
     for folder in (CLAUDE_DIR / "skills", HOME / ".agents" / "skills"):
         if not folder.is_dir():
@@ -1241,10 +1248,19 @@ def installed_checkout() -> Optional[Path]:
             found = re.match(r"(.+?)/(?:tools/claude/)?skills/[^/]+/?$", target.as_posix())
             if found:
                 counts[Path(found[1])] = counts.get(Path(found[1]), 0) + 1
+    return counts
+
+
+def installed_checkout() -> Optional[Path]:
+    """@returns the checkout the installed skills link into, when one does and it's still there.
+
+    The skills each harness loads come from that checkout, and what `start`, `migrate`, `sync` and
+    `adopt` change is this machine's (its config, rc files, hooks and links), so they run from it.
+    """
     private, local = private_root().resolve(), local_dir().resolve()
     # A root with no flight-deck in it any more is where the platform sat before it moved, within
     # its repo: links still pointing there are this checkout's, waiting for `start` to relink them.
-    roots = {root.resolve(): n for root, n in counts.items() if is_checkout(root)}
+    roots = {root.resolve(): n for root, n in linked_roots().items() if is_checkout(root)}
     roots = {root: n for root, n in roots.items()
              if root != private and not root.is_relative_to(local)}
     return max(roots, key=roots.get) if roots else None
@@ -2356,9 +2372,9 @@ def main(argv: list[str]) -> int:
                 sys.stdout.flush()
                 os.execv(sys.executable, [sys.executable, str(PUBLIC / "bin" / "flight-deck"),
                                           "start", "--no-pull", *(flags - {"--start", "--no-pull"})])
+    if command in {"start", "migrate", "sync"} and not dry:
+        settle_new_machine(local_dir())  # before a migration or an install, which leaves it not new
     if command in {"start", "migrate"}:
-        if not dry:
-            settle_new_machine(local_dir())  # first, since migrating records that it ran here
         stuck = migrate(dry, report)
         if stuck and command == "start" and not dry:
             report.needs_you.append("the installer waits for those migrations, since it would leave "

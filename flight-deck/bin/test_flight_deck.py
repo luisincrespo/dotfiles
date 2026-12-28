@@ -352,7 +352,7 @@ class TodosTest(unittest.TestCase):
         write(self.public, "bin/flight-deck", "")
         self.entry(self.OLD, "An old one", "## After pulling\n\n- Re-read a skill\n")
         self.entry(self.FIRST, "Shared files moved", (
-            "## After pulling\n\n- Look the prices up\n- Air Boss: re-read a skill\n\n"
+            "## After pulling\n\n- Look the prices up\n- Air Boss: Re-read a skill\n\n"
             "## For you\n\n- Choose a channel\n"))
         self.entry("2026-12-25-1510", "Nothing to do for this one", "")
         for patch in (mock.patch.multiple(fd, PUBLIC=self.public, CLAUDE_DIR=self.claude, HOME=root),
@@ -367,9 +367,14 @@ class TodosTest(unittest.TestCase):
     def ran_before(self) -> None:
         fd.save_machine_state(self.local, {"migrations": {"0010-pass-names": "2026-12-15T00:00:00"}})
 
-    def with_an_air_boss(self) -> None:
+    def with_the_seeded_config(self) -> None:
+        """As the installer leaves it, whether or not an Air Boss ever runs."""
         write(self.local, "config.json",
               json.dumps({"flight_deck": {"air_boss": {"name": "air-boss"}}}))
+
+    def with_an_air_boss(self) -> None:
+        self.with_the_seeded_config()
+        write(fd.air_boss_folder(self.local), "notes.md", "# Notes\n")
 
     def listed(self) -> list[tuple[str, bool]]:
         """@returns each open step's id, and whether it's the user's."""
@@ -393,11 +398,12 @@ class TodosTest(unittest.TestCase):
         # Assert
         self.assertEqual(listed, [(f"{self.FIRST}.1", False), (f"{self.FIRST}.2", False),
                                   (f"{self.FIRST}.3", True)])
-        self.assertEqual(fd.open_todos(self.local)[1].says, "re-read a skill")
+        self.assertEqual(fd.open_todos(self.local)[1].says, "Re-read a skill")
 
-    def test_with_no_air_boss_the_steps_are_the_users_but_the_ones_about_it(self) -> None:
+    def test_where_no_air_boss_has_run_the_steps_are_the_users_but_the_ones_about_it(self) -> None:
         # Arrange
         self.ran_before()
+        self.with_the_seeded_config()
 
         # Act
         listed = self.listed()
@@ -411,6 +417,7 @@ class TodosTest(unittest.TestCase):
 
         # Act
         fd.settle_new_machine(self.local)
+        self.with_an_air_boss()  # which it only gets once it's set up
         settled = self.listed()
         self.entry(self.SECOND, "A later one", "## For you\n\n- Sign in\n")
         fd.settle_new_machine(self.local)
@@ -421,13 +428,17 @@ class TodosTest(unittest.TestCase):
         self.assertEqual(later, [(f"{self.SECOND}.1", True)])
 
     def test_settling_leaves_a_machine_that_isnt_new_as_it_is(self) -> None:
-        def installed_by_hand() -> None:
-            subprocess.run(["git", "init", "--quiet", str(self.public)], check=True)
-            (self.claude / "skills").mkdir(parents=True)
-            (self.claude / "skills" / "fd-own").symlink_to(self.public / "skills" / "fd-own")
+        def installed_from(root: Path) -> None:
+            link = self.claude / "skills" / "fd-own"
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.unlink(missing_ok=True)
+            link.symlink_to(root / "skills" / "fd-own")
 
         record = self.local / "state" / "flight-deck.json"
-        cases = {"ran before": self.ran_before, "installed by hand": installed_by_hand,
+        cases = {"ran before": self.ran_before,
+                 "installed by hand": lambda: installed_from(self.public),
+                 "installed by hand before Flight Deck's folder":
+                     lambda: installed_from(self.public.parent),
                  "a record cut short": lambda: write(self.local, "state/flight-deck.json", '{"mig')}
         for name, arrange in cases.items():
             with self.subTest(name):
@@ -577,13 +588,16 @@ class TodosTest(unittest.TestCase):
         # Act
         self.run_main("start", "--dry-run")
         after_dry = fd.machine_state(self.local)
-        said = self.run_main("migrate") + self.run_main("start")
+        for first in ("migrate", "sync", "start"):
+            with self.subTest(first):
+                (self.local / "state" / "flight-deck.json").unlink(missing_ok=True)
+                said = self.run_main(first) + self.run_main("start")
 
-        # Assert
-        self.assertEqual(after_dry, {})
-        self.assertEqual(list(fd.machine_state(self.local)["after_pulling"]),
-                         [f"{self.FIRST}.1", f"{self.FIRST}.3"])
-        self.assertNotIn("After pulling", said)
+                # Assert
+                self.assertEqual(after_dry, {})
+                self.assertEqual(list(fd.machine_state(self.local)["after_pulling"]),
+                                 [f"{self.FIRST}.{n}" for n in (1, 2, 3)])
+                self.assertNotIn("After pulling", said)
 
 
 class DriftTest(unittest.TestCase):
