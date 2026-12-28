@@ -467,17 +467,25 @@ class TodosTest(unittest.TestCase):
         self.assertEqual(fd.machine_state(self.local)["after_pulling"],
                          {f"{self.FIRST}.1": "2026-12-24"})
 
+    def test_marking_a_step_on_a_new_machine_settles_the_rest(self) -> None:
+        # Act
+        code, _ = self.finish(f"{self.FIRST}.1")
+
+        # Assert
+        self.assertEqual(code, 0)
+        self.assertEqual(self.listed(), [])
+
     def test_a_name_that_isnt_a_step_marks_nothing(self) -> None:
         # Arrange
         self.ran_before()
 
         # Act
-        code, said = self.finish(f"{self.FIRST}.1", f"{self.FIRST}.9")
+        code, said = self.finish(f"{self.FIRST}.1", f"{self.FIRST}.9", "2026-12-24")
         no_names, _ = self.finish()
 
         # Assert
         self.assertEqual((code, no_names), (1, 2))
-        self.assertIn(f"no such step: {self.FIRST}.9", said)
+        self.assertIn(f"no such step: {self.FIRST}.9, 2026-12-24.", said)
         self.assertEqual(len(self.listed()), 2)
 
     def test_the_list_keeps_yours_apart_and_says_how_to_mark_one_done(self) -> None:
@@ -2938,11 +2946,11 @@ class MainTest(unittest.TestCase):
 
         # Act
         with mock.patch("builtins.print") as printed:
-            refused = [fd.main([command]) for command in ("migrate", "sync", "start")]
+            refused = [fd.main([command]) for command in ("migrate", "sync", "start", "done")]
             checked = fd.main(["migrate", "--check"])
 
         # Assert
-        self.assertEqual((refused, checked), ([1, 1, 1], 0))
+        self.assertEqual((refused, checked), ([1, 1, 1, 1], 0))
         self.assertIn(str(self.other.resolve()), printed.call_args_list[0].args[0])
         fd.resync.assert_not_called()
         fd.sync.assert_not_called()
