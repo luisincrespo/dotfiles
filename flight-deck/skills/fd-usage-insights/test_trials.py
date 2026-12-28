@@ -94,7 +94,8 @@ class SuggestionTest(unittest.TestCase):
     def test_nothing_is_suggested_when_a_trial_could_not_pay_or_be_judged(self) -> None:
         # Arrange
         cases = {
-            "too few reviews to compare": evidence(ran("ux", 4, 5, b=2.5)),
+            "too few reviews to compare": evidence(ran("ux", 4, 5, b=2.5),
+                                                   ran("ux", 4, 5, model="model-c", b=2.5)),
             "hardly cheaper": evidence(ran("ux", 5, 4, b=3.2, c=3.1)),
             "little to save": evidence(ran("ux", 5, 1, b=0.5, c=0.5)),
             "no price for its model": evidence(ran("ux", 5, 4, model="model-x", b=2)),
@@ -140,13 +141,13 @@ class TrialsTest(unittest.TestCase):
     def test_a_pass_is_set_beside_how_it_did_before(self) -> None:
         # Arrange
         held = evidence(
-            ran("ux", 4, 4, day=BEFORE), ran("ux", 1, 4, model="model-b", day=BEFORE),
-            ran("ux", 1, 0, model="model-x", day=BEFORE),
+            ran("ux", 4, 4, day=BEFORE), ran("ux", 1, 9, model="model-b", day=BEFORE),
+            ran("ux", 1, 0, model="model-x", day=BEFORE - timedelta(days=1)),
             ran("ux", 3, 2, model="model-b", day=BEGAN), ran("cost", 9, 10),
             ran("ux", 9, 50, day=LONG_AGO),
             logged=[("ux", "", LONG_AGO, 50), ("ux", "", BEFORE, 2), ("ux", "", BEFORE, 1),
-                    ("ux", "b", BEGAN, 1), ("ux", "b", DURING, 0), ("ux", "b", DURING, 1),
-                    ("ux", "", DURING, 9), ("cost", "", DURING, 9)],
+                    ("ux", "b", BEFORE, 9), ("ux", "b", BEGAN, 1), ("ux", "b", DURING, 0),
+                    ("ux", "b", DURING, 1), ("ux", "", DURING, 9), ("cost", "", DURING, 9)],
             misses=[("ux", LONG_AGO), ("ux", BEFORE), ("ux", BEGAN), ("ux", TODAY),
                     ("cost", TODAY)])
 
@@ -154,7 +155,7 @@ class TrialsTest(unittest.TestCase):
         text, signals = self.follow(held, {"ux": Choice("b", BEGAN), "rollout": Choice("b")})
 
         # Assert
-        self.assertIn("| ux | b | 2026-12-13 | 6 → 3 | $4.00 → $2.00 | 1.5 → 0.7 | 0.5 → 0.5 | "
+        self.assertIn("| ux | b | 2026-12-13 | 5 → 3 | $4.00 → $2.00 | 1.5 → 0.7 | 0.5 → 0.5 | "
                       "over |", text)
         self.assertNotIn("| rollout |", text)
         self.assertEqual(signals, "- The trial of `ux` is over: decide whether to keep it.")
@@ -193,10 +194,35 @@ class TrialsTest(unittest.TestCase):
         self.assertEqual(at_two_weeks, "")
         self.assertIn("The trial of `cost`, `ux` is over: decide whether to keep each.", at_the_end)
 
+    def test_a_trial_that_cant_be_followed_doesnt_hold_up_the_rest(self) -> None:
+        # Arrange
+        choices = {"ux": Choice("b", BEGAN), "cost": Choice("d", BEGAN)}
+        held = evidence(ran("ux", 3, 2, model="model-b"))
+
+        # Act
+        _, signals = self.follow(held, choices)
+        _, with_none_followed = self.follow(held, {"cost": Choice("d", BEGAN)})
+
+        # Assert
+        self.assertIn("The trial of `ux` is over", signals)
+        self.assertNotIn("is over", with_none_followed)
+
+    def test_a_review_that_used_two_models_counts_once(self) -> None:
+        # Arrange
+        held = evidence(ran("ux", 2, 3, day=BEFORE), ran("ux", 2, 1, model="model-c", day=BEFORE),
+                        ran("ux", 2, 2, model="model-b"))
+
+        # Act
+        text, _ = self.follow(held, {"ux": Choice("b", BEGAN)})
+
+        # Assert
+        self.assertIn("| 2 → 2 | $4.00 → $2.00 |", text)
+
     def test_a_trial_thats_mostly_not_happening_says_so(self) -> None:
         # Arrange
         held = evidence(
-            ran("ux", 2, 2, model="model-b"), ran("ux", 3, 4), ran("ux", 1, 0, model="model-x"),
+            ran("ux", 2, 2, model="model-b"), ran("ux", 3, 4),
+            ran("ux", 1, 0, model="model-x", day=TODAY),
             ran("cost", 1, 2, model="model-b"), ran("cost", 1, 4),
             ran("rollout", 5, 4, day=BEGAN), ran("rollout", 5, 4, day=BEFORE))
         choices = {name: Choice("b", BEGAN) for name in ("ux", "cost", "rollout")}
@@ -213,7 +239,8 @@ class TrialsTest(unittest.TestCase):
 
     def test_a_name_that_moved_to_a_newer_model_keeps_what_ran_on_the_older_one(self) -> None:
         # Arrange
-        held = evidence(ran("ux", 2, 1, model="model-b1"), ran("ux", 1, 4, model="model-b"))
+        held = evidence(ran("ux", 2, 1, model="model-b1"),
+                        ran("ux", 1, 4, model="model-b", day=TODAY))
 
         # Act
         text, signals = self.follow(held, {"ux": Choice("b", BEGAN)})

@@ -67,9 +67,9 @@ class Choice:
 
 @dataclass(frozen=True)
 class Review:
-    """One review's run of a pass: what a session's subagents did of it in a day, since a review
-    that loops starts the pass again. Two reviews in one session on one day count as one, before a
-    trial and during it alike."""
+    """One review's run of a pass on one model: what a session's subagents did of it in a day, since
+    a review that loops starts the pass again. Two reviews in one session on one day count as one,
+    before a trial and during it alike."""
 
     name: str
     """The pass."""
@@ -202,30 +202,33 @@ def model_trials(evidence: PassEvidence, choices: dict[str, Choice], problem: st
     names, startable = prices.run_as(HARNESS), prices.startable(HARNESS)
     lines = ["", f"## Model trials in {HARNESS_NAME}", "",
              f"Before → now: each pass in the {LOOK_BACK.days} days before its trial, then on the "
-             "model being tried.", "",
+             "model being tried. What was missed covers every review since, whatever its model.",
+             "",
              "| Pass | Trying | Since | Reviews | Cost a review | Kept a review | Missed a review "
              "| State |",
              "|---|---|---|---|---|---|---|---|"]
     signals: list[str] = []
     over: list[str] = []
+    unfollowed = 0
     for name, choice in running.items():
         since, compared = choice.trial_since, choice.trial_since - LOOK_BACK
         ran = {review: cost for review, cost in evidence.reviews.items() if review.name == name}
         before = {review: cost for review, cost in ran.items()
-                  if compared <= review.day < since}
+                  if compared <= review.day < since and names.get(review.model) != choice.model}
         after = {review: cost for review, cost in ran.items() if review.day >= since}
         trial = {review: cost for review, cost in after.items()
                  if names.get(review.model) == choice.model}
-        kept_before = [kept for other, _, day, kept in evidence.logged
-                       if other == name and compared <= day < since]
+        kept_before = [kept for other, model, day, kept in evidence.logged
+                       if other == name and compared <= day < since and model != choice.model]
         kept_after = [(model, kept) for other, model, day, kept in evidence.logged
                       if other == name and day >= since]
         kept_trial = [kept for model, kept in kept_after if model == choice.model]
         age = today - since
         # Each count can miss reviews the other has: two in a session's day, or one never logged.
-        enough = max(len(trial), len(kept_trial)) >= TRIAL_REVIEWS
+        enough = max(_reviews(trial), len(kept_trial)) >= TRIAL_REVIEWS
         if choice.model not in startable:
             state = "can't tell"
+            unfollowed += 1
             signals.append(f"- The trial of `{name}` can't be followed: no model in `{PRICES}` has "
                            f"`{choice.model}` as its `run_as` for `{HARNESS}`.")
         elif age >= (TRIAL if enough else LONGEST_TRIAL):
@@ -238,7 +241,7 @@ def model_trials(evidence: PassEvidence, choices: dict[str, Choice], problem: st
         missed = Counter(day >= since for other, day in evidence.misses
                          if other == name and day >= compared)
         lines.append(
-            f"| {name} | {choice.model} | {since} | {len(before)} → {len(trial)} | "
+            f"| {name} | {choice.model} | {since} | {_reviews(before)} → {_reviews(trial)} | "
             f"{_dollars_each(before, prices)} → {_dollars_each(trial, prices)} | "
             f"{_each(sum(kept_before), len(kept_before))} → "
             f"{_each(sum(kept_trial), len(kept_trial))} | "
@@ -246,14 +249,16 @@ def model_trials(evidence: PassEvidence, choices: dict[str, Choice], problem: st
             f"{state} |"
         )
         # The day it began can hold reviews from before it did.
-        strays = {review for review in after if review not in trial and review.day > since}
-        if len(strays) > len(trial) and choice.model in startable:
+        strays = [review for review in after if review not in trial and review.day > since]
+        if _reviews(strays) > _reviews(trial) and choice.model in startable:
             signals.append(
                 f"- The {name} pass has mostly not run on `{choice.model}` since its trial began: "
-                f"{len(strays)} reviews ran it on {_code({review.model for review in strays})}. "
+                f"{_reviews(strays)} reviews ran it on "
+                f"{_code({review.model for review in strays})}. "
                 f"Either the sessions didn't follow `pass_models`, or `{choice.model}` starts a "
                 f"model now that `{PRICES}` doesn't have.")
-    if len(over) == len(running):  # they were agreed to together, so they're decided together
+    # They were agreed to together, so they're decided together.
+    if over and len(over) + unfollowed == len(running):
         signals.append(f"- The trial of {_code(over)} is over: decide whether to keep "
                        f"{'each' if over[1:] else 'it'}.")
     return lines, signals
@@ -268,11 +273,11 @@ def suggestion(evidence: PassEvidence, choices: dict[str, Choice], prices: Price
     @returns the line that says so, or none.
     """
     open_passes = checklist_passes() - set(choices)
-    ran: dict[str, list[ReviewCost]] = defaultdict(list)
+    ran: dict[str, dict[Review, ReviewCost]] = defaultdict(dict)
     for review, cost in evidence.reviews.items():
         if review.name in open_passes and review.model in prices.models:
-            ran[review.name].append(cost)
-    ran = {name: costs for name, costs in ran.items() if len(costs) >= OFFER_REVIEWS}
+            ran[review.name][review] = cost
+    ran = {name: costs for name, costs in ran.items() if _reviews(costs) >= OFFER_REVIEWS}
     startable = prices.startable(HARNESS)
     if ran and not startable:
         return [f"- No model in `{PRICES}` has a `run_as` for `{HARNESS}`, so no cheaper one can "
@@ -281,8 +286,8 @@ def suggestion(evidence: PassEvidence, choices: dict[str, Choice], prices: Price
     for model in startable:
         moves = {}
         for name, costs in ran.items():
-            now = sum(cost.now for cost in costs)
-            there = sum(cost.elsewhere[model] for cost in costs)
+            now = sum(cost.now for cost in costs.values())
+            there = sum(cost.elsewhere[model] for cost in costs.values())
             if there <= now * CHEAPER:
                 moves[name] = (now, there)
         now = sum(now for now, _ in moves.values())
@@ -302,6 +307,11 @@ def suggestion(evidence: PassEvidence, choices: dict[str, Choice], prices: Price
     ]
 
 
+def _reviews(ran: Iterable[Review]) -> int:
+    """@returns how many reviews these are, one that used two models counting once."""
+    return len({(review.session, review.day) for review in ran})
+
+
 def _each(amount: float, reviews: int) -> str:
     """@returns an amount per review, or a dash when there was none."""
     return f"{amount / reviews:.1f}" if reviews else "–"
@@ -310,8 +320,8 @@ def _each(amount: float, reviews: int) -> str:
 def _dollars_each(ran: dict[Review, ReviewCost], prices: Prices) -> str:
     """@returns what a review's run cost on average, or a dash when none ran on a model with a
     price."""
-    costs = [cost.now for review, cost in ran.items() if review.model in prices.models]
-    return f"${sum(costs) / len(costs):.2f}" if costs else "–"
+    priced = {review: cost.now for review, cost in ran.items() if review.model in prices.models}
+    return f"${sum(priced.values()) / _reviews(priced):.2f}" if priced else "–"
 
 
 def _code(names: Iterable[str]) -> str:

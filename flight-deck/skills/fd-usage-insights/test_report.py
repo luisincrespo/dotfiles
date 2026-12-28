@@ -375,7 +375,8 @@ class ModelTrialTest(TranscriptsTest):
         old, at = SINCE - timedelta(hours=1), NOW - timedelta(days=1)
         ux = {"design": {"applied": True, "kept": 2}, "ux": {"applied": False, "kept": 5},
               "stack/react": {"applied": True, "kept": 1, "model": "b"}}
-        passes = [{"_at": old, "passes": ux}, {"_at": at, "skill": "fd-self-review", "passes": ux},
+        passes = [{"_at": old, "passes": ux}, {"_at": at, "passes": ["ux"]},
+                  {"_at": at, "skill": "fd-self-review", "passes": ux},
                   {"_at": at, "harness": "claude", "passes": {"cost": ux["design"]}},
                   {"_at": at, "harness": "codex", "passes": ux},
                   {"_at": at, "skill": "fd-pr-review", "passes": ux}]

@@ -81,10 +81,10 @@ time:
    new model, recommending an answer. A pass is worth keeping there when a review costs less, no
    more slipped past, and the findings kept haven't dropped by more than about a quarter. Before
    counting a miss against it, read the miss in the run log: one from a change reviewed before the
-   trial isn't the new model's. A few reviews show whether something went clearly wrong, not that
-   the models are equal, so give the counts and say so, and say what a dash leaves unknown; under
-   three reviews, recommend going back, since a pass that seldom runs saves little. On keep, remove
-   `trial_since`; on going back, set the pass to `false`.
+   trial, or in another harness, isn't the new model's. A few reviews show whether something went
+   clearly wrong, not that the models are equal, so give the counts and say so, and say what a dash
+   leaves unknown; under three reviews, recommend going back, since a pass that seldom runs saves
+   little. On keep, remove `trial_since`; on going back, set the pass to `false`.
 3. **"… has mostly not run on …"** → find out why now, or the trial ends with nothing to compare:
    the sessions didn't follow `pass_models`, or the name starts a newer model the prices file
    doesn't have yet (*Prices*). The same goes for **"… can't be followed"**, where the prices file
@@ -111,7 +111,8 @@ has prices of its own.
 
 When no model there has a `run_as` for Claude Code, or a new one ships, add each model Claude Code
 can start a subagent on, whether or not anything has run on it, with the name it starts it by under
-`claude` in `run_as`: only those can be suggested for a trial.
+`claude` in `run_as`: only those can be suggested for a trial. When the report then names such a
+model by another id, one with a date at the end for instance, rename its entry to that.
 
 On `fd-maintain`'s watch nobody may be there to allow a web page, and only the price page of Claude
 Code's own models is allowed in advance. When another is needed, name the models in the round's

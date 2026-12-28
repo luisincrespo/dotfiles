@@ -339,8 +339,9 @@ def add_logs(evidence: PassEvidence, runs: list[dict], passes: list[dict]) -> No
 def passes_applied(entry: dict) -> list[tuple[str, dict]]:
     """@returns the passes that applied in a review, by their current names, with what the pass log
     says of each."""
+    passes = entry.get("passes")
     return [(PASS_RENAMES.get(name, name), result)
-            for name, result in (entry.get("passes") or {}).items()
+            for name, result in (passes.items() if isinstance(passes, dict) else ())
             if isinstance(result, dict) and result.get("applied")]
 
 
