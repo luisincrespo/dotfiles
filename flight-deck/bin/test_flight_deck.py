@@ -427,18 +427,30 @@ class TodosTest(unittest.TestCase):
         self.assertEqual((before, settled), ([], []))
         self.assertEqual(later, [(f"{self.SECOND}.1", True)])
 
-    def test_settling_leaves_a_machine_that_isnt_new_as_it_is(self) -> None:
-        def installed_from(root: Path) -> None:
-            link = self.claude / "skills" / "fd-own"
-            link.parent.mkdir(parents=True, exist_ok=True)
-            link.unlink(missing_ok=True)
-            link.symlink_to(root / "skills" / "fd-own")
+    def installed_from(self, root: Path) -> None:
+        link = self.claude / "skills" / "fd-own"
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.unlink(missing_ok=True)
+        link.symlink_to(root / "skills" / "fd-own")
 
+    def test_a_skill_linked_from_elsewhere_leaves_a_machine_new(self) -> None:
+        # Arrange: the user's own skills, in a folder above the repo.
+        subprocess.run(["git", "init", "--quiet", str(self.public)], check=True)
+        self.installed_from(self.public.parent)
+
+        # Act
+        listed = self.listed()
+
+        # Assert
+        self.assertEqual(listed, [])
+
+    def test_settling_leaves_a_machine_that_isnt_new_as_it_is(self) -> None:
+        subprocess.run(["git", "init", "--quiet", str(self.public.parent)], check=True)
         record = self.local / "state" / "flight-deck.json"
         cases = {"ran before": self.ran_before,
-                 "installed by hand": lambda: installed_from(self.public),
+                 "installed by hand": lambda: self.installed_from(self.public),
                  "installed by hand before Flight Deck's folder":
-                     lambda: installed_from(self.public.parent),
+                     lambda: self.installed_from(self.public.parent),
                  "a record cut short": lambda: write(self.local, "state/flight-deck.json", '{"mig')}
         for name, arrange in cases.items():
             with self.subTest(name):

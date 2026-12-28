@@ -1073,8 +1073,9 @@ def never_ran(local: Path) -> bool:
     skills linked from here, as an installer run by hand leaves them, even to where Flight Deck sat
     in this repo before. A record that can't be read is still one, so its steps are listed again
     rather than lost."""
+    here = {PUBLIC.resolve(), main_checkout(PUBLIC).resolve()}
     return (not (local / "state" / "flight-deck.json").exists() and installed_checkout() is None
-            and not any(PUBLIC.resolve().is_relative_to(root.resolve()) for root in linked_roots()))
+            and not any(root.resolve() in here for root in linked_roots()))
 
 
 def settle_new_machine(local: Path) -> None:
