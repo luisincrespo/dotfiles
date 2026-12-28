@@ -2,9 +2,12 @@
 """Tests for the usage report. Run: `python3 <this file>`."""
 
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
@@ -14,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import report  # noqa: E402
 import transcripts  # noqa: E402
 from prices import Prices  # noqa: E402
+from trials import PassEvidence, Review, ReviewCost  # noqa: E402
 
 NOW = datetime(2026, 12, 25, tzinfo=timezone.utc)
 SINCE = NOW - timedelta(days=7)
@@ -74,8 +78,8 @@ class RunLogTest(unittest.TestCase):
         self.assertIn("`fd-refs/ledger.md` missed 2 times", text)
 
 
-class SpendTest(unittest.TestCase):
-    """What each model cost, from transcripts on disk to the report."""
+class TranscriptsTest(unittest.TestCase):
+    """Tests that write transcripts to disk and report on them."""
 
     def setUp(self) -> None:
         folder = tempfile.TemporaryDirectory()
@@ -109,10 +113,15 @@ class SpendTest(unittest.TestCase):
         return {"type": "assistant", "timestamp": "2026-12-24T12:00:00Z", "attributionSkill": skill,
                 "message": {"id": id, "model": model, "usage": {"output_tokens": millions * 10**6}}}
 
+
+class SpendTest(TranscriptsTest):
+    """What each model cost, from transcripts on disk to the report."""
+
     @staticmethod
     def report(only: str = "", prices: Prices = PRICES, until: datetime = NOW) -> str:
         """@returns the report on what's been written."""
-        activity, spending = report.scan_transcripts(SINCE, lambda skill: skill, prices)
+        activity, spending = report.scan_transcripts(SINCE, lambda skill: skill, prices,
+                                                     PassEvidence(SINCE))
         return report.render(since=SINCE, until=until, only=only, activity=activity, runs=[],
                              passes=[], edits={}, ours={}, spending=spending, prices=prices)
 
@@ -126,6 +135,7 @@ class SpendTest(unittest.TestCase):
         text = self.report()
 
         # Assert
+        self.assertIn("## What each model cost in Claude Code", text)
         self.assertIn("About $10.00, at list prices checked on 2026-12-25.", text)
         self.assertIn("| model-a | sessions | 2 | 0 | 6.0M | $6.00 | 60% |", text)
         self.assertIn("| model-a | subagents | 1 | 0 | 3.0M | $3.00 | 30% |", text)
@@ -294,6 +304,130 @@ class SpendTest(unittest.TestCase):
 
         # Assert
         self.assertNotIn("<synthetic>", text)
+
+
+class ModelTrialTest(TranscriptsTest):
+    """What reaches the evidence on the review passes from the transcripts and the logs."""
+
+    CHEAP = Prices(date(2026, 12, 25), {
+        "model-a": RATES, "model-b": {**dict.fromkeys(RATES, 0.5), "run_as": {"claude": "b"}}})
+    BRIEF = "Read and apply `fd-self-review/passes/ux.md`."
+
+    def evidence(self) -> PassEvidence:
+        """@returns the evidence from what's been written."""
+        held = PassEvidence(SINCE)
+        report.scan_transcripts(SINCE, lambda skill: skill, self.CHEAP, held)
+        return held
+
+    def test_a_reviews_subagents_count_as_one_run_of_the_pass(self) -> None:
+        # Arrange
+        self.session("own", self.response("0", 6))
+        late = {**self.response("2", 1), "timestamp": "2026-12-25T00:10:00Z"}
+        self.subagent("a", self.response("1", 2), late, prompt=self.BRIEF)
+        self.subagent("b", self.response("3", 1), prompt=self.BRIEF)
+        self.subagent("c", self.response("4", 1, model="model-b"), prompt=self.BRIEF)
+        self.subagent("d", self.response("5", 0, model="<synthetic>"), prompt=self.BRIEF)
+
+        # Act
+        held = self.evidence()
+
+        # Assert
+        day = date(2026, 12, 24)
+        self.assertEqual(dict(held.reviews), {
+            Review("ux", "model-a", "session", day): ReviewCost(4, Counter(b=2)),
+            Review("ux", "model-b", "session", day): ReviewCost(0.5, Counter(b=0.5))})
+        self.assertEqual(held.total, 10.5)
+
+    def test_a_subagent_that_ran_several_passes_or_none_is_no_passs_run(self) -> None:
+        # Arrange
+        self.subagent("a", self.response("1", 2), prompt=(
+            "Apply `fd-self-review/passes/ux.md` and `fd-self-review/passes/cost.md`."))
+        self.subagent("b", self.response("2", 2))
+
+        # Act
+        held = self.evidence()
+
+        # Assert
+        self.assertEqual(dict(held.reviews), {})
+        self.assertEqual(held.total, 4)
+
+    def test_the_evidence_and_the_report_each_keep_to_their_own_days(self) -> None:
+        # Arrange
+        self.subagent("a", self.response("1", 2), prompt=self.BRIEF)
+        after = NOW - timedelta(hours=1)
+
+        # Act
+        seen_only_by_evidence = PassEvidence(SINCE)
+        activity, spending = report.scan_transcripts(after, lambda skill: skill, self.CHEAP,
+                                                     seen_only_by_evidence)
+        seen_only_by_report = PassEvidence(after)
+        _, reported = report.scan_transcripts(SINCE, lambda skill: skill, self.CHEAP,
+                                              seen_only_by_report)
+
+        # Assert
+        self.assertEqual(seen_only_by_evidence.total, 2)
+        self.assertEqual((activity, spending), ({}, {}))
+        self.assertEqual(seen_only_by_report, PassEvidence(after))
+        self.assertEqual([spend.cost for spend in reported.values()], [2])
+
+    def test_the_logs_say_what_self_reviews_kept_and_missed(self) -> None:
+        # Arrange
+        old, at = SINCE - timedelta(hours=1), NOW - timedelta(days=1)
+        ux = {"design": {"applied": True, "kept": 2}, "ux": {"applied": False, "kept": 5},
+              "stack/react": {"applied": True, "kept": 1, "model": "b"}}
+        passes = [{"_at": old, "passes": ux}, {"_at": at, "passes": ["ux"]},
+                  {"_at": at, "skill": "fd-self-review", "passes": ux},
+                  {"_at": at, "harness": "claude", "passes": {"cost": ux["design"]}},
+                  {"_at": at, "harness": "codex", "passes": ux},
+                  {"_at": at, "skill": "fd-pr-review", "passes": ux}]
+        misses = [{"should_have": f"fd-self-review/passes/{name}.md"} for name in (
+            "ux", "personal-conventions/react")]
+        runs = [{"_at": old, "misses": misses},
+                {"_at": at, "skill": "fd-deliver", "misses": misses},
+                {"_at": at, "skill": "fd-pr-review", "misses": misses}]
+        held = PassEvidence(SINCE)
+
+        # Act
+        report.add_logs(held, runs, passes)
+
+        # Assert
+        self.assertEqual(held.logged, [("architecture", "", at.date(), 2),
+                                       ("react", "b", at.date(), 1),
+                                       ("cost", "", at.date(), 2)])
+        self.assertEqual(held.misses, [("ux", at.date())])
+
+    def test_a_trial_shows_in_a_whole_report_but_not_in_one_on_a_skill(self) -> None:
+        # Arrange
+        home = self.projects / "home"
+        since = (datetime.now(timezone.utc) - timedelta(days=20)).date().isoformat()
+        local = home / ".agents" / "local"
+        (local / "state").mkdir(parents=True)
+        (local / "config.json").write_text(json.dumps(
+            {"pass_models": {"claude": {"ux": {"model": "b", "trial_since": since}}}}))
+        (local / "state" / "model-prices.json").write_text(json.dumps(
+            {"checked": since, "models": self.CHEAP.models}))
+        self.write(local / "state" / "review-passes.jsonl", [
+            {"date": since, "passes": {"ux": {"applied": True, "kept": 4, "model": "b"}}},
+            {"date": since, "skill": "pr-review",
+             "passes": {"ux": {"applied": True, "kept": 9, "model": "b"}}}])
+        response = {**self.response("1", 2, model="model-b"), "timestamp": f"{since}T23:59:00Z"}
+        self.write(home / ".claude/projects/repo/session/subagents/agent-a.jsonl", [
+            {"type": "user", "message": {"role": "user", "content": self.BRIEF}}, response])
+        script = [sys.executable, report.__file__, "--days", "1"]
+        env = {**os.environ, "HOME": str(home), "CLAUDE_CONFIG_DIR": str(home / ".claude")}
+
+        # Act
+        whole, on_a_skill = (subprocess.run([*script, *more], env=env, capture_output=True,
+                                            text=True, check=True).stdout
+                             for more in ([], ["--skill", "fd-self-review"]))
+
+        # Assert
+        self.assertIn(f"| ux | b | {since} | 0 → 1 | – → $1.00 | – → 4.0 | – → 0.0 | over, under 3 "
+                      "reviews |", whole)
+        self.assertIn("- The trial of `ux` is over: decide whether to keep it.", whole)
+        self.assertIn("## Model trials in Claude Code", whole)
+        self.assertNotIn("Model trials", on_a_skill)
+        self.assertNotIn("The trial of", on_a_skill)
 
 
 class PassBriefTest(unittest.TestCase):
