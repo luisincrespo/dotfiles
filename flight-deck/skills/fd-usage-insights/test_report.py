@@ -135,6 +135,7 @@ class SpendTest(TranscriptsTest):
         text = self.report()
 
         # Assert
+        self.assertIn("## What each model cost in Claude Code", text)
         self.assertIn("About $10.00, at list prices checked on 2026-12-25.", text)
         self.assertIn("| model-a | sessions | 2 | 0 | 6.0M | $6.00 | 60% |", text)
         self.assertIn("| model-a | subagents | 1 | 0 | 3.0M | $3.00 | 30% |", text)
@@ -309,7 +310,7 @@ class ModelTrialTest(TranscriptsTest):
     """What reaches the evidence on the review passes from the transcripts and the logs."""
 
     CHEAP = Prices(date(2026, 12, 25), {
-        "model-a": RATES, "model-b": {**dict.fromkeys(RATES, 0.5), "run_as": "b"}})
+        "model-a": RATES, "model-b": {**dict.fromkeys(RATES, 0.5), "run_as": {"claude": "b"}}})
     BRIEF = "Read and apply `fd-self-review/passes/ux.md`."
 
     def evidence(self) -> PassEvidence:
@@ -375,6 +376,8 @@ class ModelTrialTest(TranscriptsTest):
         ux = {"design": {"applied": True, "kept": 2}, "ux": {"applied": False, "kept": 5},
               "stack/react": {"applied": True, "kept": 1, "model": "b"}}
         passes = [{"_at": old, "passes": ux}, {"_at": at, "skill": "fd-self-review", "passes": ux},
+                  {"_at": at, "harness": "claude", "passes": {"cost": ux["design"]}},
+                  {"_at": at, "harness": "codex", "passes": ux},
                   {"_at": at, "skill": "fd-pr-review", "passes": ux}]
         misses = [{"should_have": f"fd-self-review/passes/{name}.md"} for name in (
             "ux", "personal-conventions/react")]
@@ -388,7 +391,8 @@ class ModelTrialTest(TranscriptsTest):
 
         # Assert
         self.assertEqual(held.logged, [("architecture", "", at.date(), 2),
-                                       ("react", "b", at.date(), 1)])
+                                       ("react", "b", at.date(), 1),
+                                       ("cost", "", at.date(), 2)])
         self.assertEqual(held.misses, [("ux", at.date())])
 
     def test_a_trial_shows_in_a_whole_report_but_not_in_one_on_a_skill(self) -> None:
@@ -398,7 +402,7 @@ class ModelTrialTest(TranscriptsTest):
         local = home / ".agents" / "local"
         (local / "state").mkdir(parents=True)
         (local / "config.json").write_text(json.dumps(
-            {"pass_models": {"ux": {"model": "b", "trial_since": since}}}))
+            {"pass_models": {"claude": {"ux": {"model": "b", "trial_since": since}}}}))
         (local / "state" / "model-prices.json").write_text(json.dumps(
             {"checked": since, "models": self.CHEAP.models}))
         self.write(local / "state" / "review-passes.jsonl", [
@@ -420,6 +424,7 @@ class ModelTrialTest(TranscriptsTest):
         self.assertIn(f"| ux | b | {since} | 0 → 1 | – → $1.00 | – → 4.0 | – → 0.0 | over, under 3 "
                       "reviews |", whole)
         self.assertIn("- The trial of `ux` is over: decide whether to keep it.", whole)
+        self.assertIn("## Model trials in Claude Code", whole)
         self.assertNotIn("Model trials", on_a_skill)
         self.assertNotIn("The trial of", on_a_skill)
 

@@ -28,6 +28,8 @@ from typing import Callable, Iterable, Iterator, Optional
 from log_run import RUN_LOG
 from prices import PRICES, Prices, load_prices
 from transcripts import (
+    HARNESS,
+    HARNESS_NAME,
     LOAD_MARKERS,
     USAGE_MARKERS,
     Subagent,
@@ -310,7 +312,8 @@ def entry_time(value: object) -> Optional[datetime]:
 
 def add_logs(evidence: PassEvidence, runs: list[dict], passes: list[dict]) -> None:
     """Add what the logs say of the review passes to the evidence on them. Reviews of other people's
-    PRs are left out: what they keep is what went out as a comment, which is another measure.
+    PRs are left out: what they keep is what went out as a comment, which is another measure. So
+    are other harnesses' reviews; a line from before the log named the harness counts.
 
     @param evidence: the evidence, which says how far back to go.
     @param runs: all the run log's entries.
@@ -318,6 +321,8 @@ def add_logs(evidence: PassEvidence, runs: list[dict], passes: list[dict]) -> No
     """
     for entry in passes:
         if entry.get("skill") == "fd-pr-review" or entry["_at"] < evidence.since:
+            continue
+        if entry.get("harness", HARNESS) != HARNESS:
             continue
         for name, result in passes_applied(entry):
             evidence.logged.append((plain(name), str(result.get("model") or ""),
@@ -636,7 +641,7 @@ def spend_tables(spending: dict[Work, Spend], prices: Prices) -> list[str]:
     def costliest(item: tuple[tuple, Spend]) -> tuple:
         return (-item[1].cost, -item[1].context_tokens)
 
-    lines = ["", "## What each model cost", ""]
+    lines = ["", f"## What each model cost in {HARNESS_NAME}", ""]
     if len(unpriced) == len({work.model for work in spending}):
         lines.append("Tokens only: there's no price for any of these models yet, as *Worth a look* "
                      "says.")

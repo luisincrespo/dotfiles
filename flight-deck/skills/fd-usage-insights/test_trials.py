@@ -21,8 +21,9 @@ BEGAN = TODAY - timedelta(days=14)
 BEFORE = BEGAN - timedelta(days=3)
 LONG_AGO = BEGAN - timedelta(days=29)
 DURING = BEGAN + timedelta(days=3)
-PRICES = Prices(TODAY, {"model-a": {}, "model-b1": {"run_as": "b"}, "model-b": {"run_as": "b"},
-                        "model-c": {"run_as": "c"}})
+PRICES = Prices(TODAY, {
+    "model-a": {}, "model-b1": {"run_as": {"claude": "b"}}, "model-b": {"run_as": {"claude": "b"}},
+    "model-c": {"run_as": {"claude": "c"}}, "model-other": {"run_as": {"codex": "other"}}})
 """What a token costs isn't looked at here, only which models have a price and a name."""
 
 
@@ -54,9 +55,9 @@ class SuggestionTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(
-            line, "- Worth a trial on `b` (`model-b`): over 28 days the rollout and ux passes cost "
-                  "$20.00, 20% of your spend. The same tokens at its prices come to $10.00, which "
-                  "would take 10% off the total.")
+            line, "- Worth a trial on `b` (`model-b`) in Claude Code: over 28 days the rollout and "
+                  "ux passes cost $20.00, 20% of your spend there. The same tokens at its prices "
+                  "come to $10.00, which would take 10% off the total.")
 
     def test_a_pass_is_left_out_when_its_model_is_settled_or_it_judges_the_whole(self) -> None:
         # Arrange
@@ -110,14 +111,14 @@ class SuggestionTest(unittest.TestCase):
 
     def test_no_model_to_start_a_subagent_on_is_said_once_a_pass_could_use_one(self) -> None:
         # Arrange
-        prices = Prices(TODAY, {"model-a": {}})
+        prices = Prices(TODAY, {"model-a": {}, "model-other": {"run_as": {"codex": "other"}}})
 
         # Act
         line = self.suggest(evidence(ran("ux", 5, 4)), prices=prices)
         with_no_pass = self.suggest(evidence(), prices=prices)
 
         # Assert
-        self.assertIn("has a `run_as`, so no cheaper one can be suggested", line)
+        self.assertIn("has a `run_as` for `claude`, so no cheaper one can be suggested", line)
         self.assertEqual(with_no_pass, "")
 
     def test_the_passes_it_can_suggest_are_the_ones_self_review_starts(self) -> None:
@@ -231,7 +232,7 @@ class TrialsTest(unittest.TestCase):
         # Assert
         self.assertIn("| can't tell |", text)
         self.assertRegex(signals, r"^- The trial of `ux` can't be followed: no model in `.*` has "
-                                  r"`d` as its `run_as`\.$")
+                                  r"`d` as its `run_as` for `claude`\.$")
 
     def test_nothing_is_suggested_while_something_is_tried_or_unreadable(self) -> None:
         # Arrange
@@ -240,13 +241,13 @@ class TrialsTest(unittest.TestCase):
         # Act
         _, free = self.follow(held, {"cost": Choice("b"), "rollout": Choice()})
         _, trying = self.follow(held, {"cost": Choice("b", TODAY)})
-        text, unreadable = self.follow(held, {}, problem="it isn't an object")
+        text, unreadable = self.follow(held, {}, problem="it's broken")
 
         # Assert
         self.assertIn("Worth a trial", free)
         self.assertNotIn("Worth a trial", trying)
         self.assertEqual(text, "")
-        self.assertIn("no trial is shown: it isn't an object.", unreadable)
+        self.assertIn("no trial is shown: it's broken.", unreadable)
         self.assertNotIn("Worth a trial", unreadable)
 
 
@@ -288,10 +289,12 @@ class LoadChoicesTest(unittest.TestCase):
         self.config.write_text(json.dumps({"pass_models": held}))
         return trials.load_choices(self.config)
 
-    def test_what_the_user_agreed_to_is_read(self) -> None:
+    def test_what_the_user_agreed_to_in_this_harness_is_read(self) -> None:
         # Act
-        choices, problem = self.load({"ux": {"model": "b", "trial_since": "2026-12-13"},
-                                      "stack/react": {"model": "b"}, "cost": False})
+        choices, problem = self.load({
+            "claude": {"ux": {"model": "b", "trial_since": "2026-12-13"},
+                       "stack/react": {"model": "b"}, "cost": False},
+            "codex": {"ux": False, "rollout": {"model": "other"}}})
 
         # Assert
         self.assertEqual(choices, {"ux": Choice("b", date(2026, 12, 13)), "react": Choice("b"),
@@ -303,10 +306,12 @@ class LoadChoicesTest(unittest.TestCase):
         without_file = trials.load_choices(self.config)
         self.config.write_text("{}")
         without_entry = trials.load_choices(self.config)
+        only_in_another = self.load({"codex": {"ux": False}})
 
         # Assert
         self.assertEqual(without_file, ({}, ""))
         self.assertEqual(without_entry, ({}, ""))
+        self.assertEqual(only_in_another, ({}, ""))
 
     def test_one_bad_entry_gives_no_choices_and_says_which(self) -> None:
         # Arrange
@@ -318,7 +323,7 @@ class LoadChoicesTest(unittest.TestCase):
             for entry in entries:
                 with self.subTest(entry):
                     # Act
-                    choices, problem = self.load({"cost": False, "ux": entry})
+                    choices, problem = self.load({"claude": {"cost": False, "ux": entry}})
 
                     # Assert
                     self.assertEqual(choices, {})
@@ -328,11 +333,15 @@ class LoadChoicesTest(unittest.TestCase):
     def test_a_file_that_isnt_the_right_shape_says_so(self) -> None:
         # Act
         _, not_an_object = self.load(["ux"])
+        _, not_by_harness = self.load({"ux": False})
+        _, not_a_harness = self.load({"claude": {}, "claude-code": {"ux": False}})
         self.config.write_text("{")
         _, not_json = trials.load_choices(self.config)
 
         # Assert
-        self.assertEqual(not_an_object, "it isn't an object")
+        self.assertEqual(not_an_object, "it isn't an object for each harness")
+        self.assertEqual(not_by_harness, "it isn't an object for each harness")
+        self.assertIn("`claude-code` isn't a harness", not_a_harness)
         self.assertIn("isn't JSON", not_json)
 
 

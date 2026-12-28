@@ -73,10 +73,10 @@ is going, over days of its own. The user decides twice; the rest is yours. Ask o
 time:
 
 1. **"Worth a trial on …"** → ask whether to try it for two weeks, with the passes, their share of
-   the spend and what it would save. On yes, give each pass its entry in local config's
-   `pass_models`: as `model`, the first name in that line, not the id in brackets, and today as
-   `trial_since`. On no, set each to `false`, so it isn't asked again. The next self-review reads
-   the entry, so nothing restarts.
+   the spend and what it would save, naming the harness. On yes, give each pass its entry in local
+   config's `pass_models`, under that harness's folder name in Flight Deck's `tools/`: as `model`,
+   the first name in that line, not the id in brackets, and today as `trial_since`. On no, set each
+   to `false`, so it isn't asked again. The next self-review reads the entry, so nothing restarts.
 2. **"The trial of … is over"** → show the *Model trials* table and ask which passes to keep on the
    new model, recommending an answer. A pass is worth keeping there when a review costs less, no
    more slipped past, and the findings kept haven't dropped by more than about a quarter. Before
@@ -89,6 +89,11 @@ time:
    the sessions didn't follow `pass_models`, or the name starts a newer model the prices file
    doesn't have yet (*Prices*). The same goes for **"… can't be followed"**, where the prices file
    lacks the model.
+
+A trial changes the one harness it's for: each has models of its own, and starts them by names of
+its own. Costs can only be read from Claude Code's transcripts so far, so trials are suggested and
+followed there alone. An entry the user asks for under another harness is followed when a review
+runs in it, but no report compares it.
 
 Between the two questions, a running trial isn't worth a line. Say what you wrote each time, and how
 to undo it: without its entry, a pass runs on the session's model and can be suggested again. The
@@ -104,9 +109,9 @@ page, never from memory, write it to `~/.agents/local/state/model-prices.json` i
 in the file has been looked up again. A name ending in " (fast)" is that model in fast mode, which
 has prices of its own.
 
-When no model there has a `run_as`, or a new one ships, add each model your harness can start a
-subagent on, whether or not anything has run on it, with the name the harness starts it by as
-`run_as`: only those can be suggested for a trial.
+When no model there has a `run_as` for Claude Code, or a new one ships, add each model Claude Code
+can start a subagent on, whether or not anything has run on it, with the name it starts it by under
+`claude` in `run_as`: only those can be suggested for a trial.
 
 On `fd-maintain`'s watch nobody may be there to allow a web page, and only the price page of Claude
 Code's own models is allowed in advance. When another is needed, name the models in the round's

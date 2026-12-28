@@ -8,7 +8,7 @@ report looks the missing ones up on the vendor's price page and writes them to `
       "models": {
         "<model, as the report names it>": {
           "input": 1.0, "cache_write_5m": 1.25, "cache_write_1h": 2.0, "cache_read": 0.1,
-          "output": 5.0, "run_as": "<name>",
+          "output": 5.0, "run_as": {"<harness>": "<name>"},
           "long_prompt": {"over": 200000, "input": 2.0, ...the same five}
         }
       }
@@ -16,10 +16,10 @@ report looks the missing ones up on the vendor's price page and writes them to `
 
 Each price is in dollars per million tokens. `long_prompt` is only for a model that charges more
 once a prompt passes a length: its prices apply to the whole of such a request. `run_as` is only for
-a model a subagent can be started on, and is the name the harness starts it by; such a
-model can be suggested for a trial (`trials.py`) even when nothing has run on it yet. When the name
-moves to a newer model the older one keeps its `run_as`, so what ran on it still counts, and the
-newer one goes after it in the file.
+a model a subagent can be started on: under each harness that can, by its folder in Flight Deck's
+`tools/`, the name that harness starts it by. Such a model can be suggested for a trial
+(`trials.py`) even when nothing has run on it yet. When the name moves to a newer model the older
+one keeps its `run_as`, so what ran on it still counts, and the newer one goes after it in the file.
 """
 
 import json
@@ -47,15 +47,14 @@ class Prices:
     problem: str = ""
     """What's wrong with the file, when it's there and can't be read."""
 
-    @property
-    def run_as(self) -> dict[str, str]:
-        """The name the harness starts each model by, or once did, by the model's id."""
-        return {model: price["run_as"] for model, price in self.models.items() if "run_as" in price}
+    def run_as(self, harness: str) -> dict[str, str]:
+        """@returns the name a harness starts each model by, or once did, by the model's id."""
+        return {model: price["run_as"][harness] for model, price in self.models.items()
+                if harness in price.get("run_as", {})}
 
-    @property
-    def startable(self) -> dict[str, str]:
-        """The model each of those names starts now: the last one in the file to have it."""
-        return {name: model for model, name in self.run_as.items()}
+    def startable(self, harness: str) -> dict[str, str]:
+        """@returns the model each of those names starts now: the last in the file to have it."""
+        return {name: model for model, name in self.run_as(harness).items()}
 
     def cost(self, usage: Usage, model: str = "") -> Optional[float]:
         """Price a response.
@@ -103,8 +102,9 @@ def load_prices(path: Path = PRICES) -> Prices:
         if not problem and "long_prompt" in price:
             problem = _missing(price["long_prompt"], ("over", *KINDS))
             problem = problem and f"`long_prompt`: {problem}"
-        if not problem and not isinstance(price.get("run_as", ""), str):
-            problem = "`run_as` isn't a name"
+        names = {} if problem else price.get("run_as", {})
+        if not isinstance(names, dict) or not all(isinstance(name, str) for name in names.values()):
+            problem = "`run_as` isn't a name for each harness"
         if problem:
             return Prices(problem=f"`{model}`: {problem}")
     return Prices(checked, held["models"])

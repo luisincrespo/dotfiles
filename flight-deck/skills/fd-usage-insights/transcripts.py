@@ -19,6 +19,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterator, Optional
 
+HARNESS = "claude"
+"""The harness these transcripts are from, by its folder in Flight Deck's `tools/`."""
+HARNESS_NAME = "Claude Code"
+"""What a report calls it."""
 PROJECTS_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude")) / "projects"
 
 LOAD_MARKERS = ('"Skill"', "<command-name>", "skills/")
