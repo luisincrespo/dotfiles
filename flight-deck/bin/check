@@ -43,7 +43,7 @@ SUPPLIED_ELSEWHERE = {"yours.md", "examples-slack.md", "examples-pr-comments.md"
 FIRST_LOGGED_MIGRATION = 10
 """The first migration the changelog had to name: the ones before it came before the changelog."""
 
-ENTRY_SECTIONS = {"Breaking", "After pulling"}
+ENTRY_SECTIONS = {"Breaking", "After pulling", "For you"}
 """The `##` sections a changelog entry may have, which `changes/README.md` describes."""
 
 BEHAVIOUR = ("AGENTS.md", "bin/", "migrations/", "skills/", "tools/")
@@ -257,7 +257,7 @@ def check_changes() -> list[str]:
         if not text.startswith("# "):
             failures.append(f"{shown(path)}: doesn't open with its title, as `# <what changed>`")
         failures += [f"{shown(path)}: a `## {heading}` section, where only "
-                     f"{' and '.join(sorted(ENTRY_SECTIONS))} go"
+                     f"{', '.join(sorted(ENTRY_SECTIONS))} go"
                      for heading in re.findall(r"^## (.+?)\s*$", FLIGHT_DECK.FENCED.sub("", text),
                                                re.M)
                      if heading not in ENTRY_SECTIONS]

@@ -91,7 +91,8 @@ class ChangelogTest(unittest.TestCase):
     def test_a_well_formed_entry_passes(self) -> None:
         # Arrange
         write(self.root, "changes/2026-12-14-2234.md",
-              "# A change\n\nWhat it does.\n\n## Breaking\n\n- x\n\n## After pulling\n\n- y\n")
+              "# A change\n\nWhat it does.\n\n## Breaking\n\n- x\n\n## After pulling\n\n- y\n\n"
+              "## For you\n\n- z\n")
 
         # Act
         failures = check.check_changes()

@@ -6,8 +6,7 @@ that needs a decision, listing it under "Needs you" instead. In order, it:
 
 1. pulls this repo and the private companion, merging, never rebasing, and leaves a repo alone when
    upstream changed a file edited here, or was force-pushed past commits this checkout still holds;
-   names the changelog entries it pulled, and leaves the Air Boss a note of what they say to do
-   after pulling;
+   names the changelog entries it pulled;
 2. pulls the shared state, when the user chose a backend (the `fd-shared-state` skill);
 3. catches this machine up with the breaking changes it pulled (`migrate`): each one in
    `migrations/` that hasn't run here, so renames and moves upstream reach your companion, your
@@ -23,7 +22,9 @@ that needs a decision, listing it under "Needs you" instead. In order, it:
 6. resumes the standing roles that ran on this machine before (the Air Boss among them), each
    only when no session already holds it: Claude Code only, since the others have no background
    sessions; and names the running ones on an older Claude Code than the one installed, for the Air
-   Boss to restart once you say.
+   Boss to restart once you say;
+7. lists what the changelog says to do after pulling that isn't marked done on this machine, however
+   it was pulled: yours, then the Air Boss's.
 
 It ends there. While Flight Control is experimental, only `--ask` has it go on to ask how you want to
 run your sessions, on the board or in your harness; and it opens the board, or says it won't, once
@@ -33,8 +34,11 @@ Usage:
     flight-deck start [--no-pull] [--dry-run] [--ask]
                                                 set up or resume (`flight-deck --start` too); with
                                                 --ask, it then asks whether to open Flight Control
-    flight-deck status                          what's installed, running, drifting and behind;
-                                                changes nothing
+    flight-deck status                          what's installed, running, drifting and behind, and
+                                                what's left to do after pulling; changes nothing
+    flight-deck done <step>...                  mark a step to do after pulling as done, by the
+                                                name it's listed under; an entry's name marks all
+                                                of its steps
     flight-deck sync [<changed file>...]        after a push or pull: the installers and Devin's
                                                 copy, then what can't catch up on its own: running
                                                 sessions on an old copy of those files, and chat
@@ -309,7 +313,6 @@ def pull(repo: Path, label: str, dry: bool, report: Report) -> None:
     if dry:
         report.done.append(f"{label}: would pull {behind} commit(s)")
         report.done += [f"{label} would bring: {entry.title}" for entry in brought]
-        after_pulling(brought, dry, report)
         return
     merged = git(repo, "merge", "--no-edit", "--quiet", "@{u}")
     if merged.returncode != 0:
@@ -321,7 +324,6 @@ def pull(repo: Path, label: str, dry: bool, report: Report) -> None:
     notes += [f"removed: {', '.join(removed)}"] if removed else []
     report.done.append(f"{label}: pulled {behind} commit(s)" + (f" ({'; '.join(notes)})" if notes else ""))
     report.done += [f"{label} brought: {entry.title}" for entry in brought]
-    after_pulling(brought, dry, report)
 
 
 def replaced_upstream(repo: Path) -> list[str]:
@@ -370,8 +372,8 @@ def pull_state(dry: bool, report: Report) -> None:
 # --- 3. migrate ---------------------------------------------------------------------------------------
 
 def machine_state(local: Path) -> dict:
-    """@returns what flight-deck recorded on this machine: settings seen, migrations run, and how
-    the user runs their sessions, when they had `start` remember it."""
+    """@returns what flight-deck recorded on this machine: settings seen, migrations run, steps done
+    after pulling, and how the user runs their sessions, when they had `start` remember it."""
     try:
         return json.loads((local / "state" / "flight-deck.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -993,45 +995,110 @@ def hand_over(stale: dict[str, tuple[str, Step]], dry: bool, report: Report) -> 
             "them up now, run `flight-deck catch-up`" if paused else ""))
 
 
-AFTER_PULLING = "after-pulling"
-"""What the Air Boss's notes of a pull's *After pulling* items are named for, after their
-timestamp."""
+FIRST_TRACKED = "2026-12-24-1451"
+"""The first changelog entry whose steps are tracked. The ones before it only asked an Air Boss
+running then to re-read a skill, which any started since has."""
 
 
-def after_pulling(brought: list[Entry], dry: bool, report: Report) -> None:
-    """Pass on what the pulled changelog entries say to do after pulling: as next steps, and, when
-    there's an Air Boss, in a note in its inbox too, since its next round finds nothing incoming to
-    read them from. `fd-maintain` Step 1 does the note's items, then deletes it.
+@dataclass(frozen=True)
+class Todo:
+    """Something a changelog entry says to do once its change is pulled."""
 
-    The note is a new file each pull, so two writers never share one.
-    """
-    steps = [(entry.title, items) for entry in brought
-             if (items := entry.section("After pulling"))]
-    if not steps:
-        return
-    local = local_dir()
+    id: str
+    """The entry's name, and the step's number in it: `2026-12-24-1451.2`."""
+    change: str
+    """The entry's title."""
+    says: str
+    yours: bool
+    """Whether it's the user's to do, rather than the Air Boss's."""
+
+
+def todos(local: Path) -> list[Todo]:
+    """@returns every step this checkout's changelog asks for, oldest first. With no Air Boss here,
+    they're all the user's."""
     boss = (machine_config(local).get("flight_deck") or {}).get("air_boss")
-    if dry:
-        if boss:
-            titles = ", ".join(f"\"{title}\"" for title, _ in steps)
-            report.next_steps.append("would leave the Air Boss a note in its inbox of what to do "
-                                     f"after pulling {titles}")
-        return
-    report.next_steps += [f"after pulling \"{title}\": {item}" for title, items in steps
-                          for item in items]
-    if boss:
-        note = new_file(air_boss_folder(local) / "inbox", AFTER_PULLING, after_pulling_text(steps))
-        report.next_steps.append("the Air Boss does these from the note it has in its inbox "
-                                 f"({note.name})")
+    found = []
+    for entry in entries():
+        name = entry.name.removesuffix(".md")
+        if name < FIRST_TRACKED:
+            continue
+        steps = [(says, not boss) for says in entry.section("After pulling")]
+        steps += [(says, True) for says in entry.section("For you")]
+        found += [Todo(f"{name}.{n}", entry.title, says, yours)
+                  for n, (says, yours) in enumerate(steps, 1)]
+    return found
 
 
-def after_pulling_text(steps: list[tuple[str, list[str]]]) -> str:
-    """@returns a note of what to do after a pull: each entry's title, then its items."""
-    listed = "\n\n".join(f"## {title}\n\n" + "\n".join(f"- {item}" for item in items)
-                         for title, items in steps)
-    return ("# After pulling\n\n`flight-deck start` pulled these changes to Flight Deck. Do what "
-            "each says to do after pulling, as `fd-land` Step 6 does, keeping any that waits on "
-            f"the user in your notes, then delete this note (`fd-maintain` Step 1).\n\n{listed}\n")
+def open_todos(local: Path) -> list[Todo]:
+    """@returns the steps not marked done on this machine, however their changes were pulled: what's
+    recorded is what's done, so a pull nobody told this command about hides none."""
+    state = machine_state(local)
+    if never_ran(state):
+        return []
+    return [todo for todo in todos(local) if todo.id not in state.get("after_pulling", {})]
+
+
+def never_ran(state: dict) -> bool:
+    """@returns whether Flight Deck has yet to run on this machine, by what's recorded on it."""
+    return not state.get("migrations") and "after_pulling" not in state
+
+
+def settle_new_machine(local: Path) -> None:
+    """On a machine Flight Deck has never run on, count every step so far as done: they catch a
+    machine up from how things were, and this one starts from how they are."""
+    if never_ran(machine_state(local)):
+        mark_done(local, todos(local))
+
+
+def mark_done(local: Path, finished: list[Todo]) -> None:
+    """Record steps as done on this machine, with when."""
+    state = machine_state(local)
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    done = state.setdefault("after_pulling", {})
+    for todo in finished:
+        done.setdefault(todo.id, now)
+    save_machine_state(local, state)
+
+
+def print_todos(left: list[Todo]) -> None:
+    """Print the steps still to do after pulling, the user's apart from the Air Boss's, and how each
+    leaves the list."""
+    yours = [todo for todo in left if todo.yours]
+    air_boss = [todo for todo in left if not todo.yours]
+    for heading, group in (("for you", yours), ("for the Air Boss", air_boss)):
+        if group:
+            print(f"\nAfter pulling, {heading}")
+        for todo in group:
+            print(f"  {todo.id}  {todo.change}\n  {' ' * len(todo.id)}  {todo.says}")
+    if yours:
+        print(f"\nEach stays listed until it's marked done: `flight-deck done {yours[0].id}`."
+              + (" The Air Boss marks its own." if air_boss else ""))
+    elif air_boss:
+        print("\nThe Air Boss marks each one done, and it leaves this list.")
+
+
+def finish(names: list[str]) -> int:
+    """Mark steps done, each by its id, or by its entry's name for all of that entry's."""
+    if not names:
+        print("flight-deck done <step>...: `flight-deck status` lists the steps", file=sys.stderr)
+        return 2
+    local = local_dir()
+    known = todos(local)
+    matched = {name: [todo for todo in known if name in (todo.id, todo.id.rpartition(".")[0])]
+               for name in names}
+    unknown = [name for name, found in matched.items() if not found]
+    if unknown:
+        print(f"flight-deck done: no such step: {', '.join(unknown)}. Nothing was marked. "
+              "`flight-deck status` lists the steps", file=sys.stderr)
+        return 1
+    finished = [todo for todo in known if any(todo in found for found in matched.values())]
+    settle_new_machine(local)
+    mark_done(local, finished)
+    left = open_todos(local)
+    print(f"Marked done: {', '.join(todo.id for todo in finished)}")
+    print(f"{len(left)} left: `flight-deck status` lists them" if left
+          else "Nothing left to do after pulling")
+    return 0
 
 
 def changes(incoming: bool) -> int:
@@ -2208,12 +2275,13 @@ COMMANDS = {
     "migrate": ({"--dry-run", "--check"}, False),
     "catch-up": ({"--dry-run", "--running"}, False),
     "changes": ({"--incoming"}, False),
+    "done": (set(), True),
     "reconcile": (set(), False),
     "adopt": (set(), True),
     "tasks": ({"--all", "--json"}, False),
     "control": ({"--print"}, False),
 }
-"""Each command's options, and whether it takes paths."""
+"""Each command's options, and whether it takes paths, or steps."""
 
 
 def main(argv: list[str]) -> int:
@@ -2232,7 +2300,7 @@ def main(argv: list[str]) -> int:
         print(__doc__, file=sys.stderr)
         return 2
     dry = "--dry-run" in flags
-    changes_machine = command in {"start", "sync", "adopt", "catch-up"} or (
+    changes_machine = command in {"start", "sync", "adopt", "catch-up", "done"} or (
         command == "migrate" and "--check" not in flags)
     installed = installed_checkout() if changes_machine else None
     if installed and installed != PUBLIC.resolve():
@@ -2246,6 +2314,8 @@ def main(argv: list[str]) -> int:
         return adopt(args[1:]) if args[1:] else (print("adopt <path>...", file=sys.stderr) or 2)
     if command == "changes":
         return changes("--incoming" in flags)
+    if command == "done":
+        return finish(args[1:])
     if command == "tasks":
         return ledgers().main(["list", *sorted(flags & {"--all", "--json"})])
     if command == "control":
@@ -2274,6 +2344,8 @@ def main(argv: list[str]) -> int:
                 os.execv(sys.executable, [sys.executable, str(PUBLIC / "bin" / "flight-deck"),
                                           "start", "--no-pull", *(flags - {"--start", "--no-pull"})])
     if command in {"start", "migrate"}:
+        if not dry:
+            settle_new_machine(local_dir())  # first, since migrating records that it ran here
         stuck = migrate(dry, report)
         if stuck and command == "start" and not dry:
             report.needs_you.append("the installer waits for those migrations, since it would leave "
@@ -2303,6 +2375,8 @@ def main(argv: list[str]) -> int:
     if command == "reconcile" and not report.needs_you and not report.next_steps:
         report.done.append("no drift: nothing here is behind or shadowing upstream")
     report.print()
+    if command in {"start", "status", "sync"}:
+        print_todos(open_todos(local_dir()))
     if command == "start" and not dry and on_board("--ask" in flags):
         control()
     return 1 if report.needs_you else 0

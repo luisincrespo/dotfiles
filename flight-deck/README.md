@@ -64,6 +64,11 @@ what to do once it's pulled. `flight-deck changes --incoming` prints the ones up
 checkout doesn't, without pulling; the Air Boss reads it before each pull and tells you, and `start`
 names what it pulled.
 
+**What to do after a pull stays listed until it's done.** `start` and `status` end with the steps the
+changelog asks for, the ones for you apart from the ones the Air Boss does, whether `start`, the Air
+Boss or a plain `git pull` brought them. `flight-deck done <step>` takes one off the list on this
+machine.
+
 **One needs a hand: Flight Deck's move into this folder.** On a machine set up before it, the next
 `flight-deck start` pulls the move, then stops with `No such file or directory:
 '…/dotfiles/bin/flight-deck'`, the file it was running. Run it once from its new place,

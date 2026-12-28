@@ -112,8 +112,11 @@ that has it.
 **Catch-up notes.** A `*-session-catch-up.md` note names sessions started before a change: catch
 them up as `fd-own`'s *The Air Boss* says.
 
-**After-pulling notes.** An `*-after-pulling*.md` note lists what the changes `flight-deck start`
-pulled say to do after pulling. Do its items as `fd-land` Step 6 does them, then delete the note.
+**Steps after a pull.** `bin/flight-deck status` ends with the steps the changelog asks for that
+aren't done on this machine, whoever pulled them. Do the Air Boss's as `fd-land` Step 6 says, marking
+each one done, and tell the user about theirs once, when they first show up. An
+`*-after-pulling*.md` note, which `flight-deck start` used to leave, lists some of the same steps:
+delete it.
 
 ## Step 2 — Land what's pending
 
