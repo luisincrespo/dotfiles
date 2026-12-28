@@ -113,10 +113,11 @@ that has it.
 them up as `fd-own`'s *The Air Boss* says.
 
 **Steps after a pull.** `bin/flight-deck status` ends with the steps the changelog asks for that
-aren't done on this machine, whoever pulled them. Do the Air Boss's as `fd-land` Step 6 says, marking
-each one done, and tell the user about theirs once, when they first show up. An
-`*-after-pulling*.md` note, which `flight-deck start` used to leave, lists some of the same steps:
-delete it.
+aren't done on this machine, whoever pulled them. When it lists any, run `bin/flight-deck migrate`,
+then `bin/flight-deck sync`, since a plain `git pull` does neither. Then do yours, marking each one
+done, as `fd-land` Step 6 says, and tell the user about theirs once, when they first show up. An
+`*-after-pulling*.md` note is one `flight-deck start` used to leave: do any step in it that `status`
+doesn't list, then delete it.
 
 ## Step 2 — Land what's pending
 

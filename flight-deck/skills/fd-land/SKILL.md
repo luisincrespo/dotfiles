@@ -219,10 +219,11 @@ lists what it can't bring up to date itself: running sessions on an old copy of 
 of the summary; offering an upload is `fd-maintain`'s, once a day.
 
 It ends with the steps the changelog asks for after pulling that aren't done on this machine, from
-this pull or an earlier one. Do the Air Boss's now that the installers have linked what the pull
-brought (a role restarted before then starts without a new skill), and mark each one done as you
-finish it: `bin/flight-deck done <step>`. Put the user's in the round's summary, and mark one only
-once they say it's done or not wanted. An unmarked step stays listed, so none needs a note.
+this pull or an earlier one. The Air Boss does its own now that the installers have linked what the
+pull brought (a role restarted before then starts without a new skill), and marks each one done as
+it finishes: `bin/flight-deck done <step>`. Any other session leaves those for the Air Boss's next
+round. The user's go in the summary: mark one only once they say it's done or not wanted. An
+unmarked step stays listed, so none needs a note.
 
 A change to the leak guard comes back as a diff in the companion's `.githooks/`, since the install
 copies it there: commit it in the companion the same round, as `Sync the leak guard: <what

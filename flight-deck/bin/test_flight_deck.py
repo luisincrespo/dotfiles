@@ -352,7 +352,8 @@ class TodosTest(unittest.TestCase):
         write(self.public, "bin/flight-deck", "")
         self.entry(self.OLD, "An old one", "## After pulling\n\n- Re-read a skill\n")
         self.entry(self.FIRST, "Shared files moved", (
-            "## After pulling\n\n- Catch the sessions up\n\n## For you\n\n- Choose a channel\n"))
+            "## After pulling\n\n- Look the prices up\n- Air Boss: re-read a skill\n\n"
+            "## For you\n\n- Choose a channel\n"))
         self.entry("2026-12-25-1510", "Nothing to do for this one", "")
         for patch in (mock.patch.multiple(fd, PUBLIC=self.public, CLAUDE_DIR=self.claude, HOME=root),
                       mock.patch.dict(os.environ, {"AGENTS_LOCAL": str(self.local),
@@ -390,9 +391,11 @@ class TodosTest(unittest.TestCase):
         listed = self.listed()
 
         # Assert
-        self.assertEqual(listed, [(f"{self.FIRST}.1", False), (f"{self.FIRST}.2", True)])
+        self.assertEqual(listed, [(f"{self.FIRST}.1", False), (f"{self.FIRST}.2", False),
+                                  (f"{self.FIRST}.3", True)])
+        self.assertEqual(fd.open_todos(self.local)[1].says, "re-read a skill")
 
-    def test_with_no_air_boss_every_step_is_the_users(self) -> None:
+    def test_with_no_air_boss_the_steps_are_the_users_but_the_ones_about_it(self) -> None:
         # Arrange
         self.ran_before()
 
@@ -400,7 +403,7 @@ class TodosTest(unittest.TestCase):
         listed = self.listed()
 
         # Assert
-        self.assertEqual(listed, [(f"{self.FIRST}.1", True), (f"{self.FIRST}.2", True)])
+        self.assertEqual(listed, [(f"{self.FIRST}.1", True), (f"{self.FIRST}.3", True)])
 
     def test_a_new_machine_starts_with_nothing_to_do_and_gets_what_comes_later(self) -> None:
         # Arrange
@@ -417,26 +420,52 @@ class TodosTest(unittest.TestCase):
         self.assertEqual((before, settled), ([], []))
         self.assertEqual(later, [(f"{self.SECOND}.1", True)])
 
-    def test_settling_leaves_a_machine_that_ran_before_as_it_is(self) -> None:
+    def test_settling_leaves_a_machine_that_isnt_new_as_it_is(self) -> None:
+        def installed_by_hand() -> None:
+            subprocess.run(["git", "init", "--quiet", str(self.public)], check=True)
+            (self.claude / "skills").mkdir(parents=True)
+            (self.claude / "skills" / "fd-own").symlink_to(self.public / "skills" / "fd-own")
+
+        record = self.local / "state" / "flight-deck.json"
+        cases = {"ran before": self.ran_before, "installed by hand": installed_by_hand,
+                 "a record cut short": lambda: write(self.local, "state/flight-deck.json", '{"mig')}
+        for name, arrange in cases.items():
+            with self.subTest(name):
+                # Arrange
+                record.unlink(missing_ok=True)
+                arrange()
+
+                # Act
+                fd.settle_new_machine(self.local)
+
+                # Assert
+                self.assertEqual(len(self.listed()), 2)
+
+    def test_a_step_done_while_a_migration_runs_stays_done(self) -> None:
         # Arrange
         self.ran_before()
+        during = mock.Mock(__doc__="A move.", plan=lambda ctx: self.finish(f"{self.FIRST}.1") and [])
 
         # Act
-        fd.settle_new_machine(self.local)
+        with mock.patch.object(fd, "migrations", return_value=[("0099-move", Path("x"))]), \
+                mock.patch.object(fd, "load_migration", return_value=during):
+            fd.migrate(False, fd.Report())
 
         # Assert
-        self.assertEqual(len(self.listed()), 2)
+        self.assertEqual(self.listed(), [(f"{self.FIRST}.3", True)])
+        self.assertEqual(sorted(fd.machine_state(self.local)["migrations"]),
+                         ["0010-pass-names", "0099-move"])
 
     def test_a_step_marked_done_leaves_the_list_and_keeps_the_rest_of_the_record(self) -> None:
         # Arrange
         self.ran_before()
 
         # Act
-        code, said = self.finish(f"{self.FIRST}.2")
+        code, said = self.finish(f"{self.FIRST}.3")
 
         # Assert
         self.assertEqual(code, 0)
-        self.assertIn(f"Marked done: {self.FIRST}.2\n1 left", said)
+        self.assertIn(f"Marked done: {self.FIRST}.3\n1 left", said)
         self.assertEqual(self.listed(), [(f"{self.FIRST}.1", True)])
         self.assertIn("0010-pass-names", fd.machine_state(self.local)["migrations"])
 
@@ -553,7 +582,7 @@ class TodosTest(unittest.TestCase):
         # Assert
         self.assertEqual(after_dry, {})
         self.assertEqual(list(fd.machine_state(self.local)["after_pulling"]),
-                         [f"{self.FIRST}.1", f"{self.FIRST}.2"])
+                         [f"{self.FIRST}.1", f"{self.FIRST}.3"])
         self.assertNotIn("After pulling", said)
 
 

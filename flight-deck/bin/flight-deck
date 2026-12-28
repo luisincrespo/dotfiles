@@ -381,9 +381,26 @@ def machine_state(local: Path) -> dict:
 
 
 def save_machine_state(local: Path, state: dict) -> None:
+    """Replace what flight-deck recorded on this machine, whole or not at all."""
     file = local / "state" / "flight-deck.json"
     file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+    written = file.with_name(f"{file.name}.{os.getpid()}")
+    written.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+    written.replace(file)
+
+
+def record(local: Path, what: str, ids: list[str]) -> None:
+    """Record that these are done on this machine, and when, keeping when one first was. It adds to
+    what's recorded now: another command may have recorded something since this one began.
+
+    @param what: `migrations` or `after_pulling`.
+    """
+    state = machine_state(local)
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    held = state.setdefault(what, {})
+    for each in ids:
+        held.setdefault(each, now)
+    save_machine_state(local, state)
 
 
 @dataclass
@@ -895,8 +912,7 @@ def migrate(dry: bool, report: Report, check: bool = False) -> list[str]:
         those that stopped on something, or wait on the user.
     """
     local = local_dir()
-    state = machine_state(local)
-    ran = state.setdefault("migrations", {})
+    ran = set(machine_state(local).get("migrations", {}))
     caught_up_before = bool(ran)
     pending = []
     stale: dict[str, tuple[str, Step]] = {}
@@ -919,8 +935,8 @@ def migrate(dry: bool, report: Report, check: bool = False) -> list[str]:
         if not work:
             told(mid, title(module), steps, report, stale)
             if not dry:
-                ran[mid] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-                save_machine_state(local, state)
+                ran.add(mid)
+                record(local, "migrations", [mid])
             continue
         print(f"\nCatching up with {mid}: {title(module)}")
         print("\n".join(("  " + line).rstrip() for line in (module.__doc__ or "").strip().splitlines()[1:]))
@@ -943,8 +959,8 @@ def migrate(dry: bool, report: Report, check: bool = False) -> list[str]:
                                     f"that stays done; fix this and run `flight-deck migrate`")
             break
         told(mid, title(module), steps, report, stale)
-        ran[mid] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        save_machine_state(local, state)
+        ran.add(mid)
+        record(local, "migrations", [mid])
     hand_over(stale, dry, report)
     return [mid for mid in pending if check or mid not in ran]
 
@@ -1000,6 +1016,10 @@ FIRST_TRACKED = "2026-12-24-1451"
 running then to re-read a skill, which any started since has."""
 
 
+AIR_BOSS_ONLY = "Air Boss: "
+"""What a step opens with when it's about the Air Boss itself, so without one there's nothing to do."""
+
+
 @dataclass(frozen=True)
 class Todo:
     """Something a changelog entry says to do once its change is pulled."""
@@ -1015,7 +1035,7 @@ class Todo:
 
 def todos(local: Path) -> list[Todo]:
     """@returns every step this checkout's changelog asks for, oldest first. With no Air Boss here,
-    they're all the user's."""
+    they're all the user's, but for the ones about the Air Boss itself, which are left out."""
     boss = (machine_config(local).get("flight_deck") or {}).get("air_boss")
     found = []
     for entry in entries():
@@ -1024,40 +1044,33 @@ def todos(local: Path) -> list[Todo]:
             continue
         steps = [(says, not boss) for says in entry.section("After pulling")]
         steps += [(says, True) for says in entry.section("For you")]
-        found += [Todo(f"{name}.{n}", entry.title, says, yours)
-                  for n, (says, yours) in enumerate(steps, 1)]
+        found += [Todo(f"{name}.{n}", entry.title, says.removeprefix(AIR_BOSS_ONLY), yours)
+                  for n, (says, yours) in enumerate(steps, 1)
+                  if boss or not says.startswith(AIR_BOSS_ONLY)]
     return found
 
 
 def open_todos(local: Path) -> list[Todo]:
     """@returns the steps not marked done on this machine, however their changes were pulled: what's
     recorded is what's done, so a pull nobody told this command about hides none."""
-    state = machine_state(local)
-    if never_ran(state):
+    if never_ran(local):
         return []
-    return [todo for todo in todos(local) if todo.id not in state.get("after_pulling", {})]
+    done = machine_state(local).get("after_pulling", {})
+    return [todo for todo in todos(local) if todo.id not in done]
 
 
-def never_ran(state: dict) -> bool:
-    """@returns whether Flight Deck has yet to run on this machine, by what's recorded on it."""
-    return not state.get("migrations") and "after_pulling" not in state
+def never_ran(local: Path) -> bool:
+    """@returns whether this is a machine Flight Deck has yet to run on: nothing recorded, and no
+    skills installed, as an installer run by hand leaves them. A record that can't be read is still
+    one, so its steps are listed again rather than lost."""
+    return not (local / "state" / "flight-deck.json").exists() and installed_checkout() is None
 
 
 def settle_new_machine(local: Path) -> None:
     """On a machine Flight Deck has never run on, count every step so far as done: they catch a
     machine up from how things were, and this one starts from how they are."""
-    if never_ran(machine_state(local)):
-        mark_done(local, todos(local))
-
-
-def mark_done(local: Path, finished: list[Todo]) -> None:
-    """Record steps as done on this machine, with when."""
-    state = machine_state(local)
-    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    done = state.setdefault("after_pulling", {})
-    for todo in finished:
-        done.setdefault(todo.id, now)
-    save_machine_state(local, state)
+    if never_ran(local):
+        record(local, "after_pulling", [todo.id for todo in todos(local)])
 
 
 def print_todos(left: list[Todo]) -> None:
@@ -1093,7 +1106,7 @@ def finish(names: list[str]) -> int:
         return 1
     finished = [todo for todo in known if any(todo in found for found in matched.values())]
     settle_new_machine(local)
-    mark_done(local, finished)
+    record(local, "after_pulling", [todo.id for todo in finished])
     left = open_todos(local)
     print(f"Marked done: {', '.join(todo.id for todo in finished)}")
     print(f"{len(left)} left: `flight-deck status` lists them" if left
