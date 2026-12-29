@@ -1788,7 +1788,8 @@ def configured_roles(config: dict, local: Path) -> list[Role]:
     boss = (config.get("flight_deck") or {}).get("air_boss")
     if boss:
         found.append(Role(boss.get("name", "air-boss"), "/fd-own flight-deck",
-                          state / "flight-deck" / "air-boss", Path(boss.get("launch_dir") or PUBLIC),
+                          state / "flight-deck" / "air-boss",
+                          Path(boss.get("launch_dir") or PUBLIC).expanduser(),
                           boss.get("harness") or default))
     prefixes = config.get("session_name_prefixes") or {}
     for project, entries in (config.get("project_roles") or {}).items():
