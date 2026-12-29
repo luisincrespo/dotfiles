@@ -30,13 +30,14 @@ class Session:
     name: str
     """The session's display name."""
     state: str
-    """Its recorded state: "working", "blocked" (waiting on the user), "done" or "stopped"."""
+    """What it's doing: "working", "blocked" (waiting on the user, for an answer or an approval),
+    "done" or "stopped"."""
     running_turn: bool
     """Whether a turn is in progress right now."""
     activity: str
     """Its one-line account of what it's doing, or "" when none is recorded."""
     question: str
-    """What it asked the user, when it's waiting on them, else ""."""
+    """What it asked the user, or needs approved, when it's waiting on them, else ""."""
     background_tasks: int
     """Background commands or monitors still running, whose completion wakes it."""
     looping: bool
@@ -127,11 +128,15 @@ def read_sessions() -> list[Session]:
             continue
         in_flight = state.get("inFlight") or {}
         ask = state.get("needsAsk") or {}
+        recorded = state.get("state") or row.get("state") or ""
+        # Its record still says "working" while a turn waits for an approval (seen on 2.1.358).
+        approval = row.get("status") == "waiting" or (
+            recorded == "working" and state.get("tempo") == "blocked")
         sessions.append(
             Session(
                 id=row["id"],
                 name=row.get("name") or row["id"],
-                state=state.get("state") or row.get("state") or "",
+                state="blocked" if approval else recorded,
                 running_turn=state.get("tempo") == "active",
                 activity=str(state.get("detail") or ""),
                 question=str(ask.get("text") or state.get("needs") or ""),

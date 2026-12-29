@@ -5,6 +5,7 @@ the project's short name (`session_name_prefixes`), as `fd-deliver` names its se
 Other. The Air Boss belongs to no project: the board shows it above them all.
 """
 
+import os
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -141,7 +142,9 @@ def table(value: object) -> dict:
 
 
 def folder_of(value: object) -> Optional[Path]:
-    return Path(value).expanduser() if isinstance(value, str) and value else None
+    """@returns the folder a config value names, or None when it names none. A `~name` for nobody
+    here stays as it is, a folder that isn't there."""
+    return Path(os.path.expanduser(value)) if isinstance(value, str) and value else None
 
 
 def place(strip: Strip, deck: Deck) -> tuple[Optional[Project], Optional[Owner]]:

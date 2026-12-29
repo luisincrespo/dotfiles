@@ -1788,7 +1788,8 @@ def configured_roles(config: dict, local: Path) -> list[Role]:
     boss = (config.get("flight_deck") or {}).get("air_boss")
     if boss:
         found.append(Role(boss.get("name", "air-boss"), "/fd-own flight-deck",
-                          state / "flight-deck" / "air-boss", Path(boss.get("launch_dir") or PUBLIC),
+                          state / "flight-deck" / "air-boss",
+                          folder_of(boss.get("launch_dir")) or PUBLIC,
                           boss.get("harness") or default))
     prefixes = config.get("session_name_prefixes") or {}
     for project, entries in (config.get("project_roles") or {}).items():
@@ -1796,12 +1797,17 @@ def configured_roles(config: dict, local: Path) -> list[Role]:
         harness = table(table(board.get("projects")).get(project)).get("harness") or default
         for key, entry in entries.items():
             command = f"/fd-own {short}" + ("" if key == "lead" else f" {key}") if short else ""
-            launch = entry.get("launch_dir")
             found.append(Role(entry.get("name", key), command,
                               state / project.replace(":", "-") / key,
-                              Path(launch).expanduser() if launch else None,
+                              folder_of(entry.get("launch_dir")),
                               entry.get("harness") or harness))
     return found
+
+
+def folder_of(value: Optional[str]) -> Optional[Path]:
+    """@returns the folder a config value names, or None without one. A `~name` for nobody here
+    stays as it is, a folder that isn't there."""
+    return Path(os.path.expanduser(value)) if value else None
 
 
 def table(value: object) -> dict:

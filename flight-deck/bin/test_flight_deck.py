@@ -839,6 +839,23 @@ class ResumeTest(unittest.TestCase):
         self.assertEqual(shown, {"air-boss": "claude", "lead": "codex", "tracking": "claude"})
         self.assertEqual(started, {**shown, "dashboards": "codex"})
 
+    def test_start_and_the_board_agree_on_the_folder_each_role_starts_in(self) -> None:
+        # Arrange
+        from flight_control.deck import read_deck
+        self.config["flight_deck"]["air_boss"]["launch_dir"] = "~/deck"
+        self.config["project_roles"] = {"linear:p1": {
+            "lead": {"launch_dir": "~/shop"}, "tracking": {}, "typo": {"launch_dir": "~nobody-here"}}}
+
+        # Act
+        started = {role.name: role.launch_dir for role in fd.configured_roles(self.config, self.local)}
+        deck = read_deck(self.config, self.local)
+        shown = {owner.name: owner.folder for owner in [deck.air_boss, *deck.projects[0].owners]}
+
+        # Assert
+        self.assertEqual(started, {"air-boss": Path.home() / "deck", "lead": Path.home() / "shop",
+                                   "tracking": None, "typo": Path("~nobody-here")})
+        self.assertEqual(shown, started)
+
     def test_with_no_harness_configured_every_role_resumes_on_claude_code_as_before(self) -> None:
         # Arrange
         self.notes("flight-deck", "air-boss")
