@@ -73,6 +73,18 @@ class CostTest(unittest.TestCase):
         self.assertIsNone(cost)
 
 
+    def test_a_model_is_priced_at_the_speed_another_ran_at_when_that_has_a_price(self) -> None:
+        # Arrange
+        prices = Prices(date(2026, 12, 25), {"model-b": RATES, "model-b (fast)": RATES})
+
+        # Act
+        names = [prices.at_speed_of("model-b", ran) for ran in (
+            "model-a", "model-a (fast)", "model-a (flex)")]
+
+        # Assert
+        self.assertEqual(names, ["model-b", "model-b (fast)", "model-b"])
+
+
 class LoadPricesTest(unittest.TestCase):
     def setUp(self) -> None:
         folder = tempfile.TemporaryDirectory()
@@ -120,6 +132,7 @@ class LoadPricesTest(unittest.TestCase):
         # Arrange
         models = {"model-0": {**RATES, "run_as": {"claude": "a"}},
                   "model-a": {**RATES, "run_as": {"claude": "a", "devin": "a-high"}},
+                  "model-a (fast)": {**RATES, "run_as": {"claude": "a"}},
                   "model-b": {**RATES, "long_prompt": {"over": 100, **RATES}}}
         self.path.write_text(json.dumps({"checked": "2026-12-25", "models": models}))
 

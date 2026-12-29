@@ -12,7 +12,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import trials  # noqa: E402
-from prices import Prices  # noqa: E402
+from prices import KINDS, Prices  # noqa: E402
+from codex_logs import CODEX  # noqa: E402
+from transcripts import CLAUDE_CODE, Usage  # noqa: E402
 from trials import Choice, PassEvidence, Review, ReviewCost  # noqa: E402
 
 TODAY = date(2026, 12, 27)
@@ -23,7 +25,7 @@ LONG_AGO = BEGAN - timedelta(days=29)
 DURING = BEGAN + timedelta(days=3)
 PRICES = Prices(TODAY, {
     "model-a": {}, "model-b1": {"run_as": {"claude": "b"}}, "model-b": {"run_as": {"claude": "b"}},
-    "model-c": {"run_as": {"claude": "c"}}, "model-other": {"run_as": {"codex": "other"}}})
+    "model-b (fast)": {}, "model-c": {"run_as": {"claude": "c"}}, "model-other": {"run_as": {"codex": "other"}}})
 """What a token costs isn't looked at here, only which models have a price and a name."""
 
 
@@ -122,6 +124,20 @@ class SuggestionTest(unittest.TestCase):
         self.assertIn("has a `run_as` for `claude`, so no cheaper one can be suggested", line)
         self.assertEqual(with_no_pass, "")
 
+    def test_each_harness_is_offered_its_own_models(self) -> None:
+        # Arrange
+        costs = {Review("ux", "model-a", f"session-{n}", DURING): ReviewCost(4, Counter(other=1))
+                 for n in range(5)}
+
+        # Act
+        line = self.suggest(evidence(costs, harness=CODEX))
+        none_to_offer = self.suggest(evidence(costs, harness=CODEX),
+                                     prices=Prices(TODAY, {"model-a": {}}))
+
+        # Assert
+        self.assertIn("Worth a trial on `other` (`model-other`) in Codex: over 28 days", line)
+        self.assertIn("has a `run_as` for `codex`", none_to_offer)
+
     def test_the_passes_it_can_suggest_are_the_ones_self_review_starts(self) -> None:
         # Act
         names = trials.checklist_passes()
@@ -158,7 +174,20 @@ class TrialsTest(unittest.TestCase):
         self.assertIn("| ux | b | 2026-12-13 | 5 → 3 | $4.00 → $2.00 | 1.5 → 0.7 | 0.5 → 0.5 | "
                       "over |", text)
         self.assertNotIn("| rollout |", text)
-        self.assertEqual(signals, "- The trial of `ux` is over: decide whether to keep it.")
+        self.assertEqual(signals, "- The trial of `ux` in Claude Code is over: decide whether to "
+                                  "keep it.")
+
+    def test_a_review_counts_at_whatever_speed_its_session_ran(self) -> None:
+        # Arrange
+        held = evidence(ran("ux", 3, 2, model="model-b (fast)", day=BEGAN),
+                        ran("ux", 1, 9, model="model-b (fast)", day=BEFORE))
+
+        # Act
+        text, signals = self.follow(held, {"ux": Choice("b", BEGAN)})
+
+        # Assert
+        self.assertIn("| 0 → 3 | – → $2.00 |", text)
+        self.assertNotIn("mostly not run", signals)
 
     def test_a_trial_ends_at_two_weeks_or_at_twenty_days_when_the_pass_hardly_ran(self) -> None:
         # Arrange
@@ -181,6 +210,20 @@ class TrialsTest(unittest.TestCase):
                 self.assertIn(f"| {state} |", text)
                 self.assertEqual("is over" in signals, over)
 
+    def test_a_trial_in_another_harness_says_so(self) -> None:
+        # Arrange
+        held = evidence(ran("ux", 3, 2, model="model-other"), harness=CODEX)
+
+        # Act
+        table, signals = self.follow(held, {"ux": Choice("other", BEGAN)})
+        _, unknown_there = self.follow(held, {"ux": Choice("b", BEGAN)})
+
+        # Assert
+        self.assertIn("## Model trials in Codex", table)
+        self.assertIn("| ux | other |", table)
+        self.assertIn("- The trial of `ux` in Codex is over", signals)
+        self.assertIn("`b` as its `run_as` for `codex`", unknown_there)
+
     def test_passes_tried_together_are_decided_together(self) -> None:
         # Arrange
         held = evidence(ran("ux", 3, 2, model="model-b"), logged=[("ux", "b", DURING, 1)] * 3)
@@ -192,7 +235,8 @@ class TrialsTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(at_two_weeks, "")
-        self.assertIn("The trial of `cost`, `ux` is over: decide whether to keep each.", at_the_end)
+        self.assertIn("The trial of `cost`, `ux` in Claude Code is over: decide whether to keep "
+                      "each.", at_the_end)
 
     def test_a_trial_that_cant_be_followed_doesnt_hold_up_the_rest(self) -> None:
         # Arrange
@@ -204,7 +248,7 @@ class TrialsTest(unittest.TestCase):
         _, with_none_followed = self.follow(held, {"cost": Choice("d", BEGAN)})
 
         # Assert
-        self.assertIn("The trial of `ux` is over", signals)
+        self.assertIn("The trial of `ux` in Claude Code is over", signals)
         self.assertNotIn("is over", with_none_followed)
 
     def test_a_review_that_used_two_models_counts_once(self) -> None:
@@ -231,8 +275,8 @@ class TrialsTest(unittest.TestCase):
         text, signals = self.follow(held, choices)
 
         # Assert
-        self.assertIn("The ux pass has mostly not run on `b` since its trial began: 4 reviews ran "
-                      "it on `model-a`, `model-x`.", signals)
+        self.assertIn("The ux pass has mostly not run on `b` since its trial in Claude Code began: "
+                      "4 reviews ran it on `model-a`, `model-x`.", signals)
         self.assertNotIn("The cost pass", signals)
         self.assertNotIn("The rollout pass", signals)
         self.assertIn("| ux | b | 2026-12-13 | 0 → 2 | – → $2.00 | – → – | – → – |", text)
@@ -258,8 +302,8 @@ class TrialsTest(unittest.TestCase):
 
         # Assert
         self.assertIn("| can't tell |", text)
-        self.assertRegex(signals, r"^- The trial of `ux` can't be followed: no model in `.*` has "
-                                  r"`d` as its `run_as` for `claude`\.$")
+        self.assertRegex(signals, r"^- The trial of `ux` in Claude Code can't be followed: no model "
+                                  r"in `.*` has `d` as its `run_as` for `claude`\.$")
 
     def test_nothing_is_suggested_while_something_is_tried_or_unreadable(self) -> None:
         # Arrange
@@ -292,6 +336,23 @@ class EvidenceTest(unittest.TestCase):
         self.assertEqual(with_trials, NOW - timedelta(days=48))
         self.assertEqual(without, NOW - timedelta(days=28))
 
+    def test_the_same_tokens_are_priced_elsewhere_at_the_speed_they_ran(self) -> None:
+        # Arrange
+        def rates(output: float, **more: object) -> dict:
+            return {**dict.fromkeys(KINDS, 0), "output": output, **more}
+
+        prices = Prices(TODAY, {"model-a (fast)": rates(20), "model-b (fast)": rates(4),
+                                "model-b": rates(2, run_as={"claude": "b"}),
+                                "model-c": rates(1, run_as={"claude": "c"})})
+        held, review = PassEvidence(NOW), Review("ux", "model-a (fast)", "session", TODAY)
+
+        # Act
+        held.add_response(review, Usage(response_id="1", model="model-a (fast)", skill="", at=NOW,
+                                        output_tokens=1_000_000), prices)
+
+        # Assert
+        self.assertEqual(held.reviews[review], ReviewCost(20, Counter(b=4, c=1)))
+
     def test_a_pass_is_told_from_the_other_files_beside_it(self) -> None:
         # Arrange
         files = {"fd-self-review/passes/ux.md": "ux",
@@ -314,7 +375,7 @@ class LoadChoicesTest(unittest.TestCase):
 
     def load(self, held: object) -> tuple:
         self.config.write_text(json.dumps({"pass_models": held}))
-        return trials.load_choices(self.config)
+        return trials.load_choices(CLAUDE_CODE, self.config)
 
     def test_what_the_user_agreed_to_in_this_harness_is_read(self) -> None:
         # Act
@@ -322,17 +383,19 @@ class LoadChoicesTest(unittest.TestCase):
             "claude": {"ux": {"model": "b", "trial_since": "2026-12-13"},
                        "stack/react": {"model": "b"}, "cost": False},
             "codex": {"ux": False, "rollout": {"model": "other"}}})
+        in_codex, _ = trials.load_choices(CODEX, self.config)
 
         # Assert
         self.assertEqual(choices, {"ux": Choice("b", date(2026, 12, 13)), "react": Choice("b"),
                                    "cost": Choice()})
+        self.assertEqual(in_codex, {"ux": Choice(), "rollout": Choice("other")})
         self.assertEqual(problem, "")
 
     def test_no_file_or_no_entry_is_no_choice(self) -> None:
         # Act
-        without_file = trials.load_choices(self.config)
+        without_file = trials.load_choices(CLAUDE_CODE, self.config)
         self.config.write_text("{}")
-        without_entry = trials.load_choices(self.config)
+        without_entry = trials.load_choices(CLAUDE_CODE, self.config)
         only_in_another = self.load({"codex": {"ux": False}})
 
         # Assert
@@ -363,7 +426,7 @@ class LoadChoicesTest(unittest.TestCase):
         _, not_by_harness = self.load({"ux": False})
         _, not_a_harness = self.load({"claude": {}, "claude-code": {"ux": False}})
         self.config.write_text("{")
-        _, not_json = trials.load_choices(self.config)
+        _, not_json = trials.load_choices(CLAUDE_CODE, self.config)
 
         # Assert
         self.assertEqual(not_an_object, "it isn't an object for each harness")

@@ -19,9 +19,16 @@ import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Mapping
 
 RUN_LOG = Path.home() / ".agents" / "local" / "state" / "run-log.jsonl"
 CATCHERS = ("user", "reviewer", "ci", "self")
+
+
+SESSION_IDS = {"codex": ("CODEX_SESSION_ID", "CODEX_THREAD_ID"),
+               "claude": ("CLAUDE_CODE_SESSION_ID",)}
+"""What each harness calls the session's id in the environment of the commands it runs, by its
+folder in Flight Deck's `tools/`."""
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -53,17 +60,32 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return args
 
 
-def run_line(args: argparse.Namespace, at: datetime, session: str) -> dict:
+def running_in(env: Mapping[str, str]) -> tuple[str, str]:
+    """Say what the run is in.
+
+    @param env: the environment.
+    @returns the harness, by its folder in Flight Deck's `tools/`, and the session's id; both ""
+        in a harness that doesn't say, or in one started from another, whose id it passes on.
+    """
+    ids = {harness: next(filter(None, map(env.get, names)), "")
+           for harness, names in SESSION_IDS.items()}
+    found = [(harness, id) for harness, id in ids.items() if id]
+    return found[0] if len(found) == 1 else ("", "")
+
+
+def run_line(args: argparse.Namespace, at: datetime, harness: str, session: str) -> dict:
     """Build the log line for one run.
 
     @param args: the parsed command line.
     @param at: when the run ended.
-    @param session: the session's id, or "" outside Claude Code.
+    @param harness: the harness it's in, or "" when that can't be told.
+    @param session: the session's id, or "" when that can't be told.
     @returns the line, ready to serialise.
     """
     return {
         "at": at.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "skill": args.skill,
+        "harness": harness,
         "session": session,
         "repo": args.repo,
         "target": args.target,
@@ -81,9 +103,7 @@ def main(argv: list[str]) -> int:
     @param argv: the arguments, without the program name.
     @returns the exit status.
     """
-    line = run_line(
-        parse_args(argv), datetime.now(timezone.utc), os.environ.get("CLAUDE_CODE_SESSION_ID", "")
-    )
+    line = run_line(parse_args(argv), datetime.now(timezone.utc), *running_in(os.environ))
     RUN_LOG.parent.mkdir(parents=True, exist_ok=True)
     with RUN_LOG.open("a", encoding="utf-8") as log:
         log.write(json.dumps(line, ensure_ascii=False) + "\n")

@@ -5,7 +5,7 @@ description: >-
   where the tokens go, what each model costs in sessions and in their subagents, which rules change
   what a run does, what slips past the checks meant to catch it, and which review passes keep their
   findings. Reads the run log every skill writes at the end of a run, the review pass log and the
-  session transcripts, then says what's worth acting on. Use for "how am I using my skills", "what's
+  sessions' own logs, then says what's worth acting on. Use for "how am I using my skills", "what's
   worth improving", "which rules earn their keep", "what do my subagents cost", before trimming a
   skill, or weekly from fd-maintain. Suggests review passes to try on a cheaper model, and follows
   each trial the user agrees to until they keep it or go back. Also lists the live sessions working from an outdated copy of a
@@ -31,6 +31,7 @@ The skill's own folder is the base dir for the paths below.
 | `~/.agents/local/state/run-log.jsonl` | each skill, at the end of a run (`../fd-refs/run-log.md`) | the rules that changed what a run did, and what slipped past |
 | `~/.agents/local/state/review-passes.jsonl` | `fd-self-review` | which review passes applied, what each raised and kept |
 | Claude Code transcripts | the harness | how often each skill ran, in how many sessions, the tokens spent under it, and which model wrote each response, in a session or a subagent |
+| Codex's logs | the harness | which model wrote each response, in a session or a subagent, and the tokens it used; not which skill it was for |
 | local config's `pass_models` | you, on the user's word (*Model trials*) | the model each review pass runs on, and which are being tried |
 | `~/.agents/local/state/model-prices.json` | you, from each vendor's price page (*Prices*) | what those tokens cost |
 | the history of Flight Deck and its companion | `fd-land`, `fd-maintain` | lessons and trims landed per skill |
@@ -57,9 +58,14 @@ wrong, so a report never goes into Flight Deck or its companion, a commit or a P
    - **Where the money goes.** Bounded work (exploring code, a review pass that checks a list) that
      takes a large share on the dearest model is a candidate for a cheaper one; finding bugs,
      security and architecture are not. The report can't say a cheaper model would do as well, so
-     propose a trial, never the switch itself; for a review pass, *Model trials* runs one. A subagent counts as a review pass when its prompt
-     says to apply the pass's file; one named only by its type can be any work, security and
-     simplify reviews included, so read its costliest before judging the row.
+     propose a trial, never the switch itself; for a review pass, *Model trials* runs one. A
+     subagent counts as a review pass when its prompt says to apply the pass's file; one named only
+     by its type can be any work, security and simplify reviews included, so read its costliest
+     before judging the row. In Codex the name the subagent was given says which pass it ran, or its
+     prompt where the log shows it.
+   - **Logs that couldn't be read.** Each harness's logs are its own, and an update can change
+     them: the costs are too low until `codex_logs.py` knows the new form. Read one of those logs,
+     and send the Air Boss what changed as `../fd-refs/self-educate.md` says.
    - **A skill that runs but doesn't log** is a gap in the evidence, not a finding about the skill:
      fix the logging first.
 3. Route each fix as `../fd-refs/self-educate.md` says, and say which you made. A cut goes
@@ -91,9 +97,9 @@ time:
    lacks the model.
 
 A trial changes the one harness it's for: each has models of its own, and starts them by names of
-its own. Costs can only be read from Claude Code's transcripts so far, so trials are suggested and
-followed there alone. An entry the user asks for under another harness is followed when a review
-runs in it, but no report compares it.
+its own. Costs can be read in Claude Code and Codex, so trials are suggested and followed in each of
+the two, apart from the other. An entry the user asks for under a third harness is followed when a
+review runs in it, but no report compares it.
 
 Between the two questions, a running trial isn't worth a line. Say what you wrote each time, and how
 to undo it: without its entry, a pass runs on the session's model and can be suggested again. The
@@ -106,22 +112,26 @@ Flight Deck holds no model ids and no prices, since both change as models ship. 
 names a model with no price, or says the prices are old, look each one up on its vendor's own price
 page, never from memory, write it to `~/.agents/local/state/model-prices.json` in the form
 `prices.py`'s docstring gives, and run the report again. Set `checked` to today only once every model
-in the file has been looked up again. A name ending in " (fast)" is that model in fast mode, which
-has prices of its own.
+in the file has been looked up again. A name ending in " (fast)", or another speed, is that model at
+that speed, which has prices of its own: give it an entry beside the standard one, without a
+`run_as`.
 
-When no model there has a `run_as` for Claude Code, or a new one ships, add each model Claude Code
-can start a subagent on, whether or not anything has run on it, with the name it starts it by under
-`claude` in `run_as`: only those can be suggested for a trial. When the report then names such a
-model by another id, one with a date at the end for instance, rename its entry to that.
+When no model there has a `run_as` for a harness the report covers, or a new one ships, add each
+model the harness can start a subagent on, whether or not anything has run on it, with the name it
+starts it by under the harness's folder (`claude`, `codex`) in `run_as`: only those can be suggested
+for a trial. `codex debug models` lists Codex's, by their own ids: take the `slug` of each whose
+`visibility` is `list`. When the report then names such a model by another id, one with a date at the
+end for instance, rename its entry to that.
 
 On `fd-maintain`'s watch nobody may be there to allow a web page, and only the price page of Claude
-Code's own models is allowed in advance. When another is needed, name the models in the round's
-summary instead.
+Code's own models is allowed in advance. When another is needed, or Codex's list, name the models in
+the round's summary instead.
 
 The costs are list prices, so they compare one kind of work with another; a subscription or a
-negotiated rate bills something else. They cover Claude Code's transcripts only: a second opinion
-run through another tool's command, sessions on other harnesses, and tokens a second model used
-inside a response (an advisor, or a model that declined before a fallback) aren't in them.
+negotiated rate bills something else. They cover Claude Code's transcripts and Codex's logs: a
+second opinion run with `codex exec` counts as a Codex session, while one run through another tool,
+sessions on other harnesses, and tokens a second model used inside a response (an advisor, or a
+model that declined before a fallback) aren't in them.
 
 ## Sessions on an old copy
 
