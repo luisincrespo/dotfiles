@@ -19,8 +19,9 @@ wrote, which differ:
 
 import os
 import re
+import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator, Optional
 
@@ -33,11 +34,13 @@ COMPRESSED = ".jsonl.zst"
 """How a log ends once Codex has compressed it, which nothing here can open."""
 _MARKERS = ('"session_meta"', '"turn_context"', '"task_started"', '"task_complete"',
             '"turn_aborted"', '"thread_settings_applied"', '"token_usage_record"',
-            '"token_count"', '"user"', '"assistant"', '_call"')
+            '"token_count"', '"user"', '"assistant"', '_call"', '_call_output"')
 """Substrings a line must contain to be worth parsing."""
 _TASK_NAME = re.compile(r"(?:^|/)pass_([a-z0-9_]+?)(?:_\d+)?$")
 """What `fd-self-review` names a subagent that runs a pass: `pass_customer_data`, with a number
 after it when the session has started that pass before."""
+_STILL_GOING = timedelta(hours=1)
+"""How long after a log was last written to its last turn can still be going."""
 _STANDARD_SPEEDS = {None, "", "auto", "default"}
 
 
@@ -90,6 +93,8 @@ def read_log(path: Path) -> Log:
                 reader.take(record)
             except (AttributeError, KeyError, TypeError, ValueError):
                 reader.lost = True  # a form this doesn't know
+        if time.time() - path.stat().st_mtime > _STILL_GOING.total_seconds():
+            reader.end_turn()  # cut off, or ended in a form this doesn't know
         lost = reader.lost or (not reader.own and path.stat().st_size > 0)
     except OSError:
         return Log(path.stem, unread="that couldn't be opened")
@@ -124,9 +129,10 @@ class _Reader:
 
     def _start_turn(self, turn: str) -> None:
         self._turn = turn
-        self._on_model = self._answered = self._counted = self._recorded = False
+        self._on_model = self._answered = self._replied = False
+        self._counted = self._recorded = False
 
-    def _end_turn(self) -> None:
+    def end_turn(self) -> None:
         """Note when the turn that's over got an answer whose tokens nothing gave. One still going
         proves nothing: older versions write the tokens once the commands an answer runs end."""
         self.lost = self.lost or (self._answered and not self._counted)
@@ -144,14 +150,14 @@ class _Reader:
                 self.started = _start(self.own)
         elif kind in ("task_started", "turn_context"):
             if held.get("turn_id") != self._turn:
-                self._end_turn()
+                self.end_turn()
                 self._start_turn(held.get("turn_id"))
             if kind == "turn_context":
                 self._on_model, self._model = True, held.get("model")
         elif kind == "task_complete":
-            self._end_turn()
+            self.end_turn()
         elif kind == "turn_aborted":
-            self._answered = False  # cut off before Codex heard what it used
+            self._answered = False  # its last answer, cut off before Codex heard what it used
         elif kind == "thread_settings_applied":
             # A fork's own comes amid the turns copied from its parent, and says whose it is.
             if held.get("thread_id") in (None, self.own.get("id")):
@@ -174,7 +180,11 @@ class _Reader:
             return
         if item.get("role") == "user" and not self.responses:
             self.asked += _texts(item)
+        elif item["type"].endswith("_call_output"):
+            self._replied = True
         elif item.get("role") == "assistant" or item["type"].endswith("_call"):
+            if self._replied:
+                self.end_turn()  # the answer that was replied to is over, if the turn isn't
             self._answered = self._on_model
 
     def _take_usage(self, held: dict, used: dict, record: dict) -> None:

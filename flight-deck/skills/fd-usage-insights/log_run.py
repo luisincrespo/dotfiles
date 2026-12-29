@@ -28,8 +28,7 @@ CATCHERS = ("user", "reviewer", "ci", "self")
 SESSION_IDS = {"codex": ("CODEX_SESSION_ID", "CODEX_THREAD_ID"),
                "claude": ("CLAUDE_CODE_SESSION_ID",)}
 """What each harness calls the session's id in the environment of the commands it runs, by its
-folder in Flight Deck's `tools/`. Codex comes first: started from Claude Code, for a second opinion
-for instance, it passes on Claude Code's too."""
+folder in Flight Deck's `tools/`."""
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -66,10 +65,12 @@ def running_in(env: Mapping[str, str]) -> tuple[str, str]:
 
     @param env: the environment.
     @returns the harness, by its folder in Flight Deck's `tools/`, and the session's id; both ""
-        in a harness that doesn't say.
+        in a harness that doesn't say, or in one started from another, whose id it passes on.
     """
-    return next(((harness, env[name]) for harness, names in SESSION_IDS.items() for name in names
-                 if env.get(name)), ("", ""))
+    ids = {harness: next(filter(None, map(env.get, names)), "")
+           for harness, names in SESSION_IDS.items()}
+    found = [(harness, id) for harness, id in ids.items() if id]
+    return found[0] if len(found) == 1 else ("", "")
 
 
 def run_line(args: argparse.Namespace, at: datetime, harness: str, session: str) -> dict:

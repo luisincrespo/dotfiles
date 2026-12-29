@@ -26,7 +26,7 @@ class LogRunTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(told, [("claude", "c"), ("codex", "thread"), ("codex", "session"),
-                                ("codex", "session"), ("", ""), ("", "")])
+                                ("", ""), ("", ""), ("", "")])
 
     def test_a_run_is_added_to_the_log(self) -> None:
         # Arrange

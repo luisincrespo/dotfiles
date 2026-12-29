@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -60,6 +61,11 @@ def used(tokens: int) -> dict:
     """@returns what a response that read that many tokens and wrote a tenth used, as logged."""
     return {"input_tokens": tokens, "cached_input_tokens": 0, "output_tokens": tokens // 10,
             "reasoning_output_tokens": 1, "total_tokens": tokens + tokens // 10}
+
+
+def replied() -> dict:
+    """@returns what the command a model called gave back."""
+    return record("response_item", type="function_call_output", output="hi")
 
 
 def said() -> dict:
@@ -293,6 +299,9 @@ class UnreadTest(CodexLogsTest):
         logs = {
             "a call": [turn(), called(), unknown, done()],
             "a message": [turn(), said(), done()],
+            "an answer before one that was cut off": [
+                turn(), called(), replied(), called(), record("event_msg", type="turn_aborted")],
+            "an answer before one still coming": [turn(), called(), replied(), said()],
             "a turn after one that was read": [
                 turn(), said(), recorded("1", 1000), done(), turn(id=NEXT_TURN), said(), done()],
             "a turn before one that was read": [
@@ -318,7 +327,8 @@ class UnreadTest(CodexLogsTest):
         # Arrange
         cut_off = record("event_msg", type="turn_aborted")
         logs = {"not answered yet": [turn(), asked("Hi")],
-                "still running the command it called": [turn(), called()],
+                "still running the commands it called": [turn(), said(), called(), called()],
+                "answering again": [turn(), called(), replied(), counted(1000, 1000), called()],
                 "stopped before the tokens came": [turn(), said(), cut_off, turn(id=NEXT_TURN)],
                 "holds the answer of the review it started": [asked("Review"), said(), done()]}
         for why, records in logs.items():
@@ -329,6 +339,21 @@ class UnreadTest(CodexLogsTest):
 
                 # Assert
                 self.assertEqual(log.unread, "")
+
+    def test_a_turn_that_was_never_ended_is_over_once_its_log_is_left_alone(self) -> None:
+        # Arrange
+        records = [header(), turn(), said()]
+        path = self.home / "rollout-1.jsonl"
+        unread = {}
+        for minutes in (50, 70):
+            self.read(*records)
+            os.utime(path, (time.time() - minutes * 60,) * 2)
+
+            # Act
+            unread[minutes] = codex_logs.read_log(path).unread
+
+        # Assert
+        self.assertEqual(unread, {50: "", 70: "begun on version 0.180.0"})
 
     def test_a_record_in_a_form_not_known_costs_only_what_it_held(self) -> None:
         # Arrange
