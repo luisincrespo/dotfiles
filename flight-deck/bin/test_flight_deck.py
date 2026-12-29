@@ -843,7 +843,8 @@ class ResumeTest(unittest.TestCase):
         # Arrange
         from flight_control.deck import read_deck
         self.config["flight_deck"]["air_boss"]["launch_dir"] = "~/deck"
-        self.config["project_roles"] = {"linear:p1": {"lead": {"launch_dir": "~/shop"}, "tracking": {}}}
+        self.config["project_roles"] = {"linear:p1": {
+            "lead": {"launch_dir": "~/shop"}, "tracking": {}, "typo": {"launch_dir": "~nobody-here"}}}
 
         # Act
         started = {role.name: role.launch_dir for role in fd.configured_roles(self.config, self.local)}
@@ -852,7 +853,7 @@ class ResumeTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(started, {"air-boss": Path.home() / "deck", "lead": Path.home() / "shop",
-                                   "tracking": None})
+                                   "tracking": None, "typo": Path("~nobody-here")})
         self.assertEqual(shown, started)
 
     def test_with_no_harness_configured_every_role_resumes_on_claude_code_as_before(self) -> None:
