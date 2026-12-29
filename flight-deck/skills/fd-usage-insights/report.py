@@ -25,7 +25,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Iterable, Iterator, Optional
 
-from codex_logs import CODEX, logs_written_since, read_log as read_codex_log
+from codex_logs import CODEX, CODEX_DIR, logs_written_since, read_log as read_codex_log
 from log_run import RUN_LOG
 from prices import PRICES, Prices, load_prices
 from transcripts import (
@@ -261,7 +261,9 @@ def main(argv: list[str]) -> int:
     ours = our_skills(repos)
     name = renamed(ours)
     prices = load_prices()
-    agreed = {harness: load_choices(harness) for harness in (CLAUDE_CODE, CODEX)}
+    # Local config can be shared between machines, so it can hold a trial Codex runs on another.
+    agreed = {CLAUDE_CODE: load_choices(CLAUDE_CODE),
+              CODEX: load_choices(CODEX) if CODEX_DIR.is_dir() else ({}, "")}
     evidence = {harness: PassEvidence(evidence_since(choices, until), harness=harness)
                 for harness, (choices, _) in agreed.items()}
     activity, in_claude_code = scan_transcripts(since, name, prices, evidence[CLAUDE_CODE])
@@ -389,8 +391,9 @@ def entry_time(value: object) -> Optional[datetime]:
 def add_logs(evidence: PassEvidence, runs: list[dict], passes: list[dict]) -> None:
     """Add what the logs say of the review passes to one harness's evidence on them. Reviews of
     other people's PRs are left out: what they keep is what went out as a comment, which is another
-    measure. So are other harnesses' reviews; a line from before the log named the harness is Claude
-    Code's. The run log doesn't name it, so a miss counts in every harness.
+    measure. So are other harnesses' reviews and misses. In a line from before the logs named the
+    harness, a review is Claude Code's, and so is a miss with a session; one without can be any
+    harness's, so it counts in each.
 
     @param evidence: the evidence, which says how far back to go.
     @param runs: all the run log's entries.
@@ -406,6 +409,9 @@ def add_logs(evidence: PassEvidence, runs: list[dict], passes: list[dict]) -> No
                                     entry["_at"].date(), count_of(result.get("kept"))))
     for run in runs:
         if run.get("skill") == "fd-pr-review" or run["_at"] < evidence.since:
+            continue
+        harness = run.get("harness") or (CLAUDE_CODE.folder if run.get("session") else "")
+        if harness not in ("", evidence.harness.folder):
             continue
         for miss in run.get("misses", []):
             missed_by = pass_of(current_file(miss.get("should_have", "")))
@@ -469,24 +475,23 @@ def scan_codex(
     @returns what each piece of work used, and what to look at: the logs that couldn't be read.
     """
     tally = Tally(since, prices, evidence)
-    in_window = 0
-    unread: Counter = Counter()
     # By name is by when each began, so a session comes before what was forked from it.
-    for path in sorted(logs_written_since(tally.earliest), key=lambda path: path.name):
+    paths = sorted(logs_written_since(tally.earliest), key=lambda path: path.name)
+    unread: Counter = Counter()
+    for path in paths:
         log = read_codex_log(path)
-        if path.stat().st_mtime >= since.timestamp():
-            in_window += 1
+        if log.unread:
             unread[log.unread] += 1
         run = Run(path.stem, log.session, log.subagent)
         for usage in log.responses:
             tally.add(run, usage)
-    del unread[""]
     if not unread:
         return tally.spending, []
     reasons = ", ".join(f"{count} {reason}" for reason, count in sorted(unread.items()))
     return tally.spending, [
-        f"- {sum(unread.values())} of {in_window} {CODEX.name} logs couldn't be read in full, so "
-        f"some of what they cost isn't counted ({reasons}): teach `codex_logs.py` their form."]
+        f"- {sum(unread.values())} of {len(paths)} {CODEX.name} logs since "
+        f"{tally.earliest:%Y-%m-%d} couldn't be read in full, so some of what they cost isn't "
+        f"counted, here or in a trial ({reasons}): teach `codex_logs.py` their form."]
 
 
 def skill_edits(repos: Iterable[Path], since: datetime) -> dict[str, Counter]:

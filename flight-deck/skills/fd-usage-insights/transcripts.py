@@ -110,9 +110,10 @@ class Subagent:
     kind: str
     """Its type, as the harness names it."""
     description: str
-    """The few words the session gave it, or "" when the harness kept none."""
+    """The few words the session gave it, else the name the harness did, or "" when it kept neither."""
     passes: tuple[str, ...]
-    """The files of `fd-self-review`'s `passes/` its prompt says to apply, without the extension."""
+    """The files of `fd-self-review`'s `passes/` its prompt says to apply, or its name does, without
+    the extension."""
 
 
 def transcript_of(session_id: str) -> Optional[Path]:

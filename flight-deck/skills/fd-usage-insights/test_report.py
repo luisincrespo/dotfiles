@@ -400,9 +400,12 @@ class ModelTrialTest(TranscriptsTest):
                   {"_at": at, "skill": "fd-pr-review", "passes": ux}]
         misses = [{"should_have": f"fd-self-review/passes/{name}.md"} for name in (
             "ux", "personal-conventions/react")]
+        by_harness = [{"_at": at, "harness": harness, "session": session, "misses": [
+            {"should_have": f"fd-self-review/passes/{name}.md"}]} for harness, session, name in (
+                ("claude", "s", "cost"), ("codex", "s", "rollout"), ("", "s", "observability"))]
         runs = [{"_at": old, "misses": misses},
                 {"_at": at, "skill": "fd-deliver", "misses": misses},
-                {"_at": at, "skill": "fd-pr-review", "misses": misses}]
+                {"_at": at, "skill": "fd-pr-review", "misses": misses}, *by_harness]
         held, in_codex = PassEvidence(SINCE), PassEvidence(SINCE, harness=CODEX)
 
         # Act
@@ -413,10 +416,11 @@ class ModelTrialTest(TranscriptsTest):
         self.assertEqual(held.logged, [("architecture", "", at.date(), 2),
                                        ("react", "b", at.date(), 1),
                                        ("cost", "", at.date(), 2)])
-        self.assertEqual(held.misses, [("ux", at.date())])
+        self.assertEqual(held.misses, [(name, at.date()) for name in (
+            "ux", "cost", "observability")])
         self.assertEqual(in_codex.logged, [("architecture", "", at.date(), 2),
                                            ("react", "b", at.date(), 1)])
-        self.assertEqual(in_codex.misses, held.misses)
+        self.assertEqual(in_codex.misses, [("ux", at.date()), ("rollout", at.date())])
 
     def test_a_trial_shows_in_a_whole_report_but_not_in_one_on_a_skill(self) -> None:
         # Arrange
@@ -482,7 +486,8 @@ class CodexTest(unittest.TestCase):
             {"timestamp": at, "type": "response_item", "payload": {"type": "function_call"}},
             *({"timestamp": at, "type": "token_usage_record", "payload": {
                 "response_id": id, "model": model, "usage": {"output_tokens": millions * 10**6}}}
-              for id, millions, model in responses)])
+              for id, millions, model in responses),
+            {"timestamp": at, "type": "event_msg", "payload": {"type": "task_complete"}}])
         os.utime(path, (NOW.timestamp(),) * 2)
         return path
 
@@ -551,14 +556,17 @@ class CodexTest(unittest.TestCase):
         os.utime(compressed, (NOW.timestamp(),) * 2)
         before = (SINCE - timedelta(hours=1)).timestamp()
         os.utime(self.log("5", cli="9.1"), (before, before))
+        longer_ago = (SINCE - timedelta(days=29)).timestamp()
+        os.utime(self.log("6", cli="9.1"), (longer_ago, longer_ago))
         held = PassEvidence(SINCE - timedelta(days=28), harness=CODEX)
 
         # Act
         whole, on_a_skill = self.report(held), self.report(held, only="fd-land")
 
         # Assert
-        self.assertIn("- 3 of 4 Codex logs couldn't be read in full, so some of what they cost "
-                      "isn't counted (1 compressed, 2 from version 9.1)", whole)
+        self.assertIn("- 4 of 5 Codex logs since 2026-11-20 couldn't be read in full, so some of "
+                      "what they cost isn't counted, here or in a trial (3 begun on version 9.1, "
+                      "1 compressed)", whole)
         self.assertNotIn("couldn't be read", on_a_skill)
 
     def test_a_run_of_the_report_covers_both_harnesses(self) -> None:
@@ -570,23 +578,28 @@ class CodexTest(unittest.TestCase):
         now = datetime.now(timezone.utc)
         trial = {"ux": {"model": "b", "trial_since": now.date().isoformat()}}
         path.write_text(path.read_text().replace("2026-12-24T12:00:00Z", now.isoformat()))
-        env = {**os.environ, "HOME": str(self.home / "home"), "CODEX_HOME": str(self.home),
+        env = {**os.environ, "HOME": str(self.home / "home"),
                "CLAUDE_CONFIG_DIR": str(self.home / "none")}
 
         # Act
         texts = []
-        for agreed in ({"claude": trial, "codex": trial}, {"nowhere": {}}):
+        both = {"claude": trial, "codex": trial}
+        for agreed, codex in ((both, self.home), ({"nowhere": {}}, self.home),
+                              (both, self.home / "none")):
             config.write_text(json.dumps({"pass_models": agreed}))
+            env["CODEX_HOME"] = str(codex)
             texts.append(subprocess.run([sys.executable, report.__file__], env=env, text=True,
                                         capture_output=True, check=True).stdout)
 
         # Assert
-        followed, cant_be_read = texts
+        followed, cant_be_read, codex_is_elsewhere = texts
         self.assertIn("## What each model cost in Codex", followed)
         self.assertIn("- `model-a` has no price", followed)
         self.assertIn("## Model trials in Claude Code", followed)
         self.assertIn("## Model trials in Codex", followed)
         self.assertEqual(cant_be_read.count("`pass_models` in"), 1)
+        self.assertIn("## Model trials in Claude Code", codex_is_elsewhere)
+        self.assertNotIn("Codex", codex_is_elsewhere)
 
 
 class PassBriefTest(unittest.TestCase):

@@ -12,9 +12,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import trials  # noqa: E402
-from prices import Prices  # noqa: E402
+from prices import KINDS, Prices  # noqa: E402
 from codex_logs import CODEX  # noqa: E402
-from transcripts import CLAUDE_CODE  # noqa: E402
+from transcripts import CLAUDE_CODE, Usage  # noqa: E402
 from trials import Choice, PassEvidence, Review, ReviewCost  # noqa: E402
 
 TODAY = date(2026, 12, 27)
@@ -25,7 +25,7 @@ LONG_AGO = BEGAN - timedelta(days=29)
 DURING = BEGAN + timedelta(days=3)
 PRICES = Prices(TODAY, {
     "model-a": {}, "model-b1": {"run_as": {"claude": "b"}}, "model-b": {"run_as": {"claude": "b"}},
-    "model-c": {"run_as": {"claude": "c"}}, "model-other": {"run_as": {"codex": "other"}}})
+    "model-b (fast)": {}, "model-c": {"run_as": {"claude": "c"}}, "model-other": {"run_as": {"codex": "other"}}})
 """What a token costs isn't looked at here, only which models have a price and a name."""
 
 
@@ -177,6 +177,18 @@ class TrialsTest(unittest.TestCase):
         self.assertEqual(signals, "- The trial of `ux` in Claude Code is over: decide whether to "
                                   "keep it.")
 
+    def test_a_review_counts_at_whatever_speed_its_session_ran(self) -> None:
+        # Arrange
+        held = evidence(ran("ux", 3, 2, model="model-b (fast)", day=BEGAN),
+                        ran("ux", 1, 9, model="model-b (fast)", day=BEFORE))
+
+        # Act
+        text, signals = self.follow(held, {"ux": Choice("b", BEGAN)})
+
+        # Assert
+        self.assertIn("| 0 → 3 | – → $2.00 |", text)
+        self.assertNotIn("mostly not run", signals)
+
     def test_a_trial_ends_at_two_weeks_or_at_twenty_days_when_the_pass_hardly_ran(self) -> None:
         # Arrange
         def tried(runs: int, logged: int) -> PassEvidence:
@@ -323,6 +335,23 @@ class EvidenceTest(unittest.TestCase):
         # Assert
         self.assertEqual(with_trials, NOW - timedelta(days=48))
         self.assertEqual(without, NOW - timedelta(days=28))
+
+    def test_the_same_tokens_are_priced_elsewhere_at_the_speed_they_ran(self) -> None:
+        # Arrange
+        def rates(output: float, **more: object) -> dict:
+            return {**dict.fromkeys(KINDS, 0), "output": output, **more}
+
+        prices = Prices(TODAY, {"model-a (fast)": rates(20), "model-b (fast)": rates(4),
+                                "model-b": rates(2, run_as={"claude": "b"}),
+                                "model-c": rates(1, run_as={"claude": "c"})})
+        held, review = PassEvidence(NOW), Review("ux", "model-a (fast)", "session", TODAY)
+
+        # Act
+        held.add_response(review, Usage(response_id="1", model="model-a (fast)", skill="", at=NOW,
+                                        output_tokens=1_000_000), prices)
+
+        # Assert
+        self.assertEqual(held.reviews[review], ReviewCost(20, Counter(b=4, c=1)))
 
     def test_a_pass_is_told_from_the_other_files_beside_it(self) -> None:
         # Arrange

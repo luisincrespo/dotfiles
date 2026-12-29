@@ -58,10 +58,11 @@ wrong, so a report never goes into Flight Deck or its companion, a commit or a P
    - **Where the money goes.** Bounded work (exploring code, a review pass that checks a list) that
      takes a large share on the dearest model is a candidate for a cheaper one; finding bugs,
      security and architecture are not. The report can't say a cheaper model would do as well, so
-     propose a trial, never the switch itself; for a review pass, *Model trials* runs one. A subagent counts as a review pass when its prompt
-     says to apply the pass's file; one named only by its type can be any work, security and
-     simplify reviews included, so read its costliest before judging the row. In Codex the name
-     the subagent was given says which pass it ran, or its prompt where the log shows it.
+     propose a trial, never the switch itself; for a review pass, *Model trials* runs one. A
+     subagent counts as a review pass when its prompt says to apply the pass's file; one named only
+     by its type can be any work, security and simplify reviews included, so read its costliest
+     before judging the row. In Codex the name the subagent was given says which pass it ran, or its
+     prompt where the log shows it.
    - **Logs that couldn't be read.** Each harness's logs are its own, and an update can change
      them: the costs are too low until `codex_logs.py` knows the new form. Read one of those logs,
      and send the Air Boss what changed as `../fd-refs/self-educate.md` says.
@@ -111,18 +112,20 @@ Flight Deck holds no model ids and no prices, since both change as models ship. 
 names a model with no price, or says the prices are old, look each one up on its vendor's own price
 page, never from memory, write it to `~/.agents/local/state/model-prices.json` in the form
 `prices.py`'s docstring gives, and run the report again. Set `checked` to today only once every model
-in the file has been looked up again. A name ending in " (fast)" is that model in fast mode, which
-has prices of its own.
+in the file has been looked up again. A name ending in " (fast)", or another speed, is that model at
+that speed, which has prices of its own: give it an entry beside the standard one, without a
+`run_as`.
 
 When no model there has a `run_as` for a harness the report covers, or a new one ships, add each
 model the harness can start a subagent on, whether or not anything has run on it, with the name it
 starts it by under the harness's folder (`claude`, `codex`) in `run_as`: only those can be suggested
-for a trial. `codex debug models` lists Codex's, which go by their own ids. When the report then names such a
-model by another id, one with a date at the end for instance, rename its entry to that.
+for a trial. `codex debug models` lists Codex's, by their own ids: take the `slug` of each whose
+`visibility` is `list`. When the report then names such a model by another id, one with a date at the
+end for instance, rename its entry to that.
 
 On `fd-maintain`'s watch nobody may be there to allow a web page, and only the price page of Claude
-Code's own models is allowed in advance. When another is needed, name the models in the round's
-summary instead.
+Code's own models is allowed in advance. When another is needed, or Codex's list, name the models in
+the round's summary instead.
 
 The costs are list prices, so they compare one kind of work with another; a subscription or a
 negotiated rate bills something else. They cover Claude Code's transcripts and Codex's logs: a

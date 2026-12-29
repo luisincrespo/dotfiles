@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 from log_run import RUN_LOG
-from prices import PRICES, Prices
+from prices import PRICES, Prices, without_speed
 from transcripts import CLAUDE_CODE, Harness, Usage
 
 CONFIG = RUN_LOG.parents[1] / "config.json"
@@ -119,7 +119,7 @@ class PassEvidence:
         cost = self.reviews[review]
         cost.now += prices.cost(usage) or 0.0
         for name, model in prices.startable(self.harness.folder).items():
-            cost.elsewhere[name] += prices.cost(usage, model)
+            cost.elsewhere[name] += prices.cost(usage, prices.at_speed_of(model, usage.model))
 
 
 def evidence_since(choices: dict[str, Choice], until: datetime) -> datetime:
@@ -204,6 +204,10 @@ def model_trials(evidence: PassEvidence, choices: dict[str, Choice], problem: st
         return [], suggestion(evidence, choices, prices)
     harness = evidence.harness
     names, startable = prices.run_as(harness.folder), prices.startable(harness.folder)
+
+    def ran_as(review: Review) -> Optional[str]:
+        return names.get(without_speed(review.model))
+
     lines = ["", f"## Model trials in {harness.name}", "",
              f"Before → now: each pass in the {LOOK_BACK.days} days before its trial, then on the "
              "model being tried. What was missed covers every review since, whatever its model.",
@@ -218,10 +222,10 @@ def model_trials(evidence: PassEvidence, choices: dict[str, Choice], problem: st
         since, compared = choice.trial_since, choice.trial_since - LOOK_BACK
         ran = {review: cost for review, cost in evidence.reviews.items() if review.name == name}
         before = {review: cost for review, cost in ran.items()
-                  if compared <= review.day < since and names.get(review.model) != choice.model}
+                  if compared <= review.day < since and ran_as(review) != choice.model}
         after = {review: cost for review, cost in ran.items() if review.day >= since}
         trial = {review: cost for review, cost in after.items()
-                 if names.get(review.model) == choice.model}
+                 if ran_as(review) == choice.model}
         kept_before = [kept for other, model, day, kept in evidence.logged
                        if other == name and compared <= day < since and model != choice.model]
         kept_after = [(model, kept) for other, model, day, kept in evidence.logged

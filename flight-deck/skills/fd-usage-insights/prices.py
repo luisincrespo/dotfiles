@@ -24,6 +24,7 @@ one keeps its `run_as`, so what ran on it still counts, and the newer one goes a
 """
 
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -33,6 +34,8 @@ from log_run import RUN_LOG
 from transcripts import Usage
 
 PRICES = RUN_LOG.parent / "model-prices.json"
+_SPEED = re.compile(r" \([\w-]+\)$")
+"""What a model's name ends in when it ran at a speed with prices of its own."""
 KINDS = ("input", "cache_write_5m", "cache_write_1h", "cache_read", "output")
 """The kinds of token a price page lists, each priced on its own."""
 
@@ -49,13 +52,20 @@ class Prices:
     """What's wrong with the file, when it's there and can't be read."""
 
     def run_as(self, harness: str) -> dict[str, str]:
-        """@returns the name a harness starts each model by, or once did, by the model's id."""
+        """@returns the name a harness starts each model by, or once did, by the model's id. An entry
+        for one of a model's speeds has none: the session's speed decides that."""
         return {model: price["run_as"][harness] for model, price in self.models.items()
-                if harness in price.get("run_as", {})}
+                if harness in price.get("run_as", {}) and model == without_speed(model)}
 
     def startable(self, harness: str) -> dict[str, str]:
         """@returns the model each of those names starts now: the last in the file to have it."""
         return {name: model for model, name in self.run_as(harness).items()}
+
+    def at_speed_of(self, model: str, ran: str) -> str:
+        """@returns the name a model has at the speed another ran at, or its own when that speed
+        has no price here."""
+        fast = model + ran[len(without_speed(ran)):]
+        return fast if fast in self.models else model
 
     def cost(self, usage: Usage, model: str = "") -> Optional[float]:
         """Price a response.
@@ -77,6 +87,11 @@ class Prices:
             + usage.cache_read_tokens * price["cache_read"]
             + usage.output_tokens * price["output"]
         ) / 1_000_000
+
+
+def without_speed(model: str) -> str:
+    """@returns a model's id, from a name that can say what speed it ran at."""
+    return _SPEED.sub("", model)
 
 
 def load_prices(path: Path = PRICES) -> Prices:

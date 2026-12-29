@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Tests for reading Codex's logs. Run: `python3 <this file>`.
 
-The records are the ones Codex 0.136 to 0.180 wrote, cut down to what the reader looks at.
+Most records are ones Codex 0.136 to 0.180 wrote, cut down to what the reader looks at; the rest
+are made up in the same form.
 """
 
 import json
@@ -11,6 +12,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Optional
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -58,6 +60,22 @@ def used(tokens: int) -> dict:
     """@returns what a response that read that many tokens and wrote a tenth used, as logged."""
     return {"input_tokens": tokens, "cached_input_tokens": 0, "output_tokens": tokens // 10,
             "reasoning_output_tokens": 1, "total_tokens": tokens + tokens // 10}
+
+
+def said() -> dict:
+    """@returns a model's message."""
+    return record("response_item", type="message", role="assistant", content=[])
+
+
+def done() -> dict:
+    """@returns the event that ends a turn."""
+    return record("event_msg", type="task_complete")
+
+
+def ran_at(tier: Optional[str], **more: object) -> dict:
+    """@returns the event that says what service tier a session is on."""
+    return record("event_msg", type="thread_settings_applied",
+                  thread_settings={"service_tier": tier}, **more)
 
 
 def recorded(id: str, tokens: int, **more: object) -> dict:
@@ -161,16 +179,48 @@ class ResponsesTest(CodexLogsTest):
         # Arrange
         names = {}
         for tier in (None, "default", "priority", "flex"):
-            settings = record("event_msg", type="thread_settings_applied",
-                              thread_settings={"service_tier": tier})
 
             # Act
-            log = self.read(header(), turn(), settings, recorded("1", 1000))
+            log = self.read(header(), turn(), ran_at(tier), recorded("1", 1000))
             names[tier] = log.responses[0].model
 
         # Assert
         self.assertEqual(names, {None: "model-a", "default": "model-a",
                                  "priority": "model-a (fast)", "flex": "model-a (flex)"})
+
+    def test_a_fork_runs_at_its_own_speed_not_its_parents(self) -> None:
+        # Arrange
+        parents, own = ran_at("priority", thread_id=PARENT), ran_at("priority", thread_id=OWN)
+
+        # Act
+        models = [self.read(header(forked_from_id=PARENT), header(PARENT), turn(id=PARENTS_TURN),
+                            settings, turn(), recorded("1", 1000)).responses[0].model
+                  for settings in (parents, own)]
+
+        # Assert
+        self.assertEqual(models, ["model-a", "model-a (fast)"])
+
+    def test_a_count_repeated_after_an_event_without_one_isnt_new(self) -> None:
+        # Arrange
+        limits = record("event_msg", type="token_count", info=None)
+
+        # Act
+        log = self.read(header(), turn(), counted(1000, 1000), limits, counted(1000, 1000))
+
+        # Assert
+        self.assertEqual((self.read_and_model(log), log.unread), ([(1000, "model-a")], ""))
+
+    def test_a_response_that_names_its_model_doesnt_need_its_turn_to(self) -> None:
+        # Arrange
+        unnamed = record("turn_context", turn_id=OWN_TURN)
+
+        # Act
+        named, nameless = (self.read(header(), unnamed, recorded("1", 1000, model=model))
+                           for model in ("model-a", None))
+
+        # Assert
+        self.assertEqual((self.read_and_model(named), named.unread), ([(1000, "model-a")], ""))
+        self.assertEqual((nameless.responses, nameless.unread), ([], "begun on version 0.180.0"))
 
     def test_a_forks_copy_of_its_parent_is_left_to_the_parent(self) -> None:
         # Arrange
@@ -237,56 +287,97 @@ class SubagentTest(CodexLogsTest):
 
 
 class UnreadTest(CodexLogsTest):
-    def test_a_log_whose_answers_have_no_tokens_says_what_wrote_it(self) -> None:
+    def test_a_turn_whose_answer_has_no_tokens_leaves_the_log_unread(self) -> None:
         # Arrange
-        said = record("response_item", type="message", role="assistant", content=[])
+        unknown = record("tokens", n=1)
         logs = {
-            "answers in a form not known": [header(), turn(), called(), record("tokens", n=1)],
-            "a message": [header(), turn(), said],
-            "no model named": [header(), recorded("1", 1000, model=None)],
-            "a count with no time": [header(), turn(), {**recorded("1", 1000), "timestamp": None}],
+            "a call": [turn(), called(), unknown, done()],
+            "a message": [turn(), said(), done()],
+            "a turn after one that was read": [
+                turn(), said(), recorded("1", 1000), done(), turn(id=NEXT_TURN), said(), done()],
+            "a turn before one that was read": [
+                turn(), said(), unknown, turn(id=NEXT_TURN), recorded("1", 1000), done()],
         }
         for why, records in logs.items():
             with self.subTest(why):
 
                 # Act
-                log = self.read(*records)
+                log = self.read(header(), *records)
 
                 # Assert
-                self.assertEqual((log.responses, log.unread), ([], "from version 0.180.0"))
+                self.assertEqual(log.unread, "begun on version 0.180.0")
 
     def test_a_log_with_no_header_is_unread_too(self) -> None:
         # Act
         unread = [self.read(*records).unread for records in ([record("started")], [])]
 
         # Assert
-        self.assertEqual(unread, ["from an unknown version", ""])
+        self.assertEqual(unread, ["begun on an unknown version", ""])
 
-    def test_a_log_with_nothing_to_count_isnt_unread(self) -> None:
+    def test_a_log_with_nothing_more_to_count_isnt_unread(self) -> None:
         # Arrange
-        said = record("response_item", type="message", role="assistant", content=[])
-        logs = {"not answered yet": [header(), turn(), asked("Hi")],
-                "holds the answer of the review it started": [header(), asked("Review"), said]}
+        cut_off = record("event_msg", type="turn_aborted")
+        logs = {"not answered yet": [turn(), asked("Hi")],
+                "still running the command it called": [turn(), called()],
+                "stopped before the tokens came": [turn(), said(), cut_off, turn(id=NEXT_TURN)],
+                "holds the answer of the review it started": [asked("Review"), said(), done()]}
         for why, records in logs.items():
             with self.subTest(why):
 
                 # Act
-                log = self.read(*records)
+                log = self.read(header(), *records)
 
                 # Assert
                 self.assertEqual(log.unread, "")
 
-    def test_records_that_arent_what_they_should_be_are_skipped(self) -> None:
+    def test_a_record_in_a_form_not_known_costs_only_what_it_held(self) -> None:
         # Arrange
-        odd = [["token_count"], {"type": "token_count", "payload": "token_count"},
-               record("event_msg", type="token_count", info=None),
-               record("event_msg", type="thread_settings_applied", thread_settings=None)]
+        nameless = recorded("1", 5000, model=None)
+        odd = {
+            "not a record": ["token_count"],
+            "no payload to read": {"type": "event_msg", "payload": "token_count"},
+            "a model that isn't a name": recorded("1", 5000, model={"slug": "model-a"}),
+            "a time that isn't text": {**recorded("1", 5000), "timestamp": 1798113600000},
+            "no tokens where they were": record("token_usage_record", response_id="1"),
+            "tokens that aren't numbers": recorded("1", 0, usage={"output_tokens": {"text": 1}}),
+            "a count that isn't one": record("event_msg", type="token_count", info="5000"),
+            "settings that aren't": record("event_msg", type="thread_settings_applied",
+                                           thread_settings="priority"),
+        }
+        for why, held in odd.items():
+            with self.subTest(why):
+
+                # Act
+                log = self.read(header(), turn(), held, recorded("2", 1000))
+
+                # Assert
+                self.assertEqual((self.read_and_model(log), log.unread),
+                                 ([(1000, "model-a")], "begun on version 0.180.0"))
+        self.assertEqual(self.read(header(), nameless).unread, "begun on version 0.180.0")
+
+    def test_a_header_in_a_form_not_known_doesnt_lose_the_responses(self) -> None:
+        # Arrange
+        odd = [record("session_meta"), {"type": "session_meta", "payload": "session_meta"},
+               header(source={"subagent": {"thread_spawn": "by a session"}})]
 
         # Act
-        log = self.read(header(), turn(), *odd, recorded("1", 1000))
+        logs = [self.read(first, turn(), recorded("1", 1000)) for first in odd]
 
         # Assert
-        self.assertEqual((self.read_and_model(log), log.unread), ([(1000, "model-a")], ""))
+        self.assertEqual([self.read_and_model(log) for log in logs], [[(1000, "model-a")]] * 3)
+        self.assertEqual([log.unread for log in logs], [
+            "begun on an unknown version", "begun on an unknown version",
+            "begun on version 0.180.0"])
+
+    def test_what_the_report_compares_and_looks_up_is_always_of_one_kind(self) -> None:
+        # Arrange
+        odd = {**recorded("1", 1000, response_id=["1"]), "timestamp": "2026-12-24T12:00:00"}
+
+        # Act
+        response = self.read(header(), turn(), odd).responses[0]
+
+        # Assert
+        self.assertEqual((response.response_id, response.at.tzinfo), ("['1']", timezone.utc))
 
 
 class LogsWrittenSinceTest(CodexLogsTest):
@@ -311,6 +402,20 @@ class LogsWrittenSinceTest(CodexLogsTest):
         self.assertEqual([path.name for path in found],
                          ["rollout-1.jsonl", "rollout-2.jsonl", "rollout-3.jsonl.zst"])
         self.assertEqual(codex_logs.read_log(found[2]).unread, "compressed")
+
+    def test_a_log_codex_moves_meanwhile_is_unread(self) -> None:
+        # Arrange
+        moved = self.home / "sessions" / "rollout-1.jsonl"
+        moved.parent.mkdir()
+        moved.symlink_to(self.home / "gone")  # listed, but can't be looked at or opened
+
+        # Act
+        with mock.patch.object(codex_logs, "CODEX_DIR", self.home):
+            found = list(codex_logs.logs_written_since(datetime(2026, 12, 24, tzinfo=timezone.utc)))
+
+        # Assert
+        self.assertEqual([codex_logs.read_log(path).unread for path in found],
+                         ["that couldn't be opened"])
 
 
 if __name__ == "__main__":

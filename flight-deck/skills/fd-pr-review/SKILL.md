@@ -207,9 +207,9 @@ review's main lens.
   `personal-conventions/`: the user's own conventions bind the user's code, not others' PRs. The
   passes' findings join the rounds like any other, and the first round lists each pass that applied
   with what it found, a line each, nothing included: a pass only thought through is a pass skipped.
-  One handed to a subagent is briefed, and given its model, as `fd-self-review`'s *Targeted passes*
-  says, and its pass log entry names that model the same way. A cost comment says what grows and
-  what it costs; an observability comment, the question nobody could answer or the reader that
+  One handed to a subagent is briefed, named and given its model as `fd-self-review`'s *Targeted
+  passes* says, and its pass log entry names that model the same way. A cost comment says what grows
+  and what it costs; an observability comment, the question nobody could answer or the reader that
   breaks; a customer-data comment, the data, where it lands and what fails; a docs comment, what to
   cut and where the reader already gets it; a stack comment, the doc page it rests on. An
   architecture or UX comment is a suggestion that names its cost, or a question when it rests on

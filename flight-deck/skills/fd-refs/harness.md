@@ -30,7 +30,7 @@ implying it ran: a watch nothing re-runs isn't a watch.
 | **IDE diagnostics** | `mcp__ide__getDiagnostics` | `fd-write-code`, `fd-self-review` | The type checker, scoped to the changed files |
 | **Connectors** (Linear, Jira, Notion, Slack, Drive) | `mcp__claude_ai_*` | `fd-understand-task`, `fd-pr-review`, `fd-post-merge-cleanup`, ticket sync | The harness's own MCP server for that service, same operation under its own tool name; none → skip as `ticket-status.md` says |
 | **Browser** | `mcp__playwright__*` | screenshots, the exercise pass | The harness's browser tool, or a Playwright script |
-| **Transcripts, session id** | `~/.claude/projects/`, `CLAUDE_CODE_SESSION_ID` | `fd-usage-insights`, `fd-land` | Skip the transcript reading, and log runs with an empty session. `fd-usage-insights` also reads what each model cost from Codex's logs |
+| **Transcripts, session id** | `~/.claude/projects/`, `CLAUDE_CODE_SESSION_ID` | `fd-usage-insights`, `fd-land` | Skip the transcript reading; a run is logged with no session. In Codex, `fd-usage-insights` reads what each model cost from its logs, and `log_run.py` knows the session |
 
 ## Where state lives
 
