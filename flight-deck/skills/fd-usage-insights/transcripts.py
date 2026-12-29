@@ -19,10 +19,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterator, Optional
 
-HARNESS = "claude"
-"""The harness these transcripts are from, by its folder in Flight Deck's `tools/`."""
-HARNESS_NAME = "Claude Code"
-"""What a report calls it."""
 PROJECTS_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude")) / "projects"
 
 LOAD_MARKERS = ('"Skill"', "<command-name>", "skills/")
@@ -43,6 +39,20 @@ or several files in a row. A file named anywhere else is one the prompt is about
 runs."""
 WHOLE = ("tool", "command", "file", "write")
 """The ways of loading that put a whole file in the session."""
+
+
+@dataclass(frozen=True)
+class Harness:
+    """A harness whose sessions can be read."""
+
+    folder: str
+    """Its folder in Flight Deck's `tools/`, which local config, the prices and the pass log call it
+    by."""
+    name: str
+    """What a report calls it."""
+
+
+CLAUDE_CODE = Harness("claude", "Claude Code")
 
 
 @dataclass(frozen=True)
@@ -159,14 +169,19 @@ def subagent_of(path: Path) -> Optional[Subagent]:
         started = {}
     prompt = next((record.get("message") or {} for record in read_records(path, ('"user"',))
                    if record.get("type") == "user"), {})
-    briefs = [brief[1] for text in _texts(prompt.get("content"))
-              for brief in _PASS_BRIEF.finditer(text)]
     return Subagent(
         kind=started.get("agentType") or "subagent",
         description=started.get("description") or "",
-        passes=tuple(dict.fromkeys(name for brief in briefs
-                                   for name in re.findall(_PASS_FILE, brief))),
+        passes=tuple(dict.fromkeys(name for text in _texts(prompt.get("content"))
+                                   for name in passes_in(text))),
     )
+
+
+def passes_in(prompt: str) -> list[str]:
+    """@returns the files of `fd-self-review`'s `passes/` a prompt says to apply, without the
+    extension."""
+    return [name for brief in _PASS_BRIEF.finditer(prompt)
+            for name in re.findall(_PASS_FILE, brief[1])]
 
 
 def loads_in(record: dict) -> list[SkillLoad]:

@@ -14,9 +14,12 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import codex_logs  # noqa: E402
 import report  # noqa: E402
 import transcripts  # noqa: E402
+from codex_logs import CODEX  # noqa: E402
 from prices import Prices  # noqa: E402
+from transcripts import CLAUDE_CODE  # noqa: E402
 from trials import PassEvidence, Review, ReviewCost  # noqa: E402
 
 NOW = datetime(2026, 12, 25, tzinfo=timezone.utc)
@@ -123,7 +126,8 @@ class SpendTest(TranscriptsTest):
         activity, spending = report.scan_transcripts(SINCE, lambda skill: skill, prices,
                                                      PassEvidence(SINCE))
         return report.render(since=SINCE, until=until, only=only, activity=activity, runs=[],
-                             passes=[], edits={}, ours={}, spending=spending, prices=prices)
+                             passes=[], edits={}, ours={}, spending={CLAUDE_CODE: spending},
+                             prices=prices)
 
     def test_a_models_cost_is_split_between_sessions_and_subagents(self) -> None:
         # Arrange
@@ -140,6 +144,20 @@ class SpendTest(TranscriptsTest):
         self.assertIn("| model-a | sessions | 2 | 0 | 6.0M | $6.00 | 60% |", text)
         self.assertIn("| model-a | subagents | 1 | 0 | 3.0M | $3.00 | 30% |", text)
         self.assertIn("| model-b | sessions | 1 | 0 | 1.0M | $1.00 | 10% |", text)
+
+    def test_a_skill_counts_under_its_name_now(self) -> None:
+        # Arrange
+        self.session("one", self.response("1", 5, skill="land"))
+        self.subagent("a", self.response("2", 3, skill="land"))
+
+        # Act
+        activity, spending = report.scan_transcripts(SINCE, lambda skill: f"fd-{skill}", PRICES,
+                                                     PassEvidence(SINCE))
+
+        # Assert
+        self.assertEqual({name: seen.output_tokens for name, seen in activity.items()},
+                         {"fd-land": 8 * 10**6})
+        self.assertIn(report.Work("model-a", "fd-land"), spending)
 
     def test_a_response_copied_into_other_transcripts_counts_once_for_its_session(self) -> None:
         # Arrange
@@ -385,16 +403,20 @@ class ModelTrialTest(TranscriptsTest):
         runs = [{"_at": old, "misses": misses},
                 {"_at": at, "skill": "fd-deliver", "misses": misses},
                 {"_at": at, "skill": "fd-pr-review", "misses": misses}]
-        held = PassEvidence(SINCE)
+        held, in_codex = PassEvidence(SINCE), PassEvidence(SINCE, harness=CODEX)
 
         # Act
         report.add_logs(held, runs, passes)
+        report.add_logs(in_codex, runs, passes)
 
         # Assert
         self.assertEqual(held.logged, [("architecture", "", at.date(), 2),
                                        ("react", "b", at.date(), 1),
                                        ("cost", "", at.date(), 2)])
         self.assertEqual(held.misses, [("ux", at.date())])
+        self.assertEqual(in_codex.logged, [("architecture", "", at.date(), 2),
+                                           ("react", "b", at.date(), 1)])
+        self.assertEqual(in_codex.misses, held.misses)
 
     def test_a_trial_shows_in_a_whole_report_but_not_in_one_on_a_skill(self) -> None:
         # Arrange
@@ -424,10 +446,147 @@ class ModelTrialTest(TranscriptsTest):
         # Assert
         self.assertIn(f"| ux | b | {since} | 0 → 1 | – → $1.00 | – → 4.0 | – → 0.0 | over, under 3 "
                       "reviews |", whole)
-        self.assertIn("- The trial of `ux` is over: decide whether to keep it.", whole)
+        self.assertIn("- The trial of `ux` in Claude Code is over: decide whether to keep it.", whole)
         self.assertIn("## Model trials in Claude Code", whole)
         self.assertNotIn("Model trials", on_a_skill)
         self.assertNotIn("The trial of", on_a_skill)
+
+
+class CodexTest(unittest.TestCase):
+    """What Codex's logs add to the report."""
+
+    THERE = Prices(date(2026, 12, 25), {
+        "model-a": {**RATES, "run_as": {"claude": "a"}},
+        "model-b": {**RATES, "run_as": {"codex": "b"}}})
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = Path(folder.name)
+        patched = mock.patch.object(codex_logs, "CODEX_DIR", self.home)
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def log(self, name: str, *responses: tuple, task: str = "", cli: str = "1.0") -> Path:
+        """Write a session's log, or that of the subagent it started for `task`.
+
+        @param responses: each response's id, the millions of tokens it wrote, and its model.
+        """
+        own = {"id": name, "session_id": "session", "cli_version": cli, "source": {"subagent": {
+            "thread_spawn": {"agent_path": f"/root/{task}"}}} if task else "cli"}
+        at = "2026-12-24T12:00:00Z"
+        path = self.home / "sessions" / f"rollout-{name}.jsonl"
+        TranscriptsTest.write(path, [
+            {"timestamp": at, "type": "session_meta", "payload": own},
+            {"timestamp": at, "type": "turn_context", "payload": {"model": "model-a"}},
+            {"timestamp": at, "type": "response_item", "payload": {"type": "function_call"}},
+            *({"timestamp": at, "type": "token_usage_record", "payload": {
+                "response_id": id, "model": model, "usage": {"output_tokens": millions * 10**6}}}
+              for id, millions, model in responses)])
+        os.utime(path, (NOW.timestamp(),) * 2)
+        return path
+
+    def report(self, held: PassEvidence, only: str = "") -> str:
+        """@returns the report on what's been written."""
+        spending, unread = report.scan_codex(SINCE, self.THERE, held)
+        return report.render(since=SINCE, until=NOW, only=only, activity={}, runs=[], passes=[],
+                             edits={}, ours={}, spending={CLAUDE_CODE: {}, CODEX: spending},
+                             unread=unread, prices=PRICES)
+
+    def test_its_costs_have_a_section_of_their_own(self) -> None:
+        # Arrange
+        self.log("1", ("a", 6, "model-a"))
+        self.log("2", ("b", 1, "model-a"), ("a", 6, "model-a"), ("c", 3, "model-b"), task="look")
+        held = PassEvidence(SINCE, harness=CODEX)
+
+        # Act
+        text = self.report(held)
+
+        # Assert
+        self.assertIn("## What each model cost in Codex", text)
+        self.assertNotIn("What each model cost in Claude Code", text)
+        self.assertIn("| model-a | sessions | 1 | 0 | 6.0M | $6.00 | 60% |", text)
+        self.assertIn("| subagent | model-b | 1 | 0 | $3.00 | 30% | look ($3.00) |", text)
+        self.assertIn("Nothing stands out.", text)
+        self.assertEqual((held.total, dict(held.reviews)), (10, {}))
+
+    def test_a_review_pass_its_subagent_ran_is_evidence_on_the_pass(self) -> None:
+        # Arrange
+        self.log("1", ("a", 2, "model-a"), task="pass_ux")
+        held = PassEvidence(SINCE, harness=CODEX)
+
+        # Act
+        text = self.report(held)
+
+        # Assert
+        self.assertIn("| ux pass | model-a | 1 |", text)
+        self.assertEqual(dict(held.reviews), {
+            Review("ux", "model-a", "session", date(2026, 12, 24)): ReviewCost(2, Counter(b=2))})
+
+    def test_logs_as_old_as_the_evidence_or_the_report_goes_are_read(self) -> None:
+        # Arrange
+        path = self.log("1", ("a", 6, "model-a"))
+        at = NOW - timedelta(days=10)
+        path.write_text(path.read_text().replace("2026-12-24T12:00:00Z", at.isoformat()))
+        os.utime(path, (at.timestamp(),) * 2)
+        long, short = NOW - timedelta(days=28), NOW - timedelta(days=7)
+        for_evidence, for_report = PassEvidence(long), PassEvidence(short)
+
+        # Act
+        none_reported, _ = report.scan_codex(short, PRICES, for_evidence)
+        reported, _ = report.scan_codex(long, PRICES, for_report)
+
+        # Assert
+        self.assertEqual((for_evidence.total, none_reported), (6, {}))
+        self.assertEqual((for_report.total, [spend.cost for spend in reported.values()]), (0, [6]))
+
+    def test_logs_that_cant_be_read_are_counted_by_why(self) -> None:
+        # Arrange
+        self.log("1", ("a", 6, "model-a"))
+        self.log("2", cli="9.1")
+        self.log("3", cli="9.1")
+        compressed = self.home / "archived_sessions" / "rollout-4.jsonl.zst"
+        compressed.parent.mkdir()
+        compressed.write_bytes(b"\x28\xb5\x2f\xfd")
+        os.utime(compressed, (NOW.timestamp(),) * 2)
+        before = (SINCE - timedelta(hours=1)).timestamp()
+        os.utime(self.log("5", cli="9.1"), (before, before))
+        held = PassEvidence(SINCE - timedelta(days=28), harness=CODEX)
+
+        # Act
+        whole, on_a_skill = self.report(held), self.report(held, only="fd-land")
+
+        # Assert
+        self.assertIn("- 3 of 4 Codex logs couldn't be read in full, so some of what they cost "
+                      "isn't counted (1 compressed, 2 from version 9.1)", whole)
+        self.assertNotIn("couldn't be read", on_a_skill)
+
+    def test_a_run_of_the_report_covers_both_harnesses(self) -> None:
+        # Arrange
+        local = self.home / "home" / ".agents" / "local"
+        (local / "state").mkdir(parents=True)
+        config = local / "config.json"
+        path = self.log("1", ("a", 6, "model-a"))
+        now = datetime.now(timezone.utc)
+        trial = {"ux": {"model": "b", "trial_since": now.date().isoformat()}}
+        path.write_text(path.read_text().replace("2026-12-24T12:00:00Z", now.isoformat()))
+        env = {**os.environ, "HOME": str(self.home / "home"), "CODEX_HOME": str(self.home),
+               "CLAUDE_CONFIG_DIR": str(self.home / "none")}
+
+        # Act
+        texts = []
+        for agreed in ({"claude": trial, "codex": trial}, {"nowhere": {}}):
+            config.write_text(json.dumps({"pass_models": agreed}))
+            texts.append(subprocess.run([sys.executable, report.__file__], env=env, text=True,
+                                        capture_output=True, check=True).stdout)
+
+        # Assert
+        followed, cant_be_read = texts
+        self.assertIn("## What each model cost in Codex", followed)
+        self.assertIn("- `model-a` has no price", followed)
+        self.assertIn("## Model trials in Claude Code", followed)
+        self.assertIn("## Model trials in Codex", followed)
+        self.assertEqual(cant_be_read.count("`pass_models` in"), 1)
 
 
 class PassBriefTest(unittest.TestCase):
@@ -438,6 +597,7 @@ class PassBriefTest(unittest.TestCase):
 
         # Assert
         self.assertIn('"Read and apply `<its file in passes/, by absolute path>`"', skill)
+        self.assertIn("`pass_customer_data` for `customer-data.md`", skill)
 
 
 class UsageTest(unittest.TestCase):

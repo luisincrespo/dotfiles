@@ -50,6 +50,15 @@ names it, and opens one with `codex resume <id>`, for `flight-deck control`. Wit
 running, the board shows no Codex session, and starting one starts the daemon. Checked on 0.177.4;
 opening a session from the board, and that it keeps running after you leave it, are *unconfirmed*.
 
+### What its sessions cost
+
+`fd-usage-insights` reads the tokens each model used from the logs Codex keeps of every session and
+subagent, under `~/.codex/sessions/`, and `codex_logs.py` there says how they differ between
+versions. That was checked on logs that 0.136, 0.151, 0.163, 0.177.4 and 0.180 wrote with a stand-in
+model server in place of OpenAI's: a `model_providers` entry in a scratch `CODEX_HOME`, whose
+`base_url` answers the Responses API with made-up text and token counts. The same setup shows what a
+new version writes, without an account.
+
 ### What it lacks (`skills/fd-refs/harness.md` has each fallback)
 
 - **Starting a session**: `codex exec "<prompt>"` runs one headless; `codex exec resume` continues.

@@ -13,7 +13,7 @@ model, and may be suggested:
       }
     }
 
-Trials are suggested and followed in the harness whose transcripts can be read (`HARNESS`).
+Trials are suggested and followed in each harness whose sessions can be read, apart from the others.
 How the passes did is gathered over days of its own, whatever days the report covers: a trial is set
 beside the four weeks before it, less what the harness has deleted of its transcripts since.
 """
@@ -28,7 +28,7 @@ from typing import Iterable, Optional
 
 from log_run import RUN_LOG
 from prices import PRICES, Prices
-from transcripts import HARNESS, HARNESS_NAME, Usage
+from transcripts import CLAUDE_CODE, Harness, Usage
 
 CONFIG = RUN_LOG.parents[1] / "config.json"
 TOOLS = Path(__file__).resolve().parents[2] / "tools"
@@ -93,7 +93,7 @@ class ReviewCost:
 
 @dataclass
 class PassEvidence:
-    """How the review passes did since a moment."""
+    """How the review passes did in one harness since a moment."""
 
     since: datetime
     """The start of the days it covers, timezone-aware."""
@@ -106,6 +106,8 @@ class PassEvidence:
     it ran on or "" for the session's model, the day, and how many findings were kept."""
     misses: list[tuple[str, date]] = field(default_factory=list)
     """Each problem a pass should have caught and didn't: the pass, and the day it surfaced."""
+    harness: Harness = CLAUDE_CODE
+    """The harness."""
 
     def add_response(self, review: Review, usage: Usage, prices: Prices) -> None:
         """Count one response of a subagent running a pass.
@@ -116,7 +118,7 @@ class PassEvidence:
         """
         cost = self.reviews[review]
         cost.now += prices.cost(usage) or 0.0
-        for name, model in prices.startable(HARNESS).items():
+        for name, model in prices.startable(self.harness.folder).items():
             cost.elsewhere[name] += prices.cost(usage, model)
 
 
@@ -140,9 +142,10 @@ def plain(name: str) -> str:
     return name.rpartition("/")[2]
 
 
-def load_choices(path: Path = CONFIG) -> tuple[dict[str, Choice], str]:
-    """Read what the user agreed to for each pass in the harness the transcripts are from.
+def load_choices(harness: Harness, path: Path = CONFIG) -> tuple[dict[str, Choice], str]:
+    """Read what the user agreed to for each pass in one harness.
 
+    @param harness: the harness.
     @param path: the local config.
     @returns the choices by pass, and what's wrong when they can't be read. One bad entry gives none
         at all: a report that skipped it could suggest what the user already turned down.
@@ -156,11 +159,11 @@ def load_choices(path: Path = CONFIG) -> tuple[dict[str, Choice], str]:
     held = config.get("pass_models", {}) if isinstance(config, dict) else {}
     if not isinstance(held, dict) or not all(isinstance(each, dict) for each in held.values()):
         return {}, "it isn't an object for each harness"
-    for harness in held:
-        if not (TOOLS / harness).is_dir():
-            return {}, f"`{harness}` isn't a harness, one of the folders in `{TOOLS}`"
+    for folder in held:
+        if not (TOOLS / folder).is_dir():
+            return {}, f"`{folder}` isn't a harness, one of the folders in `{TOOLS}`"
     choices = {}
-    for name, entry in held.get(HARNESS, {}).items():
+    for name, entry in held.get(harness.folder, {}).items():
         if entry is False:
             choices[plain(name)] = Choice()
             continue
@@ -199,8 +202,9 @@ def model_trials(evidence: PassEvidence, choices: dict[str, Choice], problem: st
     running = {name: choice for name, choice in sorted(choices.items()) if choice.trial_since}
     if not running:
         return [], suggestion(evidence, choices, prices)
-    names, startable = prices.run_as(HARNESS), prices.startable(HARNESS)
-    lines = ["", f"## Model trials in {HARNESS_NAME}", "",
+    harness = evidence.harness
+    names, startable = prices.run_as(harness.folder), prices.startable(harness.folder)
+    lines = ["", f"## Model trials in {harness.name}", "",
              f"Before → now: each pass in the {LOOK_BACK.days} days before its trial, then on the "
              "model being tried. What was missed covers every review since, whatever its model.",
              "",
@@ -229,8 +233,9 @@ def model_trials(evidence: PassEvidence, choices: dict[str, Choice], problem: st
         if choice.model not in startable:
             state = "can't tell"
             unfollowed += 1
-            signals.append(f"- The trial of `{name}` can't be followed: no model in `{PRICES}` has "
-                           f"`{choice.model}` as its `run_as` for `{HARNESS}`.")
+            signals.append(f"- The trial of `{name}` in {harness.name} can't be followed: no model "
+                           f"in `{PRICES}` has `{choice.model}` as its `run_as` for "
+                           f"`{harness.folder}`.")
         elif age >= (TRIAL if enough else LONGEST_TRIAL):
             state = "over" if enough else f"over, under {TRIAL_REVIEWS} reviews"
             over.append(name)
@@ -252,15 +257,15 @@ def model_trials(evidence: PassEvidence, choices: dict[str, Choice], problem: st
         strays = [review for review in after if review not in trial and review.day > since]
         if _reviews(strays) > _reviews(trial) and choice.model in startable:
             signals.append(
-                f"- The {name} pass has mostly not run on `{choice.model}` since its trial began: "
-                f"{_reviews(strays)} reviews ran it on "
+                f"- The {name} pass has mostly not run on `{choice.model}` since its trial in "
+                f"{harness.name} began: {_reviews(strays)} reviews ran it on "
                 f"{_code({review.model for review in strays})}. "
                 f"Either the sessions didn't follow `pass_models`, or `{choice.model}` starts a "
                 f"model now that `{PRICES}` doesn't have.")
     # They were agreed to together, so they're decided together.
     if over and len(over) + unfollowed == len(running):
-        signals.append(f"- The trial of {_code(over)} is over: decide whether to keep "
-                       f"{'each' if over[1:] else 'it'}.")
+        signals.append(f"- The trial of {_code(over)} in {harness.name} is over: decide whether to "
+                       f"keep {'each' if over[1:] else 'it'}.")
     return lines, signals
 
 
@@ -278,10 +283,10 @@ def suggestion(evidence: PassEvidence, choices: dict[str, Choice], prices: Price
         if review.name in open_passes and review.model in prices.models:
             ran[review.name][review] = cost
     ran = {name: costs for name, costs in ran.items() if _reviews(costs) >= OFFER_REVIEWS}
-    startable = prices.startable(HARNESS)
+    startable = prices.startable(evidence.harness.folder)
     if ran and not startable:
-        return [f"- No model in `{PRICES}` has a `run_as` for `{HARNESS}`, so no cheaper one can "
-                "be suggested for a review pass: add the models a subagent can be started on."]
+        return [f"- No model in `{PRICES}` has a `run_as` for `{evidence.harness.folder}`, so no "
+                "cheaper one can be suggested for a review pass: add the models a subagent can be started on."]
     offers = []
     for model in startable:
         moves = {}
@@ -300,7 +305,7 @@ def suggestion(evidence: PassEvidence, choices: dict[str, Choice], prices: Price
     _, model, names, now, there = max(offers)
     listed = f"{', '.join(names[:-1])} and {names[-1]} passes" if names[1:] else f"{names[0]} pass"
     return [
-        f"- Worth a trial on `{model}` (`{startable[model]}`) in {HARNESS_NAME}: over "
+        f"- Worth a trial on `{model}` (`{startable[model]}`) in {evidence.harness.name}: over "
         f"{LOOK_BACK.days} days the {listed} cost ${now:,.2f}, {now / evidence.total:.0%} of your "
         f"spend there. The same tokens at its prices come to ${there:,.2f}, which would take "
         f"{(now - there) / evidence.total:.0%} off the total."

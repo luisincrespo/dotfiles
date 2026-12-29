@@ -3,10 +3,10 @@
 
 Reads, over the last N days: the run log `log_run.py` writes (the rules that changed a run, and
 what slipped past), the review pass log `fd-self-review` writes, the Claude Code transcripts (how
-often each skill ran, in how many sessions, the tokens spent under it, and what each model cost in
-the sessions and their subagents, at the prices kept on this machine), what local config says of the
-review passes' models (`trials.py`), and the history of Flight Deck and its companion (the lessons
-and trims landed per skill).
+often each skill ran, in how many sessions, and the tokens spent under it), those and Codex's logs
+(what each model cost in the sessions and their subagents, at the prices kept on this machine), what
+local config says of the review passes' models (`trials.py`), and the history of Flight Deck and its
+companion (the lessons and trims landed per skill).
 
 Usage:
     report.py [--days N] [--skill NAME] [--out FILE]
@@ -20,18 +20,19 @@ import os
 import subprocess
 import sys
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Iterable, Iterator, Optional
 
+from codex_logs import CODEX, logs_written_since, read_log as read_codex_log
 from log_run import RUN_LOG
 from prices import PRICES, Prices, load_prices
 from transcripts import (
-    HARNESS,
-    HARNESS_NAME,
+    CLAUDE_CODE,
     LOAD_MARKERS,
     USAGE_MARKERS,
+    Harness,
     Subagent,
     Usage,
     loads_in,
@@ -153,6 +154,76 @@ class Work:
     """What a subagent was doing (`subagent_work`), or "" for a session's own work."""
 
 
+@dataclass
+class Run:
+    """One transcript being tallied: a session's own work, or a subagent's."""
+
+    id: str
+    """The transcript's name."""
+    session: str
+    """The session's id; for a subagent, that of the session that started it."""
+    subagent: Optional[Subagent] = None
+    """What a subagent was started for, or None for a session."""
+    doing: str = ""
+    """What a subagent was doing, once its first response in the report's days has settled it:
+    loading a skill later doesn't split it."""
+    began: Optional[date] = None
+    """The day a review pass began, so midnight doesn't split it."""
+
+
+@dataclass
+class Tally:
+    """What one harness's sessions and subagents used."""
+
+    since: datetime
+    """The start of the report's days, timezone-aware."""
+    prices: Prices
+    """What the models cost."""
+    evidence: PassEvidence
+    """Takes what each review pass cost, over days of its own."""
+    spending: dict[Work, Spend] = field(default_factory=lambda: defaultdict(Spend))
+    """What each piece of work used in the report's days."""
+    counted: set = field(default_factory=set)
+    """The ids of the responses counted. A copy of a session repeats its responses under the same
+    ids, and a subagent forked from one can repeat its responses too."""
+
+    @property
+    def earliest(self) -> datetime:
+        """The start of the days either covers."""
+        return min(self.since, self.evidence.since)
+
+    def add(self, run: Run, usage: Usage) -> bool:
+        """Count one response.
+
+        @param run: the transcript it's in.
+        @param usage: the tokens it used, under its skill's current name.
+        @returns whether it's new, and in the report's days.
+        """
+        if usage.response_id in self.counted:
+            return False
+        if usage.response_id is not None:
+            self.counted.add(usage.response_id)
+        by_model = usage.context_tokens or usage.output_tokens  # not an error of the harness's
+        cost = self.prices.cost(usage) or 0.0
+        if by_model and usage.at >= self.evidence.since:
+            self.evidence.total += cost
+            if only_pass(run.subagent):
+                run.began = run.began or usage.at.date()
+                self.evidence.add_response(
+                    Review(only_pass(run.subagent), usage.model, run.session, run.began), usage,
+                    self.prices)
+        if usage.at < self.since:
+            return False
+        if by_model and run.subagent is None:
+            self.spending[Work(usage.model)].add(usage, cost)
+        elif by_model:
+            run.doing = run.doing or subagent_work(run.subagent, usage.skill)
+            spend = self.spending[Work(usage.model, run.doing)]
+            spend.add(usage, cost)
+            spend.runs[(run.subagent.description, run.id)] += cost
+        return True
+
+
 def subagent_work(subagent: Subagent, skill: str) -> str:
     """Name what a subagent was doing, by the most telling thing known of it.
 
@@ -190,9 +261,11 @@ def main(argv: list[str]) -> int:
     ours = our_skills(repos)
     name = renamed(ours)
     prices = load_prices()
-    choices, choices_problem = load_choices()
-    evidence = PassEvidence(evidence_since(choices, until))
-    activity, spending = scan_transcripts(since, name, prices, evidence)
+    agreed = {harness: load_choices(harness) for harness in (CLAUDE_CODE, CODEX)}
+    evidence = {harness: PassEvidence(evidence_since(choices, until), harness=harness)
+                for harness, (choices, _) in agreed.items()}
+    activity, in_claude_code = scan_transcripts(since, name, prices, evidence[CLAUDE_CODE])
+    in_codex, unread = scan_codex(since, prices, evidence[CODEX])
     edits: dict[str, Counter] = defaultdict(Counter)
     for skill, count in skill_edits(repos, since).items():
         edits[name(skill)] += count
@@ -201,7 +274,8 @@ def main(argv: list[str]) -> int:
     for entry in runs + passes:
         if "skill" in entry:
             entry["skill"] = name(entry["skill"])
-    add_logs(evidence, runs, passes)
+    for held in evidence.values():
+        add_logs(held, runs, passes)
     passes = [entry for entry in passes if entry["_at"] >= since]
     report = render(
         since=since,
@@ -212,9 +286,11 @@ def main(argv: list[str]) -> int:
         passes=passes,
         edits=edits,
         ours=ours,
-        spending=spending,
+        spending={CLAUDE_CODE: in_claude_code, CODEX: in_codex},
+        unread=unread,
         prices=prices,
-        trials=model_trials(evidence, choices, choices_problem, prices, until.date()),
+        trials=[model_trials(evidence[harness], choices, problem, prices, until.date())
+                for harness, (choices, problem) in agreed.items()],
     )
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -311,9 +387,10 @@ def entry_time(value: object) -> Optional[datetime]:
 
 
 def add_logs(evidence: PassEvidence, runs: list[dict], passes: list[dict]) -> None:
-    """Add what the logs say of the review passes to the evidence on them. Reviews of other people's
-    PRs are left out: what they keep is what went out as a comment, which is another measure. So
-    are other harnesses' reviews; a line from before the log named the harness counts.
+    """Add what the logs say of the review passes to one harness's evidence on them. Reviews of
+    other people's PRs are left out: what they keep is what went out as a comment, which is another
+    measure. So are other harnesses' reviews; a line from before the log named the harness is Claude
+    Code's. The run log doesn't name it, so a miss counts in every harness.
 
     @param evidence: the evidence, which says how far back to go.
     @param runs: all the run log's entries.
@@ -322,7 +399,7 @@ def add_logs(evidence: PassEvidence, runs: list[dict], passes: list[dict]) -> No
     for entry in passes:
         if entry.get("skill") == "fd-pr-review" or entry["_at"] < evidence.since:
             continue
-        if entry.get("harness", HARNESS) != HARNESS:
+        if entry.get("harness", CLAUDE_CODE.folder) != evidence.harness.folder:
             continue
         for name, result in passes_applied(entry):
             evidence.logged.append((plain(name), str(result.get("model") or ""),
@@ -358,50 +435,58 @@ def scan_transcripts(
         work used.
     """
     activity: dict[str, SkillActivity] = defaultdict(SkillActivity)
-    spending: dict[Work, Spend] = defaultdict(Spend)
-    # A copy of a session repeats its responses under the same ids, and a subagent forked from one
-    # repeats the response that forked it. Sessions come first, so each counts where it was written.
-    counted: set = set()
-    earliest = min(since, evidence.since)
-    paths = sorted(transcripts_written_since(earliest), key=lambda path: "subagents" in path.parts)
+    tally = Tally(since, prices, evidence)
+    # Sessions come first, so a response a subagent repeats counts where it was written.
+    paths = sorted(transcripts_written_since(tally.earliest),
+                   key=lambda path: "subagents" in path.parts)
     for path in paths:
         subagent = subagent_of(path)
-        # Both settled by its first response: loading a skill later, or midnight, doesn't split it.
-        doing, began = "", None
+        session = path.parts[path.parts.index("subagents") - 1] if subagent else path.stem
+        run = Run(path.stem, session, subagent)
         for record in read_records(path, LOAD_MARKERS + USAGE_MARKERS):
             for load in loads_in(record):
                 if load.how in ("tool", "command") and load.at >= since:
                     activity[name(load.skill)].run_times.append(load.at)
                     activity[name(load.skill)].sessions.add(path.stem)
             usage = usage_in(record)
-            if usage is None or usage.at < earliest or usage.response_id in counted:
+            if usage is None:
                 continue
-            if usage.response_id is not None:
-                counted.add(usage.response_id)
-            by_model = usage.context_tokens or usage.output_tokens  # not an error of the harness's
-            cost = prices.cost(usage) or 0.0
-            if by_model and usage.at >= evidence.since:
-                evidence.total += cost
-                if only_pass(subagent):
-                    began = began or usage.at.date()
-                    session = path.parts[path.parts.index("subagents") - 1]
-                    evidence.add_response(
-                        Review(only_pass(subagent), usage.model, session, began), usage, prices)
-            if usage.at < since:
-                continue
-            skill = name(usage.skill)
-            activity[skill].output_tokens += usage.output_tokens
-            activity[skill].context_tokens += usage.context_tokens
-            if not by_model:
-                continue
-            if subagent is None:
-                spending[Work(usage.model)].add(usage, cost)
-                continue
-            doing = doing or subagent_work(subagent, skill)
-            work = Work(usage.model, doing)
-            spending[work].add(usage, cost)
-            spending[work].runs[(subagent.description, path.stem)] += cost
-    return activity, spending
+            usage = replace(usage, skill=name(usage.skill))
+            if tally.add(run, usage):
+                activity[usage.skill].output_tokens += usage.output_tokens
+                activity[usage.skill].context_tokens += usage.context_tokens
+    return activity, tally.spending
+
+
+def scan_codex(
+    since: datetime, prices: Prices, evidence: PassEvidence
+) -> tuple[dict[Work, Spend], list[str]]:
+    """Tally each model's spend across Codex's logs, which don't say what skill a response is under.
+
+    @param since: the start of the window.
+    @param prices: what the models cost.
+    @param evidence: takes what each review pass cost, over days of its own.
+    @returns what each piece of work used, and what to look at: the logs that couldn't be read.
+    """
+    tally = Tally(since, prices, evidence)
+    in_window = 0
+    unread: Counter = Counter()
+    # By name is by when each began, so a session comes before what was forked from it.
+    for path in sorted(logs_written_since(tally.earliest), key=lambda path: path.name):
+        log = read_codex_log(path)
+        if path.stat().st_mtime >= since.timestamp():
+            in_window += 1
+            unread[log.unread] += 1
+        run = Run(path.stem, log.session, log.subagent)
+        for usage in log.responses:
+            tally.add(run, usage)
+    del unread[""]
+    if not unread:
+        return tally.spending, []
+    reasons = ", ".join(f"{count} {reason}" for reason, count in sorted(unread.items()))
+    return tally.spending, [
+        f"- {sum(unread.values())} of {in_window} {CODEX.name} logs couldn't be read in full, so "
+        f"some of what they cost isn't counted ({reasons}): teach `codex_logs.py` their form."]
 
 
 def skill_edits(repos: Iterable[Path], since: datetime) -> dict[str, Counter]:
@@ -462,9 +547,10 @@ def render(
     passes: list[dict],
     edits: dict[str, Counter],
     ours: dict[str, bool],
-    spending: dict[Work, Spend],
+    spending: dict[Harness, dict[Work, Spend]],
     prices: Prices,
-    trials: tuple[list[str], list[str]] = ([], []),
+    unread: Iterable[str] = (),
+    trials: Iterable[tuple[list[str], list[str]]] = (),
 ) -> str:
     """Write the report.
 
@@ -476,9 +562,11 @@ def render(
     @param passes: the pass log's entries in the window.
     @param edits: each skill's lessons and trims landed in the window.
     @param ours: the skills Flight Deck and its companion hold, with whether each logs its runs.
-    @param spending: what each piece of work used, by model.
+    @param spending: what each piece of work used in each harness, by model.
     @param prices: what the models cost.
-    @param trials: the section on the models being tried, and what to look at (`model_trials`).
+    @param unread: what to look at of the logs that couldn't be read.
+    @param trials: for each harness, the section on the models being tried and what to look at
+        (`model_trials`).
     @returns the report, in Markdown.
     """
     log_start = min((run["_at"] for run in runs), default=None)
@@ -491,7 +579,7 @@ def render(
         f"# Skill usage{f' of {only}' if only else ''}, "
         f"{since:%Y-%m-%d} to {until:%Y-%m-%d}",
         "",
-        "## Runs and tokens",
+        f"## Runs and tokens in {CLAUDE_CODE.name}",
         "",
         "| Skill | Runs | Sessions | Logged runs | Output tokens | Context tokens |",
         "|---|---|---|---|---|---|",
@@ -507,8 +595,9 @@ def render(
 
     if only:
         spending = {}  # the transcripts seldom say which skill started a subagent
-        trials = ([], [])
-    lines += spend_tables(spending, prices)
+        unread, trials = (), ()
+    for harness, spent in spending.items():
+        lines += spend_tables(harness, spent, prices)
 
     hits: Counter = Counter()
     # A miss or hit logged against a pass's old file counts against its new one.
@@ -563,8 +652,8 @@ def render(
             for name, t in sorted(pass_totals.items(), key=lambda item: -item[1]["applied"])
         ]
 
-    trial_lines, trial_signals = trials
-    lines += trial_lines
+    for trial_lines, _ in trials:
+        lines += trial_lines
     lines += ["", "## Skill edits landed", "", "| Skill | Lessons | Trims |", "|---|---|---|"]
     lines += [
         f"| {skill} | {count['lessons']} | {count['trims']} |"
@@ -610,15 +699,21 @@ def render(
         for name, t in pass_totals.items()
         if t["applied"] >= IDLE_PASS_RUNS and not t["kept"]
     ]
-    signals += price_signals({work.model for work in spending}, prices, until.date())
-    signals += trial_signals
+    signals += price_signals({work.model for spent in spending.values() for work in spent}, prices,
+                             until.date())
+    signals += unread
+    for _, trial_signals in trials:
+        signals += trial_signals
+    # What's wrong with the config is wrong for every harness.
+    signals = list(dict.fromkeys(signals))
     lines += ["", "## Worth a look", ""] + (signals or ["Nothing stands out."])
     return "\n".join(lines) + "\n"
 
 
-def spend_tables(spending: dict[Work, Spend], prices: Prices) -> list[str]:
-    """Write what each model cost, and what the subagents' share of it went on.
+def spend_tables(harness: Harness, spending: dict[Work, Spend], prices: Prices) -> list[str]:
+    """Write what each model cost in a harness, and what the subagents' share of it went on.
 
+    @param harness: the harness.
     @param spending: what each piece of work used.
     @param prices: what the models cost.
     @returns the lines, or none when no model was used.
@@ -642,7 +737,7 @@ def spend_tables(spending: dict[Work, Spend], prices: Prices) -> list[str]:
     def costliest(item: tuple[tuple, Spend]) -> tuple:
         return (-item[1].cost, -item[1].context_tokens)
 
-    lines = ["", f"## What each model cost in {HARNESS_NAME}", ""]
+    lines = ["", f"## What each model cost in {harness.name}", ""]
     if len(unpriced) == len({work.model for work in spending}):
         lines.append("Tokens only: there's no price for any of these models yet, as *Worth a look* "
                      "says.")

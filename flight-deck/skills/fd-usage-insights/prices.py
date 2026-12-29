@@ -14,7 +14,8 @@ report looks the missing ones up on the vendor's price page and writes them to `
       }
     }
 
-Each price is in dollars per million tokens. `long_prompt` is only for a model that charges more
+Each price is in dollars per million tokens. A vendor with one price for cache writes has it under
+both; one that doesn't charge for them apart has its `input` price there. `long_prompt` is only for a model that charges more
 once a prompt passes a length: its prices apply to the whole of such a request. `run_as` is only for
 a model a subagent can be started on: under each harness that can, by its folder in Flight Deck's
 `tools/`, the name that harness starts it by. Such a model can be suggested for a trial
