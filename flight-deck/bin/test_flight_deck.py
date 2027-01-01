@@ -70,6 +70,7 @@ def setUpModule() -> None:
     """No test reaches this machine's sessions: the harness can't list or change any, unless a test
     gives it sessions of its own. Set directly, so `mock.patch.stopall` can't undo it."""
     fd.session_ops = ops.Sessions
+    fd.os.execvp = mock.Mock(side_effect=AssertionError("a test opened a real harness in its own place"))
 
 
 def tearDownModule() -> None:
@@ -2969,7 +2970,7 @@ class MainTest(unittest.TestCase):
         self.patches = [mock.patch.object(fd, "PUBLIC", self.public),
                         mock.patch.object(fd, "CLAUDE_DIR", self.claude),
                         mock.patch.object(fd, "HOME", root),
-                        mock.patch.dict(os.environ, {"DOTFILES_PRIVATE": str(root / "private"),
+                        mock.patch.dict(os.environ, {"DOTFILES_PRIVATE": str(root / "private"), "HOME": str(root),
                                                      "AGENTS_LOCAL": str(root / "local")})]
         for name in ("pull", "migrate", "resync", "sync", "settle_mode", "drift", "resume",
                      "first_run_steps", "adopt", "changes", "catch_up", "finish"):
@@ -3029,12 +3030,13 @@ class MainTest(unittest.TestCase):
         fd.sync.assert_not_called()
 
     def test_no_command_but_control_loads_flight_control_until_the_user_picks_it(self) -> None:
-        # Arrange: a terminal, so `start` asks, and Enter opens nothing.
+        # Arrange: a terminal, so `start` asks, and 0 opens nothing.
         self.install_from(self.public)
         runs = [[command] for command in fd.COMMANDS if command not in ("control", "adopt")] + [["adopt", "a"]]
 
         # Act
-        with WITHOUT_FLIGHT_CONTROL, mock.patch("builtins.print"), mock.patch("builtins.input", return_value="") as asked, \
+        with WITHOUT_FLIGHT_CONTROL, mock.patch("builtins.print"), \
+                mock.patch("builtins.input", return_value="0") as asked, \
                 mock.patch.object(fd.termios, "tcflush"), \
                 mock.patch.multiple(fd.sys, stdin=mock.Mock(), stdout=mock.Mock()), \
                 mock.patch.object(fd, "ledgers") as ledgers:
@@ -3426,6 +3428,18 @@ class WhereNextTest(unittest.TestCase):
         self.assertEqual(opened, "")
         self.assertIn("or Enter for nothing", self.asked.call_args.args[0])
 
+    def test_one_whose_version_has_no_view_is_no_default_either(self) -> None:
+        # Arrange: the roles' harness and the one used last are both too old
+        self.role("air-boss", "grok")
+        self.worked_in(grok=5, codex=60, claude=900)
+        self.installed.update(grok="Usage: grok [OPTIONS] [PROMPT]", codex="Usage: codex [OPTIONS] [PROMPT]")
+
+        # Act
+        opened = self.start("")
+
+        # Assert
+        self.assertEqual(opened, "claude")
+
     def test_enter_with_r_remembers_what_enter_picks_and_0_nothing(self) -> None:
         # Arrange
         self.worked_in(codex=5)
@@ -3501,7 +3515,7 @@ class Harness(Sessions):
     view_command = ("ace", "sessions")
     def list(self): return []
     def strips(self): return []
-    def recent(self, since): yield Strip(self.key, "1", "fix-login", IDLE)
+    def recent(self, since, live=True): yield Strip(self.key, "1", "fix-login", IDLE)
     def carry_on_command(self, name, prompt): return ["ace", prompt]
 """
 

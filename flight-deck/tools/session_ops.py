@@ -232,14 +232,27 @@ class Sessions:
         before it moves one to the cloud; None when the harness can't."""
         return None
 
-    def recent(self, since: float) -> "Iterator[Strip]":
+    def recent(self, since: float, live: bool = True) -> "Iterator[Strip]":
         """Read the sessions another harness could carry on from the files the harness keeps them in,
         so a closed one counts too: not a script's run, nor a subagent.
 
         @param since: leave out those that haven't changed since then, in seconds since the epoch.
-        @returns them, the last changed first, each with its `log`, and `cwd` where it started.
+        @param live: whether to ask the harness what each is doing now, which can take a while;
+            without it, their status can be wrong.
+        @returns them, each with its `log`, and `cwd` where it started, the last changed log first.
         """
         return iter(())
+
+    def last_used(self, since: float) -> Optional[float]:
+        """@returns when the session worked in last changed, without asking the harness; None when
+        none did since then."""
+        last = None
+        for strip in self.recent(since, live=False):
+            # A log can change after its session did, as it's closed: one further down can be the last.
+            if last and strip.log and strip.log.stat().st_mtime <= last:
+                break
+            last = max(last or 0, strip.updated or 0) or None
+        return last
 
     def logs(self, since: float) -> "Iterator[Path]":
         """@returns the logs of its sessions that changed since then, which say whether one started

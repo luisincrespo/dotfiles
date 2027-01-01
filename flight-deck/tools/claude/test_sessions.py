@@ -475,6 +475,22 @@ class StripsTest(HarnessTest):
         # Assert
         self.assertEqual((strip.updated, later), (1797328800.0, []))
 
+    def test_the_session_used_last_is_found_without_asking_claude(self) -> None:
+        # Arrange: the last to change was only closed, and its last turn was before another's
+        def at(hour: int) -> dict:
+            return self.asked(timestamp=f"2026-12-15T{hour}:00:00.000Z")
+        claude = FakeClaude([])
+        self.transcript("closed-today", at(10), {"type": "last-prompt"}, at=1_797_340_000)
+        self.transcript("worked-in", at(12), at=1_797_336_000)
+        self.transcript("before", at(11), at=1_797_332_400)
+
+        # Act
+        found = [self.harness(claude).last_used(since) for since in (100, 1_800_000_000)]
+
+        # Assert
+        self.assertEqual(found, [1_797_336_000, None])
+        self.assertEqual(claude.calls, [])
+
     def test_a_scripts_run_that_ends_on_a_long_record_isnt_offered(self) -> None:
         # Arrange
         self.transcript("script", self.asked(entrypoint="sdk-cli"), {"type": "user", "message": "x" * 600_000})

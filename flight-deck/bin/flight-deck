@@ -2329,23 +2329,23 @@ def typed_at(question: str) -> str:
 
 def where_sessions_are(installed: dict, local: Path) -> tuple[str, str]:
     """Work out which harness the user already works in: where their standing roles run, the Air Boss's
-    before the others'; else the one whose session changed last, in the last month.
+    before the others'; else the one whose session changed last, in the last month. One whose version
+    has no view of its sessions is passed over, since it couldn't be opened.
 
     @param installed: the harnesses to choose from, by their folder in `tools/`.
     @returns the harness, by that folder, and why, as said beside it; both "" when there's none.
     """
     for role in roles(machine_config(local), local):
-        if role.harness in installed:
+        if role.harness in installed and installed[role.harness].has_view():
             return role.harness, f"where {role.name} runs"
     last, since = {}, time.time() - 30 * 86400
     for key, harness in installed.items():
         try:
-            strip = next(iter(harness.recent(since)), None)
+            last[key] = harness.last_used(since)
         except Exception:  # noqa: BLE001: a log that can't be read only costs its harness its place in the list
             continue
-        if strip and strip.updated:
-            last[key] = strip.updated
-    return (max(last, key=last.get), "where you worked last") if last else ("", "")
+    used = sorted((key for key in last if last[key]), key=last.get, reverse=True)
+    return next(((key, "where you worked last") for key in used if installed[key].has_view()), ("", ""))
 
 
 def ask_where(installed: list, first: str = "", why: str = "") -> tuple[str, bool]:

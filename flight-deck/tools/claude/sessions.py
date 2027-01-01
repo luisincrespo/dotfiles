@@ -191,10 +191,10 @@ class Harness(Sessions):
             return None
         return ["claude", "-p", "--resume", strip.session_id, "--fork-session", "--no-session-persistence", request]
 
-    def recent(self, since: float) -> "Iterator[Strip]":
+    def recent(self, since: float, live: bool = True) -> "Iterator[Strip]":
         listed, unlisted = {}, DONE
         try:
-            for strip in self.strips() or []:  # one in a terminal of its own is listed by its session id
+            for strip in (self.strips() if live else None) or []:  # one in a terminal of its own is listed by its session id
                 conversation = strip.session_id or strip.id
                 if conversation not in listed or runs(strip) > runs(listed[conversation]):
                     listed[conversation] = strip

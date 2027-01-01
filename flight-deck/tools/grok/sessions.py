@@ -39,7 +39,7 @@ class Harness(Sessions):
     def __init__(self, home: Optional[Path] = None) -> None:
         self.home = Path(os.environ.get("GROK_HOME") or (home or Path.home()) / ".grok")
 
-    def recent(self, since: float) -> Iterator[Strip]:
+    def recent(self, since: float, live: bool = True) -> Iterator[Strip]:
         for at, file in changed_since(self.home / "sessions", "*/*/summary.json", since):
             try:
                 summary = json.loads(file.read_text(encoding="utf-8"))

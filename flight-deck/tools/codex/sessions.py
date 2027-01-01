@@ -251,10 +251,10 @@ class Harness(Sessions):
         return ["codex", "exec", "--skip-git-repo-check", "--sandbox", "read-only", "fork", "--ephemeral",
                 strip.id, request]
 
-    def recent(self, since: float) -> Iterator[Strip]:
+    def recent(self, since: float, live: bool = True) -> Iterator[Strip]:
         listed = {}
         try:
-            listed = {strip.id: strip for strip in self.strips() or []}
+            listed = {strip.id: strip for strip in (self.strips() if live else None) or []}
         except RuntimeError:
             pass  # the logs say the rest
         names = self.names()

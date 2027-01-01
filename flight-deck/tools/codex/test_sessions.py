@@ -134,6 +134,17 @@ class HarnessTest(unittest.TestCase):
                          [(id, "unknown") for id in (named, running, unnamed)])
         self.assertEqual(found[0].log.stem[-36:], named)
 
+    def test_the_session_used_last_is_found_without_the_daemon(self) -> None:
+        # Arrange
+        self.log(1, self.message("Fix it"), at=5000)
+        daemon = FakeDaemon([])
+
+        # Act
+        last = self.harness(daemon).last_used(100)
+
+        # Assert
+        self.assertEqual((last, daemon.calls), (5000, []))
+
     def test_one_the_daemon_has_but_doesnt_run_may_be_open_without_it(self) -> None:
         # Arrange
         id = self.log(1, self.message("x" * 600_000))
