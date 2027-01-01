@@ -281,6 +281,19 @@ class MergeCallsTest(unittest.TestCase):
                 # Assert
                 self.assertEqual(calls, [])
 
+    def test_a_merge_in_the_text_of_a_heredoc_isnt_one(self):
+        for opening, closing in (("<<EOF", "EOF"), ("<<'END-NOTES'", "END-NOTES"), ('<<-"EOF"', "\tEOF"),
+                                 ("<<\\EOF", "EOF"), ("<< END.md", "END.md")):
+            with self.subTest(opening):
+                # Arrange
+                notes = f"cat > notes.md {opening}\n# Release\ngh pr merge 5\n{closing}\n"
+
+                # Act
+                calls = guard.merge_calls(f"{notes}gh pr merge 6", "/repo")
+
+                # Assert
+                self.assertEqual([call.shown for call in calls], ["gh pr merge 6"])
+
     def test_a_merge_under_a_time_limit_is_found(self):
         for limit in ("timeout 60", "timeout -k 5 -s INT 60", "gtimeout --signal=INT 1m"):
             with self.subTest(limit):
@@ -473,11 +486,12 @@ class MergeCallsTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, folder)
         Path(folder, "merge.graphql").write_text("mutation($id:ID!){mergePullRequest(input:{})}")
         for sends in ("-F query=@merge.graphql", "-Fquery=@merge.graphql", "--field=query=@merge.graphql",
+                      "-iFquery=@merge.graphql", "-iF query=@merge.graphql",
                       '--field "query=@merge.graphql"', "--input merge.graphql", "--input=merge.graphql",
                       f"--input {folder}/merge.graphql"):
             with self.subTest(sends):
                 # Act
-                [call] = guard.merge_calls(f"gh api {sends} graphql -f id=PR_1", folder)
+                [call] = guard.merge_calls(f"gh api graphql {sends} -f id=PR_1", folder)
 
                 # Assert
                 self.assertIsNone(call.lookup)

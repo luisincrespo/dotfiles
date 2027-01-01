@@ -42,7 +42,7 @@ LOOKUP_TIMEOUT = 20
 """Seconds to wait for the forge CLI to name a PR's target. The hook itself gets far longer: 600 where
 it's Claude Code's, which Grok Build's terminal runs too, and 60 in Grok Build's app."""
 
-_HEREDOC_BODY = re.compile(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
+_HEREDOC_BODY = re.compile(r"<<-?\s*(?:\\|(['\"]))?([\w.-]+)(?(1)\1)([^\n]*)\n.*?\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
 _REDIRECTION = re.compile(r"(?<=\s)\d*(?:&>>?|>>?|<<?|>&|<&)\s*&?[^\s;&|()]+")
 _SEPARATOR = re.compile(r"^[;&|()]+$")
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
@@ -306,7 +306,8 @@ def graphql_text(args: list[str], cwd: Optional[str], command: str) -> Optional[
     @returns that text, joined, or None when it sends a file and `cwd` isn't known.
     """
     given = [(name, value) for name, value in option_pairs(args, _API_VALUES) if name]
-    fields = [_FILE_FIELD.match(value) for _, value in given]
+    # Each argument as written too: a flag bundled before `-F` keeps `option_pairs` from seeing it.
+    fields = map(_FILE_FIELD.match, [*args, *(value for _, value in given)])
     paths = [m.group(1) for m in fields if m] + [value for name, value in given if name == "--input"]
     if cwd is None:
         return None if paths else command
