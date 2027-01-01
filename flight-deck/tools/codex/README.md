@@ -42,13 +42,18 @@ payload is *unconfirmed*: the guard ignores what isn't a shell command or a Laun
 Codex's docs say its `PreToolUse` doesn't intercept every shell call yet, so `fd-pr-merge` and
 `fd-pr-babysit`'s own checks stay the freeze's main line, as everywhere.
 
-### Sessions, for Flight Control
+### Its sessions
 
 Codex runs its sessions in a local daemon (`codex app-server daemon`), which outlives the terminal
 that started one. `sessions.py` lists them from it, with what each is doing, starts one there and
 names it, and opens one with `codex resume <id>`, for `flight-deck control`. Without the daemon
 running, the board shows no Codex session, and starting one starts the daemon. Checked on 0.177.4;
 opening a session from the board, and that it keeps running after you leave it, are *unconfirmed*.
+
+`flight-deck start` carries a session on from here in another harness, or from another one here. It
+finds them in Codex's logs, whether or not the daemon runs. A copy that can only read writes the
+brief (`codex exec --sandbox read-only fork --ephemeral <id>`), and Codex keeps none of it. Nothing
+stops a Codex session from outside, so closing the old one is yours.
 
 ### What its sessions cost
 

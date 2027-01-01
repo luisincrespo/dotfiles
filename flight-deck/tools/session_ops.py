@@ -22,6 +22,7 @@ import fcntl
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -34,6 +35,10 @@ from pathlib import Path
 from typing import Callable, Iterator, Optional
 
 TOOLS = Path(__file__).resolve().parent
+
+ROLES_RUN_IN = "claude"
+"""The harness, by its folder here, whose background sessions `start` runs the standing roles in and
+`catch-up` brings up to date: the only one that implements what those take."""
 
 
 @dataclass(frozen=True)
@@ -132,7 +137,14 @@ class Sessions:
     folders: "tuple[str, ...]" = ()
     """The folders in the home folder that say so, as with a harness that has an app and no command."""
     view_command: "tuple[str, ...]" = ()
-    """The command that opens its own view of its sessions; empty when it has none."""
+    """The command that opens its own view of its sessions, with which `start` offers it as a place
+    to work; empty when it has none."""
+    rules_file = ""
+    """Where it reads rules for every project, from the home folder, such as ".codex/AGENTS.md":
+    `tools/agents/install.sh` reads this line, and links the rules there. "" when it reads none, or
+    its own installer does that."""
+    log_format = "with a JSON record on each line"
+    """How the `log` of a session `recent` found reads, as said to the session that has to read it."""
 
     @property
     def on_board(self) -> bool:
@@ -140,8 +152,9 @@ class Sessions:
         return type(self).strips is not Sessions.strips
 
     def has_view(self) -> bool:
-        """@returns whether the version installed has `view_command`: an older one can read the
-        view's name as a prompt, and would start a session on it."""
+        """@returns whether the version installed has `view_command`, whose `--help` then says how
+        to use it, as `Usage: <the command>`: an older one can read the view's name as a prompt, and
+        would start a session on it. A harness that says it another way has its own version of this."""
         if not self.view_command:
             return False
         try:
@@ -149,7 +162,7 @@ class Sessions:
                                    stdin=subprocess.DEVNULL).stdout
         except (OSError, subprocess.TimeoutExpired):
             return False
-        return f"Usage: {' '.join(self.view_command)}" in usage
+        return bool(re.search(r"usage:\s+" + re.escape(" ".join(self.view_command)) + r"(?!\S)", usage, re.I))
 
     @property
     def label(self) -> str:
@@ -228,6 +241,11 @@ class Sessions:
         """
         return iter(())
 
+    def logs(self, since: float) -> "Iterator[Path]":
+        """@returns the logs of its sessions that changed since then, which say whether one started
+        here has its first message. For a harness whose `recent` is slow, or leaves a new one out."""
+        return (strip.log for strip in self.recent(since) if strip.log)
+
     def write_brief(self, strip: Strip, request: str) -> Outcome:
         """Ask a copy of a session `recent` found for `request`. @returns what it wrote, or why it
         couldn't."""
@@ -240,8 +258,8 @@ class Sessions:
         return None
 
     def reopen_command(self, strip: Strip) -> str:
-        """@returns the command the user types to open a session `recent` found again, "" when
-        there's none."""
+        """@returns the command the user types, in the folder it started in, to open a session
+        `recent` found again; "" when there's none."""
         return ""
 
     def skill_prompt(self, skill: str, request: str) -> str:
@@ -314,7 +332,8 @@ def log_ends(path: Path, size: int = 256 * 1024) -> "tuple[list[dict], list[dict
     """Read both ends of a log that keeps a JSON record on each line: a long session's is too long
     to read whole for a listing.
 
-    @param size: how much of each end to read, in bytes.
+    @param size: how much of each end to read, in bytes. The record this cuts at the start is read
+        to its end: a first message with a picture in it is longer.
     @returns the records at its start, and those at its end: the same ones, for a short log. None of
         it, for a log that can't be read.
     """
@@ -322,7 +341,7 @@ def log_ends(path: Path, size: int = 256 * 1024) -> "tuple[list[dict], list[dict
         with open(path, "rb") as log:
             length = log.seek(0, os.SEEK_END)
             log.seek(0)
-            start = log.read(size)
+            start = log.read(size) + log.readline()
             log.seek(max(0, length - size))
             end = log.read(size)
     except OSError:
@@ -500,12 +519,13 @@ def a_time(value: object) -> bool:
 
 
 def on_this_machine(which: Optional[Callable[[str], Optional[str]]] = None) -> Sessions:
-    """@returns the operations of the first harness installed here that implements any, by its
-    folder under `tools/`; else ones that do nothing.
+    """@returns the operations of the harness installed here whose sessions `start` and `catch-up`
+    look after: `ROLES_RUN_IN`; without it, the first by its folder under `tools/`; else ones that
+    do nothing.
 
     @param which: finds a command on the PATH; `shutil.which` when None.
     """
-    for path in sorted(TOOLS.glob("*/sessions.py")):
+    for path in sorted(TOOLS.glob("*/sessions.py"), key=lambda path: (path.parent.name != ROLES_RUN_IN, path)):
         module = load(path)
         if (which or shutil.which)(module.COMMAND):
             return module.Harness()

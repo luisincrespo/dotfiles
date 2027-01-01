@@ -338,7 +338,7 @@ class StripsTest(HarnessTest):
         # Assert
         self.assertEqual([(s.name, s.status, s.mid_turn) for s in found],
                          [("approve", "needs you", True), ("asks", "needs you", False), ("turning", "working", True),
-                          ("in-a-tab", "needs you", False), ("answered", "needs you", True)])
+                          ("in-a-tab", "needs you", False), ("answered", "working", True)])
         self.assertEqual([s.asks for s in found[:2]], ["approve Bash: touch x", "Red or blue?"])
 
     def test_a_session_that_entered_a_worktree_works_there_and_started_elsewhere(self) -> None:
@@ -426,13 +426,47 @@ class StripsTest(HarnessTest):
         found = list(self.harness(claude).recent(100))
 
         # Assert
-        self.assertEqual([(strip.name, strip.id, strip.session_id, strip.updated, strip.status, strip.openable,
-                           strip.mid_turn) for strip in found],
-                         [("fix-login", "closed", "closed", 4000, "done", True, False),
-                          ("area-lead", "aaaa1111", "aaaa1111-0000", 3000, "needs you", True, False),
-                          ("tidy-up", "in-a-tab", "in-a-tab", 2000, "working", False, True),
-                          ("Fix it", "untitled", "untitled", 1500, "done", True, False)])
+        self.assertEqual([(strip.name, strip.id, strip.session_id, strip.updated, strip.status, strip.openable)
+                          for strip in found],
+                         [("fix-login", "closed", "closed", 4000, "done", True),
+                          ("area-lead", "aaaa1111", "aaaa1111-0000", 3000, "needs you", True),
+                          ("tidy-up", "in-a-tab", "in-a-tab", 2000, "working", False),
+                          ("Fix it", "untitled", "untitled", 1500, "done", True)])
         self.assertEqual((found[0].log, found[0].cwd), (named, self.folder))
+
+    def test_of_a_conversation_listed_twice_the_one_that_runs_counts(self) -> None:
+        # Arrange: a stopped job, and the terminal or the job that resumed its conversation
+        self.transcript("the-talk", self.asked())
+        stopped = row("aaaa1111", "fix-login", sessionId="the-talk", state="stopped")
+        tab = {"kind": "interactive", "sessionId": "the-talk", "name": "fix-login", "status": "idle", "pid": 9}
+        again = row("bbbb2222", "fix-login", sessionId="the-talk", state="working", status="busy")
+
+        for rows, id in (([tab, stopped], "the-talk"), ([stopped, tab], "the-talk"), ([again, stopped], "bbbb2222"),
+                         ([stopped, again], "bbbb2222"), ([again, tab], "the-talk")):
+            with self.subTest([each["kind"] for each in rows]):
+                # Act
+                [strip] = self.harness(FakeClaude(rows)).recent(100)
+
+                # Assert
+                self.assertEqual(strip.id, id)
+
+    def test_a_session_whose_first_message_is_too_long_to_read_at_once_is_found(self) -> None:
+        # Arrange
+        picture = self.asked(message={"content": "x" * 600_000})
+        self.transcript("pasted", {"type": "mode"}, picture, {"type": "last-prompt", "lastPrompt": "Fix this"})
+
+        # Act
+        [strip] = self.harness(FakeClaude([])).recent(100)
+
+        # Assert
+        self.assertEqual((strip.name, strip.cwd), ("Fix this", self.folder))
+
+    def test_a_scripts_run_that_ends_on_a_long_record_isnt_offered(self) -> None:
+        # Arrange
+        self.transcript("script", self.asked(entrypoint="sdk-cli"), {"type": "user", "message": "x" * 600_000})
+
+        # Act / Assert
+        self.assertEqual(list(self.harness(FakeClaude([])).recent(100)), [])
 
     def test_a_session_is_carried_on_in_the_worktree_it_moved_to(self) -> None:
         # Arrange

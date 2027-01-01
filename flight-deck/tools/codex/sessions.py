@@ -196,6 +196,7 @@ class Harness(Sessions):
     harness = "Codex"
     folders = (".codex",)
     view_command = ("codex", "agents")
+    rules_file = ".codex/AGENTS.md"
 
     def __init__(self, home: Optional[Path] = None, connect: Connect = Daemon,
                  codex: Runner = run_codex) -> None:
@@ -267,15 +268,20 @@ class Harness(Sessions):
             if not own.get("cwd") or source == "exec" or isinstance(source, dict) and "subagent" in source:
                 continue
             strip = listed.get(id)
-            name = names.get(id) or (strip.name if strip else "") or asked_first(head)
+            if not strip or strip.status == DONE:
+                # Not running in the daemon, it may still be open in a terminal that goes without.
+                strip = replace(strip or Strip(self.key, id, "", UNKNOWN), status=UNKNOWN)
+            name = names.get(id) or strip.name or asked_first(head)
             if not name:
                 continue  # opened, and never asked anything
             start = Path(own["cwd"])
             last = next((Path(fields(record)["cwd"]) for record in reversed(tail)
                          if record.get("type") == "turn_context" and fields(record).get("cwd")), None)
-            # Not listed, it may still be open in a terminal that runs it without the daemon.
-            yield replace(strip or Strip(self.key, id, "", UNKNOWN), name=name, cwd=start, updated=at,
-                          session_id=id, moved_to=moved_to(start, last), log=log)
+            yield replace(strip, name=name, cwd=start, updated=at, session_id=id, moved_to=moved_to(start, last),
+                          log=log)
+
+    def logs(self, since: float) -> Iterator[Path]:
+        return (log for _, log in changed_since(self.home / "sessions", "**/rollout-*.jsonl", since))
 
     def names(self) -> dict[str, str]:
         """@returns the names of the sessions that have one, by their id."""

@@ -10,8 +10,10 @@ import signal
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
@@ -34,7 +36,11 @@ class FakeHarness(Sessions):
 
     def write_brief(self, strip: Strip, request: str) -> Outcome:
         self.asked.append(request)
+        self.meanwhile()
         return self.brief
+
+    def meanwhile(self) -> None:
+        """What happens while the brief is written."""
 
     def carry_on_command(self, name: str, prompt: str) -> list[str]:
         return [self.key, name, prompt]
@@ -78,6 +84,7 @@ class PickUpTest(unittest.TestCase):
 
     def run_in_front(self, command, folder, up, once_up, every=2):
         self.ran.append((command, folder))
+        self.up = up
         return once_up() if self.comes_up else None
 
     def strip(self, name: str, ago: float = 60, status: str = IDLE, **extra) -> Strip:
@@ -109,12 +116,14 @@ class PickUpTest(unittest.TestCase):
         [brief] = self.briefs()
         self.assertTrue(done)
         self.assertEqual((command[:2], folder), (["new", "fix-login"], self.work))
-        self.assertTrue(command[2].startswith("Carry on fix-login, a session from Old in this folder"))
+        self.assertTrue(command[2].startswith("Carry on fix-login, a session from Old in this folder: you take over "
+                                              f"from it (pick-up {brief.stem})."))
         self.assertIn(f"{brief}:\n\nThe brief.\n\n", command[2])
         self.assertIn("a new session in New", old.asked[0])
         self.assertEqual((brief.read_text(), brief.stat().st_mode & 0o777), ("The brief.\n", 0o600))
         self.assertEqual(old.stopped, ["id-fix-login"])
-        self.assertIn("fix-login went on in New, and stopped in Old: `old open id-fix-login` opens it again", self.text())
+        self.assertIn(f"fix-login went on in New, and stopped in Old: `cd {self.work} && old open id-fix-login` opens "
+                      "it again", self.text())
 
     def test_it_lists_the_last_changed_first_whatever_the_harness_and_only_lately(self) -> None:
         # Arrange
@@ -155,6 +164,18 @@ class PickUpTest(unittest.TestCase):
         self.assertEqual(self.ran[0][0][1], "fix-login")
         self.assertIn("air-boss stays in Old", self.text())
 
+    def test_one_harness_that_cant_be_read_keeps_no_others_sessions_from_being_offered(self) -> None:
+        # Arrange
+        broken = FakeHarness("broken", "Broken", self.strip("half-read"))
+        broken.recent = lambda since: (strip if strip else {}["title"] for strip in (broken.found[0], None))
+
+        # Act
+        self.pick(broken, FakeHarness("old", "Old", self.strip("fix-login")))
+
+        # Assert
+        self.assertEqual(self.ran[0][0][1], "fix-login")
+        self.assertIn("Couldn't read Broken's sessions, so none is offered: 'title'", self.text())
+
     def test_one_that_cant_write_a_brief_has_its_conversation_read(self) -> None:
         # Arrange
         strip = self.strip("fix-login")
@@ -166,7 +187,7 @@ class PickUpTest(unittest.TestCase):
 
         # Assert
         [(command, _)] = self.ran
-        self.assertIn(f"read its conversation, in {strip.log},", command[2])
+        self.assertIn(f"read its conversation, in {strip.log}, with a JSON record on each line: its end", command[2])
         self.assertIn("It couldn't: limit reached. New reads the conversation itself instead.", self.text())
         self.assertEqual(self.briefs(), [])
 
@@ -193,6 +214,51 @@ class PickUpTest(unittest.TestCase):
         self.assertEqual([command[1] for command, _ in self.ran], ["fix-login"])
         self.assertEqual(self.text().count("Type a number from 1 to 2"), 4)
         self.assertIn("busy is in the middle of a turn", self.text())
+
+    def test_one_that_began_a_turn_while_the_question_was_on_screen_isnt_carried_on(self) -> None:
+        # Arrange
+        old = Background("old", "Old", self.strip("fix-login"))
+        old.listed = [self.strip("fix-login", status=WORKING, mid_turn=True)]
+
+        # Act
+        done = self.pick(old, typed=("1", ""))
+
+        # Assert
+        self.assertEqual((done, self.ran, old.asked), (False, [], []))
+        self.assertIn("fix-login is in the middle of a turn", self.text())
+
+    def test_only_this_attempts_own_session_says_the_new_one_is_up(self) -> None:
+        # Arrange: an earlier attempt's, which read the same conversation and is still at work
+        old = FakeHarness("old", "Old", self.strip("fix-login"))
+        old.brief = Outcome(False, "limit reached")
+        self.pick(old)
+        [(earlier, _)] = self.ran
+        (self.local / "state" / "pick-ups" / "carried-on.json").unlink()
+        another, this = self.strip("another", ago=-60), self.strip("this", ago=-60)
+        another.log.write_text(json.dumps({"content": earlier[2]}))
+
+        # Act
+        with mock.patch.object(pick_up, "datetime", mock.Mock(now=lambda _: datetime(2030, 1, 1))):
+            self.pick(old)
+        self.into.found = [another, this]
+        before = self.up()
+        this.log.write_text(json.dumps({"content": self.ran[1][0][2]}))
+
+        # Assert
+        self.assertEqual((before, self.up()), (False, True))
+
+    def test_what_cant_be_kept_on_disk_stops_nothing(self) -> None:
+        # Arrange
+        self.local.mkdir()
+        (self.local / "state").write_text("a file where the folder should be")
+        old = Background("old", "Old", self.strip("fix-login"))
+
+        # Act
+        self.pick(old)
+
+        # Assert
+        self.assertIn("Its brief:\n\nThe brief.\n\n", self.ran[0][0][2])
+        self.assertIn("fix-login went on in New, and stopped in Old", self.text())
 
     def test_leaving_the_question_or_the_brief_opens_nothing(self) -> None:
         # Arrange
@@ -221,32 +287,34 @@ class PickUpTest(unittest.TestCase):
         # Assert
         [brief] = self.briefs()
         self.assertEqual(old.stopped, [])
-        self.assertIn(f"New didn't start on fix-login, which is as it was in Old. Its brief is in {brief}", self.text())
+        self.assertIn("Nothing shows that New took fix-login over, so it's as it was in Old. If it did, end one of the "
+                      f"two, so that only one changes the files. Its brief is in {brief}", self.text())
         self.assertFalse(again)
         self.assertEqual(sum("  1  fix-login" in line for line in self.said), 2)
 
     def test_one_carried_on_is_offered_again_only_once_it_goes_on(self) -> None:
-        # Arrange
-        old = FakeHarness("old", "Old", self.strip("fix-login"))
-        self.pick(old)
+        # Arrange: one that goes on after its brief, and one whose log its harness writes to as it stops
+        for old, wrote, went_on in ((FakeHarness("old", "Old", self.strip("fix-login")), None, -1),
+                                    (Background("old", "Old", self.strip("fix-login")), -1, -60)):
+            with self.subTest(type(old).__name__):
+                self.pick(old)
+                taken = pick_up.carried_on(self.local / "state" / "pick-ups")
 
-        # Act
-        before = pick_up.offered([old], set(), pick_up.carried_on(self.local / "state" / "pick-ups"))
-        old.found = [self.strip("fix-login", ago=-5)]
-        after = pick_up.offered([old], set(), pick_up.carried_on(self.local / "state" / "pick-ups"))
+                # Act
+                before = pick_up.offered([old], set(), taken)[0]
+                old.found = [self.strip("fix-login", ago=wrote)] if wrote else []
+                stopped = pick_up.offered([old], set(), taken)[0]
+                old.found = [self.strip("fix-login", ago=went_on)]
+                after = pick_up.offered([old], set(), taken)[0]
 
-        # Assert
-        self.assertEqual((before[0], [strip.name for _, strip in after[0]]), ([], ["fix-login"]))
+                # Assert
+                self.assertEqual((before, stopped, [strip.name for _, strip in after]), ([], [], ["fix-login"]))
+                (self.local / "state" / "pick-ups" / "carried-on.json").unlink()
 
     def test_one_that_went_on_after_its_brief_isnt_stopped(self) -> None:
         # Arrange
         old = Background("old", "Old", self.strip("fix-login"))
-        write = old.write_brief
-
-        def and_goes_on(strip, request):
-            old.listed = [self.strip("fix-login", ago=0)]
-            return write(strip, request)
-        old.write_brief = and_goes_on
+        old.meanwhile = lambda: setattr(old, "listed", [self.strip("fix-login", ago=0)])
 
         # Act
         self.pick(old)
@@ -258,9 +326,10 @@ class PickUpTest(unittest.TestCase):
     def test_one_waiting_for_the_user_in_its_turn_stops_and_one_working_doesnt(self) -> None:
         for status, stopped in ((NEEDS_YOU, ["id-fix-login"]), (WORKING, [])):
             with self.subTest(status):
-                # Arrange
+                # Arrange: both wait for the user as they're picked
                 old = Background("old", "Old", self.strip("fix-login"))
-                old.listed = [self.strip("fix-login", status=status, mid_turn=True)]
+                old.listed = [self.strip("fix-login", status=NEEDS_YOU, mid_turn=True)]
+                old.meanwhile = lambda: setattr(old, "listed", [self.strip("fix-login", status=status, mid_turn=True)])
 
                 # Act
                 self.pick(old)
@@ -273,17 +342,21 @@ class PickUpTest(unittest.TestCase):
         # Arrange
         open_elsewhere = Background("old", "Old", self.strip("fix-login", openable=False))
         maybe = FakeHarness("old", "Old", self.strip("tidy-up", status=UNKNOWN))
+        idle = FakeHarness("old", "Old", self.strip("idle-one"))  # one its harness lists, and can't stop
+        idle.strips = lambda: idle.found
         closed = FakeHarness("old", "Old", self.strip("closed", status=DONE))
 
         # Act
-        for old in (open_elsewhere, maybe, closed):
-            self.pick(old)
+        with mock.patch.object(pick_up.Path, "cwd", return_value=self.work):
+            for old in (open_elsewhere, maybe, idle, closed):
+                self.pick(old)
 
         # Assert
         self.assertEqual(open_elsewhere.stopped, [])
         self.assertIn("fix-login is open in another terminal: close it there", self.text())
         self.assertIn("If tidy-up is still open in Old, close it there", self.text())
-        self.assertNotIn("closed is open", self.text())
+        self.assertIn("If idle-one is still open in Old, close it there", self.text())
+        self.assertNotRegex(self.text(), "closed is (still )?open")
         self.assertIn("It's still in Old as you left it: `old open id-fix-login` opens it again", self.text())
 
     def test_a_row_shows_nothing_a_terminal_would_act_on_and_fits_its_width(self) -> None:
@@ -357,34 +430,75 @@ class RunInFrontTest(unittest.TestCase):
 
     def test_suspending_the_session_suspends_this_too_and_both_go_on(self) -> None:
         # Arrange: this, in a process of its own, as a shell runs it
-        child = "import os, signal; os.kill(os.getpid(), signal.SIGSTOP); open('up', 'w')"
+        for what, suspend in (("itself", "os.kill(os.getpid(), signal.SIGSTOP)"), ("all", "os.kill(0, signal.SIGTSTP)")):
+            with self.subTest(what):
+                self.suspend(suspend)
+                self.up.unlink()
+
+    def test_ctrl_z_suspends_this_only_once_the_session_is(self) -> None:
+        # Arrange: a Ctrl+Z the session doesn't stop on
+        child = ("import os, signal, time; os.kill(os.getppid(), signal.SIGTSTP); time.sleep(.1); open('up', 'w')")
+
+        # Act
+        with mock.patch.object(os, "kill") as sent:
+            went = self.run_it(child)
+
+        # Assert
+        self.assertEqual((went, sent.call_count), (Outcome(True, "stopped"), 0))
+
+    def suspend(self, suspend: str) -> None:
+        child = f"import os, signal; {suspend}; open('up', 'w')"
         code = (f"import sys; sys.path[:0] = [{str(Path(pick_up.__file__).parent)!r}]\nimport pick_up\n"
                 "from pathlib import Path\n"
                 f"print(pick_up.run_in_front([sys.executable, '-c', {child!r}], Path('.'), Path('up').exists, "
                 "lambda: pick_up.Outcome(True, 'stopped'), every=.02))")
-        job = subprocess.Popen([sys.executable, "-c", code], cwd=self.folder, stdout=subprocess.PIPE, text=True)
+        job = subprocess.Popen([sys.executable, "-c", code], cwd=self.folder, stdout=subprocess.PIPE, text=True,
+                               preexec_fn=os.setpgrp)
 
         # Act
-        _, status = os.waitpid(job.pid, os.WUNTRACED)
-        job.send_signal(signal.SIGCONT)
-        said = job.communicate(timeout=20)[0]
+        _, stopped = os.waitpid(job.pid, os.WUNTRACED)
+        os.killpg(job.pid, signal.SIGCONT)
+        _, ended = os.waitpid(job.pid, os.WUNTRACED)
+        job.returncode = 0 if os.WIFEXITED(ended) else 1
 
         # Assert
-        self.assertTrue(os.WIFSTOPPED(status))
-        self.assertIn("done=True", said)
+        self.assertEqual((os.WIFSTOPPED(stopped), os.WIFEXITED(ended)), (True, True))
+        with job.stdout:
+            self.assertIn("done=True", job.stdout.read())
+
+    def test_what_was_typed_during_the_brief_doesnt_reach_the_new_session(self) -> None:
+        # Arrange
+        with mock.patch.object(pick_up.sys, "stdin", mock.Mock(**{"isatty.return_value": True})) as stdin, \
+                mock.patch.object(pick_up.termios, "tcflush") as dropped:
+
+            # Act
+            self.run_it("pass")
+
+        # Assert
+        dropped.assert_called_once_with(stdin.fileno(), termios.TCIFLUSH)
+
+    def test_failing_to_tell_whether_its_up_isnt_the_end_of_it(self) -> None:
+        # Arrange
+        up = mock.Mock(side_effect=[RuntimeError("half a log"), True, True])
+
+        # Act
+        went = pick_up.run_in_front([sys.executable, "-c", "import time; time.sleep(.3)"], self.folder, up,
+                                    lambda: Outcome(True, "stopped"), every=0.02)
+
+        # Assert
+        self.assertEqual(went, Outcome(True, "stopped"))
 
     def test_a_new_session_is_up_once_its_log_has_its_message(self) -> None:
         # Arrange
         log = self.folder / "log.jsonl"
-        brief = '/a folder/with "quotes" and é/brief.md'
         new = FakeHarness("new", "New", Strip("new", "1", "x", IDLE, updated=time.time(), log=log),
                           Strip("new", "2", "y", IDLE, updated=time.time()))
         seen = []
 
         # Act
-        for text in ("another", f"Carry on, from {brief}:"):
-            log.write_text(json.dumps({"content": text}, ensure_ascii=False), encoding="utf-8")
-            seen.append(pick_up.has_message(new, time.time(), brief))
+        for text in ("another", "Carry on (pick-up 2027-old-1)"):
+            log.write_text(json.dumps({"content": text}), encoding="utf-8")
+            seen.append(pick_up.has_message(new, time.time(), "2027-old-1"))
 
         # Assert
         self.assertEqual(seen, [False, True])

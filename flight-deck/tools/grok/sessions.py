@@ -53,6 +53,9 @@ class Harness(Sessions):
             yield Strip(self.key, id, name, UNKNOWN, cwd=folder, updated=at, session_id=id,
                         log=file.with_name("chat_history.jsonl"))
 
+    def logs(self, since: float) -> Iterator[Path]:
+        return (log for _, log in changed_since(self.home / "sessions", "*/*/chat_history.jsonl", since))
+
     def write_brief(self, strip: Strip, request: str) -> Outcome:
         """Grok keeps every copy, so this one gets an id of its own to be deleted by."""
         copy = str(uuid.uuid4())

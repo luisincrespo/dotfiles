@@ -2374,7 +2374,7 @@ def open_sessions(where: str, offer: bool = False) -> None:
     if offer:
         others = [harness for harness in harnesses.values() if shutil.which(harness.command)]
         local = local_dir()
-        standing = {role.name for role in roles(machine_config(local), local)}
+        standing = {role.name for role in configured_roles(machine_config(local), local)}
         if load_beside("pick_up").pick_up(into, others, local, standing, ask=typed_at):
             return
     sys.stdout.flush()

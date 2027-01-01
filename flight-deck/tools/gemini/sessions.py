@@ -1,4 +1,4 @@
-"""Gemini CLI, as `flight-deck start` tells it's used here: none of its session operations is written."""
+"""Gemini CLI, as `flight-deck start` and the installer know it: none of its session operations is written."""
 
 import sys
 from pathlib import Path
@@ -17,3 +17,4 @@ class Harness(Sessions):
 
     harness = "Gemini CLI"
     folders = (".gemini",)
+    rules_file = ".gemini/AGENTS.md"

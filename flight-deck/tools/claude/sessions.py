@@ -20,7 +20,7 @@ too. `updatedAt` stays as it is between turns (seen on 2.1.358). The listing als
 interactive sessions, each open in a terminal of its own, which `claude attach` can't reach.
 
 A session's conversation is its transcript, `~/.claude/projects/<folder>/<session id>.jsonl`, whose
-folder is named for the one it started in: `claude --resume` finds it only from there. Each record
+folder is named for the one it started in, where `claude --resume` belongs. Each record
 says the folder it was written in (`cwd`) and how the session was run (`entrypoint`: "cli", or
 "sdk-cli" for `claude -p`). The name the user gave it is a `custom-title` record, the one Claude
 Code made up an `ai-title`, and its last prompt a `last-prompt`. Seen on 2.1.358.
@@ -143,7 +143,9 @@ class Harness(Sessions):
             recorded = state.get("state") or row.get("state") or ""
             question = str((state.get("needsAsk") or {}).get("text") or state.get("needs") or "")
             waits = row.get("status") == "waiting" or (recorded == "working" and state.get("tempo") == "blocked")
-            if recorded == "blocked" or waits:
+            if row.get("status") == "busy" and recorded in ("blocked", "done", "stopped"):
+                status = WORKING  # its next turn began: the listing says so before its job's record does
+            elif recorded == "blocked" or waits:
                 status = NEEDS_YOU
             elif recorded in ("done", "stopped"):
                 status = DONE
@@ -157,7 +159,6 @@ class Harness(Sessions):
                                asks=question if status == NEEDS_YOU else str(state.get("detail") or ""),
                                updated=parse_time(state.get("updatedAt")) or started(row),
                                session_id=str(row.get("sessionId") or state.get("sessionId") or ""),
-                               # The listing can say it's busy before its job's record does.
                                mid_turn=waits or state.get("tempo") == "active" or row.get("status") == "busy",
                                moved_to=Path(now) if now and now != cwd else None))
         return found
@@ -191,8 +192,13 @@ class Harness(Sessions):
 
     def recent(self, since: float) -> "Iterator[Strip]":
         listed, unlisted = {}, DONE
-        try:  # one in a terminal of its own is listed by its session id
-            listed = {strip.session_id or strip.id: strip for strip in self.strips() or []}
+        try:
+            for strip in self.strips() or []:  # one in a terminal of its own is listed by its session id
+                conversation = strip.session_id or strip.id
+                # Resumed in a terminal, or twice, it's listed once more: the one that runs counts.
+                runs = (not strip.openable, strip.status == WORKING, strip.status != DONE)
+                if conversation not in listed or runs > listed[conversation][0]:
+                    listed[conversation] = runs, strip
         except (RuntimeError, OSError, subprocess.SubprocessError):
             unlisted = UNKNOWN  # the transcripts say the rest
         for at, log in changed_since(self.config / "projects", "*/*.jsonl", since):
@@ -200,15 +206,17 @@ class Harness(Sessions):
             start = next((record["cwd"] for record in head if record.get("cwd")), None)
             if not start or not any(record.get("type") in ("user", "last-prompt") for record in head + tail):
                 continue
-            run_by = next((str(record["entrypoint"]) for record in reversed(tail) if record.get("entrypoint")), "")
+            run_by = next((str(record["entrypoint"]) for record in [*reversed(tail), *reversed(head)]
+                           if record.get("entrypoint")), "")
             if run_by.startswith("sdk") or any(record.get("isSidechain") for record in head):
                 continue
-            strip = listed.get(log.stem) or Strip(self.key, log.stem, "", unlisted)
+            strip = listed[log.stem][1] if log.stem in listed else Strip(self.key, log.stem, "", unlisted)
             last = strip.workplace or next((Path(record["cwd"]) for record in reversed(tail) if record.get("cwd")), None)
             yield replace(strip, name=strip.name or titled(head, tail) or log.stem[:8], cwd=Path(start),
-                          updated=at, session_id=log.stem, moved_to=moved_to(Path(start), last), log=log,
-                          # Waiting for the user, it does nothing meanwhile: out of quota, for one.
-                          mid_turn=strip.status == WORKING)
+                          updated=at, session_id=log.stem, moved_to=moved_to(Path(start), last), log=log)
+
+    def logs(self, since: float) -> "Iterator[Path]":
+        return (log for _, log in changed_since(self.config / "projects", "*/*.jsonl", since))
 
     def carry_on_command(self, name: str, prompt: str) -> Optional["list[str]"]:
         return ["claude", "-n", name, prompt]

@@ -3396,7 +3396,8 @@ class WhereNextTest(unittest.TestCase):
             with self.subTest(carried_on=carried_on):
                 # Arrange
                 del self.installed["grok"]
-                (self.local / "config.json").write_text('{"projects": {}}')
+                (self.local / "config.json").write_text(json.dumps(
+                    {"project_roles": {"app": {"lead": {"name": "app-lead", "launch_dir": "/work"}}}}))
 
                 # Act
                 with mock.patch.object(fd.os, "execvp") as became, \
@@ -3404,26 +3405,30 @@ class WhereNextTest(unittest.TestCase):
                     fd.open_sessions("codex", offer=True)
 
                 # Assert
-                into, others = offered.call_args.args[:2]
-                self.assertEqual((into.key, [harness.key for harness in others]), ("codex", ["claude"]))
+                into, others, _, standing = offered.call_args.args
+                self.assertEqual((into.key, [harness.key for harness in others], standing),
+                                 ("codex", ["claude"], {"app-lead"}))  # with no notes yet
                 self.assertEqual(became.call_count, opened)
                 self.installed["grok"] = self.HELP["grok"]
 
 
 class AnotherHarnessTest(unittest.TestCase):
-    """A harness nothing here names, added as a folder in `tools/`, and what `start` does with it."""
+    """A harness nothing here names, added as a folder in `tools/`, and what `start` does with it. It
+    comes before every other one by name."""
 
     SESSIONS = """
 import sys
 from session_ops import Outcome, Sessions, Strip, IDLE
-COMMAND = "zed"
+COMMAND = "ace"
 class Harness(Sessions):
-    harness = "Zed Code"
-    folders = (".zed",)
-    view_command = ("zed", "sessions")
+    harness = "Ace Code"
+    folders = (".ace",)
+    rules_file = ".ace/RULES.md"
+    view_command = ("ace", "sessions")
+    def list(self): return []
     def strips(self): return []
     def recent(self, since): yield Strip(self.key, "1", "fix-login", IDLE)
-    def carry_on_command(self, name, prompt): return ["zed", prompt]
+    def carry_on_command(self, name, prompt): return ["ace", prompt]
 """
 
     def setUp(self) -> None:
@@ -3435,18 +3440,18 @@ class Harness(Sessions):
         for folder in ops.TOOLS.glob("*/sessions.py"):
             (self.tools / folder.parent.name).mkdir(parents=True)
             shutil.copy(folder, self.tools / folder.parent.name)
-        (self.tools / "zed").mkdir()
-        (self.tools / "zed" / "sessions.py").write_text(self.SESSIONS)
+        (self.tools / "ace").mkdir()
+        (self.tools / "ace" / "sessions.py").write_text(self.SESSIONS)
         mock.patch.object(ops, "TOOLS", self.tools).start()
         mock.patch.object(fd, "HOME", Path(tmp.name)).start()
         mock.patch.dict(os.environ, {"AGENTS_LOCAL": tmp.name}).start()
-        finding("zed").start()
+        finding("ace").start()
         self.printed = mock.patch("builtins.print").start()
 
     def test_its_found_installed_for_and_offered_with_no_other_change(self) -> None:
         # Arrange
         report = fd.Report()
-        ran = mock.Mock(return_value=subprocess.CompletedProcess([], 0, "Usage: zed sessions [OPTIONS]", ""))
+        ran = mock.Mock(return_value=subprocess.CompletedProcess([], 0, "Usage: ace sessions [OPTIONS]", ""))
 
         # Act
         with mock.patch.multiple(fd.sys, stdin=mock.Mock(), stdout=mock.Mock()), \
@@ -3457,25 +3462,66 @@ class Harness(Sessions):
         said = "\n".join(str(call.args[0]) for call in self.printed.call_args_list if call.args)
 
         # Assert
-        self.assertEqual([name for name, has in fd.harnesses().items() if has], ["Zed Code"])
-        self.assertIn("installed for Zed Code: nothing changed", report.done)
-        self.assertEqual(where, ("zed", True))
-        self.assertIn("1  Zed Code        its own sessions, with `zed sessions`", said)
-        self.assertIn("Claude Code's, Codex's and Zed Code's sessions on one board", said)
+        self.assertEqual([name for name, has in fd.harnesses().items() if has], ["Ace Code"])
+        self.assertIn("installed for Ace Code: nothing changed", report.done)
+        self.assertEqual(where, ("ace", True))
+        self.assertIn("1  Ace Code        its own sessions, with `ace sessions`", said)
+        self.assertIn("Ace Code's, Claude Code's and Codex's sessions on one board", said)
 
     def test_its_view_opens_and_its_sessions_are_offered_elsewhere(self) -> None:
         # Arrange
-        finding("zed", "codex").start()
+        finding("ace", "codex").start()
         offered = mock.patch.object(fd.load_beside("pick_up"), "pick_up", return_value=False).start()
 
         # Act
         with mock.patch.object(fd.os, "execvp") as became:
-            fd.open_sessions("zed")
+            fd.open_sessions("ace")
             fd.open_sessions("codex", offer=True)
 
         # Assert
-        self.assertEqual(became.call_args_list[0], mock.call("zed", ["zed", "sessions"]))
-        self.assertEqual([harness.harness for harness in offered.call_args.args[1]], ["Zed Code"])
+        self.assertEqual(became.call_args_list[0], mock.call("ace", ["ace", "sessions"]))
+        self.assertEqual([harness.harness for harness in offered.call_args.args[1]], ["Ace Code"])
+
+    def test_the_standing_roles_stay_in_claude_code(self) -> None:
+        # Arrange
+        finding("ace", "claude").start()
+
+        # Act / Assert
+        self.assertEqual(ops.on_this_machine().harness, "Claude Code")
+
+    def test_its_help_can_say_how_its_view_is_used_in_any_common_way(self) -> None:
+        # Arrange
+        [ace] = [harness for harness in fd.known_harnesses() if harness.key == "ace"]
+        shows = {"Usage: ace sessions [OPTIONS]": True, "Usage:\n  ace sessions [flags]": True,
+                 "usage: ace sessions [-h]": True, "Usage: ace [OPTIONS] [PROMPT]": False, "Usage: ace sessionsfoo": False}
+
+        for said, has in shows.items():
+            with self.subTest(said):
+                # Act
+                with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, said, "")):
+                    found = ace.has_view()
+
+                # Assert
+                self.assertEqual(found, has)
+
+    def test_the_installer_links_the_rules_where_it_reads_them(self) -> None:
+        # Arrange: only what the installer needs of a checkout, and of what Claude Code's installer made
+        home = self.tools.parent / "home"
+        (self.tools / "agents").mkdir()
+        script = shutil.copy(fd.PUBLIC / "tools" / "agents" / "install.sh", self.tools / "agents")
+        for folder in (".claude/skills", ".codex", ".ace"):
+            (home / folder).mkdir(parents=True)
+        (home / ".claude" / "CLAUDE.md").write_text("the rules")
+
+        for argv in ([], ["--uninstall"]):
+            with self.subTest(argv):
+                # Act
+                subprocess.run(["bash", script, *argv], env={"HOME": str(home), "PATH": os.environ["PATH"]}, check=True,
+                               capture_output=True)
+
+                # Assert
+                found = {each: (home / each).is_symlink() for each in (".codex/AGENTS.md", ".ace/RULES.md")}
+                self.assertEqual(found, dict.fromkeys(found, not argv))
 
 
 class HarnessesTest(unittest.TestCase):

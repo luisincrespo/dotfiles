@@ -134,6 +134,16 @@ class HarnessTest(unittest.TestCase):
                          [(id, "unknown") for id in (named, running, unnamed)])
         self.assertEqual(found[0].log.stem[-36:], named)
 
+    def test_one_the_daemon_has_but_doesnt_run_may_be_open_without_it(self) -> None:
+        # Arrange
+        id = self.log(1, self.message("x" * 600_000))
+
+        # Act
+        [strip] = self.harness(FakeDaemon([thread(id, {"type": "notLoaded"}, name="fix-login")])).recent(100)
+
+        # Assert
+        self.assertEqual((strip.name, strip.status), ("fix-login", "unknown"))
+
     def test_a_forks_log_is_read_by_its_own_header_and_the_folder_of_its_last_turn(self) -> None:
         # Arrange
         worktree, repo = self.home / "tree", self.home / "repo"
