@@ -13,7 +13,7 @@ that needs a decision, listing it under "Needs you" instead. In order, it:
    config and the files outside the repos that name them; and leaves the Air Boss a note to catch
    up the sessions started before them (`catch-up`);
 4. runs the installers: Claude Code's, which assembles the skills and rules, then the one for
-   Codex, Gemini CLI and Cursor where any of them is installed; and refreshes the local Devin
+   Codex, Gemini CLI and Grok Build where any of them is installed; and refreshes the local Devin
    plugin, a cached copy;
 5. records once whether you maintain this platform or run someone else's (`flight_deck.mode`), and
    reports drift (`reconcile`): edits here that upstream has moved past, private overrides that
@@ -1183,13 +1183,15 @@ def harnesses() -> dict[str, bool]:
     def has(command: str, folder: str) -> bool:
         return bool(shutil.which(command)) or (HOME / folder).is_dir()
     return {"Claude Code": has("claude", ".claude"), "Codex": has("codex", ".codex"),
-            "Gemini CLI": has("gemini", ".gemini"), "Cursor": has("cursor-agent", ".cursor")}
+            "Gemini CLI": has("gemini", ".gemini"),
+            # Cursor until its rename, and its app still keeps its files in ~/.cursor.
+            "Grok Build": has("grok", ".grok") or has("cursor-agent", ".cursor")}
 
 
 def install(dry: bool, report: Report) -> None:
     found = harnesses()
     steps = [("Claude Code and the skills", PUBLIC / "tools" / "claude" / "install.sh")]
-    others = [name for name in ("Codex", "Gemini CLI", "Cursor") if found[name]]
+    others = [name for name in ("Codex", "Gemini CLI", "Grok Build") if found[name]]
     if others:
         steps.append((", ".join(others), PUBLIC / "tools" / "agents" / "install.sh"))
     for label, script in steps:

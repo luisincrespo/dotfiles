@@ -5,7 +5,7 @@ own for the details.
 
 | Folder | What it is |
 |---|---|
-| [`flight-deck/`](./flight-deck/README.md) | Flight Deck: the skills, rules and `flight-deck` command that run agent sessions on Claude Code, Codex, Gemini CLI, Cursor and Devin, and the leak guard on what this repo commits |
+| [`flight-deck/`](./flight-deck/README.md) | Flight Deck: the skills, rules and `flight-deck` command that run agent sessions on Claude Code, Codex, Gemini CLI, Grok Build and Devin, and the leak guard on what this repo commits |
 | [`zsh/`](./zsh/README.md) | The shell: `ohmyzsh`, its plugins and their prerequisites |
 | [`cmux/`](./cmux/README.md) | The terminal, for the macOS banner it raises when an agent needs input |
 | [`.github/`](./.github/workflows/check.yml) | CI: Flight Deck's checks and its leak audit, on every push |

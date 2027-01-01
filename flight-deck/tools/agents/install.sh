@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 #
 # Expose what the Claude installer assembled to the harnesses that read the cross-vendor
-# locations: Codex, Gemini CLI and Cursor.
+# locations: Codex, Gemini CLI and Grok Build.
 #
-#   ~/.agents/skills/<name>  -> ~/.claude/skills/<name>   Codex, Gemini CLI, Cursor
+#   ~/.agents/skills/<name>  -> ~/.claude/skills/<name>   Codex, Gemini CLI, Grok Build
 #   ~/.codex/AGENTS.md       -> ~/.claude/CLAUDE.md       Codex, when ~/.codex exists
 #   ~/.gemini/AGENTS.md      -> ~/.claude/CLAUDE.md       Gemini CLI, when ~/.gemini exists
 #   ~/.gemini/settings.json  merged from tools/gemini/settings.stable.json
@@ -126,7 +126,7 @@ fi
 }
 
 (( DRY_RUN )) && echo "DRY RUN — nothing will be changed"
-echo "Skills, in ~/.agents/skills (Codex, Gemini CLI, Cursor):"
+echo "Skills, in ~/.agents/skills (Codex, Gemini CLI, Grok Build):"
 for entry in "${CLAUDE_DIR}/skills/"*; do
   # fd-refs is no skill: it holds the files the skills share, which they read beside their own folder.
   [[ -f "$entry/SKILL.md" || "${entry##*/}" == fd-refs ]] && ours "$entry" || continue
@@ -163,4 +163,4 @@ if [[ -d "${HOME}/.gemini" ]]; then
 fi
 
 echo
-echo "Done. Codex and Cursor take hooks by hand (tools/codex/README.md, tools/cursor/README.md)."
+echo "Done. Codex and Grok Build's app take a hook by hand (tools/codex/README.md, tools/grok/README.md)."

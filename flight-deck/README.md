@@ -9,12 +9,12 @@ that grow (`fd-maintain`), and takes what no project owns or every session must 
 merge freeze.
 
 It runs on any harness that reads `AGENTS.md` and Agent Skills (Claude Code, Codex, Gemini CLI,
-Cursor, Devin), locally or in the cloud. A harness with fewer features flies it by hand in places:
-one cycle per turn where there are no wakeups, a role's inbox where sessions can't message each
-other. Its state is files on one machine, so it reaches another machine or a cloud session only
-through a backend you choose with `fd-shared-state`, weighed for who can read and write it. With
-one, a task started anywhere resumes from any session that reaches it, and one session at a time
-holds it.
+Grok Build, which was Cursor, and Devin), locally or in the cloud. A harness with fewer features
+flies it by hand in places: one cycle per turn where there are no wakeups, a role's inbox where
+sessions can't message each other. Its state is files on one machine, so it reaches another machine
+or a cloud session only through a backend you choose with `fd-shared-state`, weighed for who can
+read and write it. With one, a task started anywhere resumes from any session that reaches it, and
+one session at a time holds it.
 
 The flight deck isn't a project: no tracker holds its tickets, and nothing that works over projects
 sees the Air Boss. It's optional, too. Every skill runs without an Air Boss, which only does on one
@@ -30,9 +30,9 @@ below). Then run its command once, from wherever the clone is:
 ~/code/dotfiles/flight-deck/bin/flight-deck start
 ```
 
-It installs the skills and rules for each harness it finds (Claude Code, Codex, Gemini CLI, Cursor),
-puts `flight-deck` on your PATH, and ends with what's left for you. Each harness's README under
-`tools/` covers its hook and what it lacks; Claude Code's plugins are in
+It installs the skills and rules for each harness it finds (Claude Code, Codex, Gemini CLI, Grok
+Build), puts `flight-deck` on your PATH, and ends with what's left for you. Each harness's README
+under `tools/` covers its hook and what it lacks; Claude Code's plugins are in
 [`tools/claude/README.md`](./tools/claude/README.md). Devin needs no step.
 
 ## Coming back
@@ -131,7 +131,7 @@ one: the installers put it beside the skills, so each reads it from there as it 
 | Path | | |
 |---|---|---|
 | `AGENTS.md` | the rules | **portable** — the cross-tool standard for agent instructions |
-| `skills/` | the skills | **portable** — `SKILL.md` is the Agent Skills format, read by Claude Code, Codex, Gemini CLI, Cursor, Devin, Copilot and Windsurf |
+| `skills/` | the skills | **portable** — `SKILL.md` is the Agent Skills format, read by Claude Code, Codex, Gemini CLI, Grok Build, Devin, Copilot and Windsurf |
 | `bin/flight-deck` | the command | set up, update and resume the deck, on any harness; catches up with breaking changes; reports drift |
 | `bin/flight_control/` | Flight Control | `flight-deck control`, experimental: every session on every harness on one board (*Usage*) |
 | `bin/check` | the checks | every test, the structure skills rely on (names, references, the scripts they run), and that nothing here points outside this folder; run before each push and by CI |
@@ -139,8 +139,8 @@ one: the installers put it beside the skills, so each reads it from there as it 
 | `changes/` | the changelog | one entry per set of changes: what changes for whoever runs the deck, and what to do after pulling |
 | `tools/session_ops.py` | the command | what `flight-deck catch-up` does to a harness's sessions (list, stop, start, resume, rename, carry a pin), and what Flight Control shows and opens; each harness implements what it has in `tools/<harness>/sessions.py`, and its cloud sessions in `cloud.py` |
 | `tools/claude/` | adapter | installer, settings, machine-local schemas, the skills only Claude Code can run, its session operations, and its cloud sessions, for Flight Control |
-| `tools/agents/` | adapter | links the assembled skills into `~/.agents/skills/`, read by Codex, Gemini CLI and Cursor, and the rules where those look |
-| `tools/codex/`, `tools/gemini/`, `tools/cursor/` | adapter | each harness's hook, rules and cloud notes; Gemini's settings; Codex's sessions, for Flight Control |
+| `tools/agents/` | adapter | links the assembled skills into `~/.agents/skills/`, read by Codex, Gemini CLI and Grok Build, and the rules where those look |
+| `tools/codex/`, `tools/gemini/`, `tools/grok/` | adapter | each harness's hook, rules and cloud notes; Gemini's settings; Codex's sessions, for Flight Control |
 | `tools/devin/` | adapter | plugin packaging, config |
 | `.devin-plugin/` | adapter | plugin manifest — must sit at the plugin's root, this folder, not under `tools/` |
 | `.githooks/` | repo hygiene | leak guard; vendor-neutral |

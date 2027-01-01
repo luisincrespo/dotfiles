@@ -25,7 +25,9 @@
     "                           CI where one holds that too, and a LaunchDarkly tool call",
     "                           that changes something while one holds rollouts. It runs",
     "                           only while a freeze record exists. Joins the machine's own",
-    "                           PreToolUse hooks rather than replacing them (merge-settings.py)."
+    "                           PreToolUse hooks rather than replacing them (merge-settings.py).",
+    "                           The timeout is for Grok Build, which runs these too and gives a",
+    "                           hook 5 seconds otherwise, less than finding a PR's target can take."
   ],
 
   "permissions": {
@@ -44,7 +46,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ ! -e \"$HOME/.agents/local/state/merge-freeze.json\" ] || \"$HOME/.claude/skills/fd-merge-freeze/guard.py\""
+            "command": "[ ! -e \"$HOME/.agents/local/state/merge-freeze.json\" ] || \"$HOME/.claude/skills/fd-merge-freeze/guard.py\"",
+            "timeout": 60
           }
         ]
       },
@@ -53,7 +56,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ ! -e \"$HOME/.agents/local/state/merge-freeze.json\" ] || \"$HOME/.claude/skills/fd-merge-freeze/guard.py\""
+            "command": "[ ! -e \"$HOME/.agents/local/state/merge-freeze.json\" ] || \"$HOME/.claude/skills/fd-merge-freeze/guard.py\"",
+            "timeout": 60
           }
         ]
       }

@@ -1773,6 +1773,17 @@ class RolloutDenialTest(unittest.TestCase):
         # Assert
         self.assertIn("changes LaunchDarkly", reason)
 
+    def test_grok_builds_names_are_read_like_claude_codes(self):
+        # Arrange
+        change, read = "LaunchDarkly__update-feature-flag", "LaunchDarkly__get-feature-flag"
+
+        # Act
+        reasons = [guard.rollout_denial(tool, lambda: [HOLDING_ALL]) for tool in (change, read)]
+
+        # Assert
+        self.assertIn("changes LaunchDarkly", reasons[0])
+        self.assertIsNone(reasons[1])
+
     def test_lets_a_read_through(self):
         # Arrange
         tool = "mcp__plugin_launchdarkly_LaunchDarkly__get-flag-status-across-envs"
@@ -1854,6 +1865,21 @@ class CrashDenialTest(unittest.TestCase):
         self.assertIn("guard failed", reason)
 
 
+class ShippedHookTest(unittest.TestCase):
+    def test_the_guard_is_given_longer_than_a_lookup_takes(self):
+        # Arrange
+        settings = Path(__file__).resolve().parents[2] / "tools" / "claude" / "settings.stable.json"
+        groups = json.loads(settings.read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
+
+        # Act
+        given = [hook.get("timeout", 0) for group in groups for hook in group["hooks"]
+                 if "guard.py" in hook["command"]]
+
+        # Assert
+        self.assertEqual(len(given), 2)
+        self.assertGreater(min(given), guard.LOOKUP_TIMEOUT)
+
+
 class DialectTest(unittest.TestCase):
     """The hook reads and answers each harness in its own form."""
 
@@ -1904,6 +1930,20 @@ class DialectTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_grok_builds_shell_tools_get_claude_codes_denial(self):
+        for tool in ("run_terminal_command", "Shell"):
+            with self.subTest(tool):
+                # Arrange
+                payload = {"tool_name": tool, "tool_input": {"command": "git push"}, "cwd": "/repo"}
+
+                # Act
+                with mock.patch.object(guard, "push_target",
+                                       lambda call, run: (["github/acme-org/web"], ["main"])):
+                    code, answer = self.call(payload, "claude")
+
+                # Assert
+                self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "deny")
 
     def test_a_call_nothing_holds_prints_nothing(self):
         # Arrange

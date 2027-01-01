@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Refuse a tool call that does what a merge freeze holds.
 
-A hook run before each tool call (Claude Code's PreToolUse, and Codex's, Gemini CLI's and Cursor's
-equivalents with `--dialect`), so it catches what no skill does as well. On Bash it refuses a merge
+A hook run before each tool call (Claude Code's PreToolUse, which Grok Build's terminal runs too, and
+Codex's, Gemini CLI's and the Grok Build app's equivalents with `--dialect`), so it catches what no
+skill does as well. On Bash it refuses a merge
 into a frozen branch (a bare `gh pr merge`, turning auto-merge on, the merge API), and, where a
 freeze holds them, a push to a frozen repo (`git push`, or the forge's API) and a CI rerun or
 dispatch there. On a LaunchDarkly MCP tool it refuses any change while a freeze holds rollouts. For
@@ -1088,13 +1089,13 @@ def denial(command: str, cwd: str, read_freezes: Callable[[], list[dict]],
 def rollout_denial(tool: str, read_freezes: Callable[[], list[dict]]) -> Optional[str]:
     """Decide whether an MCP tool call changes LaunchDarkly while a freeze holds rollouts.
 
-    @param tool: the tool's name, as `mcp__<server>__<action>`.
+    @param tool: the tool's name, as `mcp__<server>__<action>`, or `<server>__<action>` in Grok
+        Build.
     @param read_freezes: returns the freezes in force.
     @returns why the call is refused, or None to let it run.
     """
-    prefix, _, rest = tool.partition("__")
-    server, _, action = rest.partition("__")
-    if (prefix != "mcp" or "launchdarkly" not in server.lower()
+    server, _, action = tool.removeprefix("mcp__").partition("__")
+    if ("launchdarkly" not in server.lower()
             or re.split(r"[-_]", action)[0] in _READ_ACTIONS):
         return None
     try:
@@ -1132,8 +1133,10 @@ def crash_denial(command: str, error: Exception,
             "Ask the user before going on.")
 
 
-SHELL_TOOLS = {"Bash", "shell", "local_shell", "exec_command", "run_shell_command"}
-"""What each harness calls its shell tool: Claude Code's, Codex's and Gemini CLI's."""
+SHELL_TOOLS = {"Bash", "shell", "local_shell", "exec_command", "run_shell_command",
+               "run_terminal_command", "Shell"}
+"""What each harness calls its shell tool: Claude Code's, Codex's, Gemini CLI's and Grok Build's,
+which is `Shell` in the tools it has from Cursor."""
 
 
 def shell_command(payload: dict, dialect: str) -> Optional[str]:
