@@ -54,8 +54,8 @@ how to resume it.
   Claude Code and Codex so far.
 
 Enter opens nothing. Add `r` to an answer, such as `1r`, to have it remembered: `start` then opens
-that without asking, once you've read anything it has for you. `flight-deck start --ask` asks again,
-and an answer there without the `r` forgets the old one.
+that without asking, though it waits for Enter when it has just said something to do. `flight-deck
+start --ask` asks again, and an answer there without the `r` forgets the old one.
 
 `flight-deck sync` goes the other way: after you push or pull a change, it re-runs the installers
 and refreshes Devin's copy, then names what can't catch up on its own: running sessions on an old

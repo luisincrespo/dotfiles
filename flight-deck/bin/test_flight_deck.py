@@ -3062,22 +3062,58 @@ class MainTest(unittest.TestCase):
         self.assertEqual([call.args for call in asked.call_args_list], [(False,), (True,)])
         self.assertEqual(opened.call_args_list, [mock.call("codex")] * 2)
 
-    def test_start_says_whether_it_left_the_user_something_to_read(self) -> None:
+    def test_a_new_version_a_pull_brought_is_told_whether_something_was_said_before(self) -> None:
+        self.install_from(self.public)
+        for needs_you, told in (([], None), (["nothing was merged"], "1")):
+            with self.subTest(told=told):
+                # Arrange
+                command = self.public / "bin" / "flight-deck"
+
+                def pull(repo, name, dry, report):
+                    command.write_text(f"{told} {name}", encoding="utf-8")
+                    report.needs_you += needs_you
+
+                # Act
+                with mock.patch.object(fd, "pull", pull), mock.patch.object(fd, "pull_state"), \
+                        mock.patch.object(fd.os, "execv", side_effect=SystemExit) as became, \
+                        mock.patch.dict(os.environ), mock.patch("builtins.print"):
+                    self.assertRaises(SystemExit, fd.main, ["start", "--ask"])
+                    found = os.environ.get(fd.UNREAD)
+
+                # Assert
+                self.assertEqual(found, told)
+                self.assertEqual(sorted(became.call_args.args[1][-3:]), ["--ask", "--no-pull", "start"])
+
+    def test_start_says_whether_it_left_the_user_something_to_do(self) -> None:
         # Arrange
         self.install_from(self.public)
-        step = fd.Todo("2027-01-01-0000.1", "A change", "Do it", yours=True)
-        air_boss = fd.Todo("2027-01-01-0000.2", "A change", "Do it", yours=False)
-        said = []
+        yours, air_boss = (fd.Todo("2027-01-01-0000.1", "A change", "Do it", yours=yours)
+                           for yours in (True, False))
 
-        # Act
-        for left in ([], [air_boss], [step]):
-            with mock.patch.object(fd, "open_todos", return_value=left), mock.patch("builtins.print"), \
+        def saying(*needs_you: str, next_steps: tuple = ()):
+            def resume(dry, report, start):
+                report.needs_you += needs_you
+                report.next_steps += next_steps
+            return resume
+
+        cases = {"nothing": ([], saying(), {}, False),
+                 "a step for the Air Boss": ([air_boss], saying(), {}, False),
+                 "a step for them": ([yours], saying(), {}, True),
+                 "something it needs": ([], saying("sign in"), {}, True),
+                 "a next step": ([], saying(next_steps=("move a file",)), {}, True),
+                 "something said before it carried on": ([], saying(), {fd.UNREAD: "1"}, True)}
+        for name, (left, resume, env, expected) in cases.items():
+            with self.subTest(name), mock.patch.object(fd, "open_todos", return_value=left), \
+                    mock.patch.object(fd, "resume", resume), mock.patch.dict(os.environ, env), \
+                    mock.patch.object(fd, "sessions_behind", return_value=[]), \
+                    mock.patch.object(fd, "first_run_steps"), mock.patch("builtins.print"), \
                     mock.patch.object(fd, "where_next", return_value="") as asked:
+                # Act
                 fd.main(["start", "--no-pull"])
-            said.append(asked.call_args.kwargs["unread"])
 
-        # Assert
-        self.assertEqual(said, [False, False, True])
+                # Assert
+                self.assertEqual(asked.call_args.kwargs["unread"], expected)
+                self.assertNotIn(fd.UNREAD, os.environ)
 
     def test_the_installed_checkout_runs_as_before(self) -> None:
         # Arrange
@@ -3216,8 +3252,9 @@ class WhereNextTest(unittest.TestCase):
         self.assertEqual(opened, ["claude", "", ""])
         self.assertEqual(self.remembered(), "claude")
 
-    def test_a_remembered_harness_thats_gone_is_asked_about(self) -> None:
-        for gone in ("uninstalled", "without the view"):
+    def test_a_remembered_harness_thats_gone_is_asked_about_and_kept(self) -> None:
+        for gone, why in (("uninstalled", "it isn't installed here"),
+                          ("without the view", "this version of it has no view")):
             with self.subTest(gone):
                 # Arrange
                 self.installed = dict(self.HELP)
@@ -3228,10 +3265,24 @@ class WhereNextTest(unittest.TestCase):
                     self.installed["grok"] = "Usage: grok [OPTIONS] [PROMPT]"
 
                 # Act
-                opened = self.start("1")
+                opened = self.start("")
 
                 # Assert
-                self.assertEqual(opened, "claude")
+                self.assertEqual(opened, "")
+                self.assertIn(f"You asked it to remember Grok Build, but {why}", self.said())
+                self.assertEqual(self.remembered(), "grok")
+
+    def test_leaving_while_a_harness_is_looked_at_opens_nothing(self) -> None:
+        # Arrange
+        self.start("1r")
+
+        # Act
+        with mock.patch.object(fd, "has_view", side_effect=KeyboardInterrupt):
+            opened = [self.start(), self.start("2", ask=True)]
+
+        # Assert
+        self.assertEqual(opened, ["", ""])
+        self.assertEqual(self.remembered(), "claude")
 
     def test_a_version_without_the_view_isnt_opened(self) -> None:
         # Arrange: it would read `agents` as a prompt
