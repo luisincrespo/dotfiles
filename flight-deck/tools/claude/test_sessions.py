@@ -327,10 +327,11 @@ class StripsTest(HarnessTest):
         self.job("bbbb2222", "asks", self.folder, state="blocked", tempo="blocked", needsAsk={"text": "Red or blue?"})
         self.job("cccc3333", "turning", self.folder, state="working", tempo="active")
         self.job("dddd4444", "answered", self.folder, state="blocked", needsAsk={"text": "Red or blue?"})
+        self.job("eeee5555", "approved", self.folder, state="working", tempo="blocked", needs="approve Bash: touch x")
         in_a_tab = {"kind": "interactive", "sessionId": "1234-abcd", "name": "in-a-tab", "status": "waiting"}
         claude = FakeClaude([row("aaaa1111", "approve", status="waiting"), row("bbbb2222", "asks"),
                              row("cccc3333", "turning", state="working"), in_a_tab,
-                             row("dddd4444", "answered", status="busy")])
+                             row("dddd4444", "answered", status="busy"), row("eeee5555", "approved", status="busy")])
 
         # Act
         found = self.harness(claude).strips()
@@ -338,7 +339,8 @@ class StripsTest(HarnessTest):
         # Assert
         self.assertEqual([(s.name, s.status, s.mid_turn) for s in found],
                          [("approve", "needs you", True), ("asks", "needs you", False), ("turning", "working", True),
-                          ("in-a-tab", "needs you", False), ("answered", "working", True)])
+                          ("in-a-tab", "needs you", False), ("answered", "working", True),
+                          ("approved", "working", True)])
         self.assertEqual([s.asks for s in found[:2]], ["approve Bash: touch x", "Red or blue?"])
 
     def test_a_session_that_entered_a_worktree_works_there_and_started_elsewhere(self) -> None:
@@ -460,6 +462,18 @@ class StripsTest(HarnessTest):
 
         # Assert
         self.assertEqual((strip.name, strip.cwd), ("Fix this", self.folder))
+
+    def test_what_closing_a_session_writes_isnt_it_going_on(self) -> None:
+        # Arrange
+        turn = self.asked(timestamp="2026-12-15T10:00:00.000Z")
+        self.transcript("closed", turn, {"type": "last-prompt", "lastPrompt": "Fix it"}, at=2_000_000_000)
+
+        # Act
+        [strip] = self.harness(FakeClaude([])).recent(100)
+        later = list(self.harness(FakeClaude([])).recent(1_900_000_000))
+
+        # Assert
+        self.assertEqual((strip.updated, later), (1797328800.0, []))
 
     def test_a_scripts_run_that_ends_on_a_long_record_isnt_offered(self) -> None:
         # Arrange

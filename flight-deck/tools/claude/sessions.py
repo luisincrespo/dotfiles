@@ -23,7 +23,8 @@ A session's conversation is its transcript, `~/.claude/projects/<folder>/<sessio
 folder is named for the one it started in, where `claude --resume` belongs. Each record
 says the folder it was written in (`cwd`) and how the session was run (`entrypoint`: "cli", or
 "sdk-cli" for `claude -p`). The name the user gave it is a `custom-title` record, the one Claude
-Code made up an `ai-title`, and its last prompt a `last-prompt`. Seen on 2.1.358.
+Code made up an `ai-title`, and its last prompt a `last-prompt`. What happens in a turn has a
+`timestamp`; what Claude Code adds as the session closes doesn't. Seen on 2.1.358.
 """
 
 import json
@@ -40,7 +41,7 @@ _TOOLS = Path(__file__).resolve().parent.parent
 if str(_TOOLS) not in sys.path:
     sys.path.insert(0, str(_TOOLS))
 from session_ops import (DONE, IDLE, NEEDS_YOU, UNKNOWN, WORKING, Outcome, Session, Sessions,  # noqa: E402
-                         Strip, changed_since, log_ends, moved_to)
+                         Strip, changed_since, log_ends, moved_to, runs)
 
 COMMAND = "claude"
 """The command that says Claude Code is installed."""
@@ -143,13 +144,13 @@ class Harness(Sessions):
             recorded = state.get("state") or row.get("state") or ""
             question = str((state.get("needsAsk") or {}).get("text") or state.get("needs") or "")
             waits = row.get("status") == "waiting" or (recorded == "working" and state.get("tempo") == "blocked")
-            if row.get("status") == "busy" and recorded in ("blocked", "done", "stopped"):
-                status = WORKING  # its next turn began: the listing says so before its job's record does
+            if row.get("status") == "busy":
+                status = WORKING  # the listing says so before its job's record does
             elif recorded == "blocked" or waits:
                 status = NEEDS_YOU
             elif recorded in ("done", "stopped"):
                 status = DONE
-            elif state.get("tempo") == "active" or row.get("status") == "busy":
+            elif state.get("tempo") == "active":
                 status = WORKING
             else:
                 status = IDLE
@@ -195,10 +196,8 @@ class Harness(Sessions):
         try:
             for strip in self.strips() or []:  # one in a terminal of its own is listed by its session id
                 conversation = strip.session_id or strip.id
-                # Resumed in a terminal, or twice, it's listed once more: the one that runs counts.
-                runs = (not strip.openable, strip.status == WORKING, strip.status != DONE)
-                if conversation not in listed or runs > listed[conversation][0]:
-                    listed[conversation] = runs, strip
+                if conversation not in listed or runs(strip) > runs(listed[conversation]):
+                    listed[conversation] = strip
         except (RuntimeError, OSError, subprocess.SubprocessError):
             unlisted = UNKNOWN  # the transcripts say the rest
         for at, log in changed_since(self.config / "projects", "*/*.jsonl", since):
@@ -210,7 +209,11 @@ class Harness(Sessions):
                            if record.get("entrypoint")), "")
             if run_by.startswith("sdk") or any(record.get("isSidechain") for record in head):
                 continue
-            strip = listed[log.stem][1] if log.stem in listed else Strip(self.key, log.stem, "", unlisted)
+            strip = listed.get(log.stem) or Strip(self.key, log.stem, "", unlisted)
+            # Closing it writes to its transcript too, in records without a time.
+            at = next((parse_time(record["timestamp"]) for record in reversed(tail) if record.get("timestamp")), None) or at
+            if at < since:
+                continue
             last = strip.workplace or next((Path(record["cwd"]) for record in reversed(tail) if record.get("cwd")), None)
             yield replace(strip, name=strip.name or titled(head, tail) or log.stem[:8], cwd=Path(start),
                           updated=at, session_id=log.stem, moved_to=moved_to(Path(start), last), log=log)

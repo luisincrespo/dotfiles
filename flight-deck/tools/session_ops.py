@@ -289,8 +289,15 @@ def write_handoff(command: "list[str]", folder: Optional[Path], run: Callable = 
 
 def as_listed_now(strip: Strip, local: Sessions) -> Optional[Strip]:
     """@returns a session as its harness lists it now, not as it was last seen; None when it's no
-    longer listed."""
-    return next((s for s in local.strips() or [] if s.id == strip.id), None)
+    longer listed. When its conversation was resumed elsewhere since, it's the one that runs."""
+    return max((each for each in local.strips() or [] if each.id == strip.id
+                or strip.session_id and strip.session_id in (each.id, each.session_id)), key=runs, default=None)
+
+
+def runs(strip: Strip) -> "tuple[bool, bool, bool]":
+    """@returns what orders the sessions of one conversation, listed once for each time it was
+    resumed, by how surely each is the one that runs: open in a terminal, then working, then not done."""
+    return not strip.openable, strip.status == WORKING, strip.status != DONE
 
 
 def stop_unless_changed(local: Sessions, strip: Strip, waiting: bool = False) -> Outcome:
@@ -304,6 +311,8 @@ def stop_unless_changed(local: Sessions, strip: Strip, waiting: bool = False) ->
         now = as_listed_now(strip, local)
         if not now:
             return Outcome(False, "it's no longer listed")
+        if not now.openable:
+            return Outcome(False, "it's open in another terminal")
         if now.status == WORKING if waiting else now.mid_turn:
             return Outcome(False, "it's in the middle of a turn")
         if now.updated != strip.updated:

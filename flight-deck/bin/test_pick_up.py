@@ -227,6 +227,29 @@ class PickUpTest(unittest.TestCase):
         self.assertEqual((done, self.ran, old.asked), (False, [], []))
         self.assertIn("fix-login is in the middle of a turn", self.text())
 
+    def test_one_resumed_elsewhere_while_the_question_was_on_screen_is_the_one_looked_at(self) -> None:
+        # Arrange: a stopped session, whose conversation goes on in another background session, or in a terminal
+        stopped = self.strip("fix-login", status=DONE)
+        working = Strip(**{**stopped.__dict__, "id": "again", "status": WORKING})
+        in_a_tab = Strip(**{**stopped.__dict__, "id": stopped.session_id, "status": IDLE, "openable": False})
+        for running, before, asked, says in ((working, True, 0, "fix-login is in the middle of a turn"),
+                                             (in_a_tab, True, 1, "fix-login is open in another terminal: close it"),
+                                             (in_a_tab, False, 1, "didn't stop in Old: it's open in another terminal")):
+            with self.subTest(says):
+                old = Background("old", "Old", Strip(**{**stopped.__dict__, "id": "first"}))
+                both = [old.found[0], running]
+                old.listed = both if before else old.found
+                old.meanwhile = lambda: setattr(old, "listed", both)
+                self.said.clear()
+
+                # Act
+                self.pick(old, typed=("1", ""))
+
+                # Assert
+                self.assertEqual((len(old.asked), old.stopped), (asked, []))
+                self.assertIn(says, self.text())
+                (self.local / "state" / "pick-ups" / "carried-on.json").unlink(missing_ok=True)
+
     def test_only_this_attempts_own_session_says_the_new_one_is_up(self) -> None:
         # Arrange: an earlier attempt's, which read the same conversation and is still at work
         old = FakeHarness("old", "Old", self.strip("fix-login"))
@@ -347,9 +370,8 @@ class PickUpTest(unittest.TestCase):
         closed = FakeHarness("old", "Old", self.strip("closed", status=DONE))
 
         # Act
-        with mock.patch.object(pick_up.Path, "cwd", return_value=self.work):
-            for old in (open_elsewhere, maybe, idle, closed):
-                self.pick(old)
+        for old in (open_elsewhere, maybe, idle, closed):
+            self.pick(old)
 
         # Assert
         self.assertEqual(open_elsewhere.stopped, [])
@@ -357,7 +379,8 @@ class PickUpTest(unittest.TestCase):
         self.assertIn("If tidy-up is still open in Old, close it there", self.text())
         self.assertIn("If idle-one is still open in Old, close it there", self.text())
         self.assertNotRegex(self.text(), "closed is (still )?open")
-        self.assertIn("It's still in Old as you left it: `old open id-fix-login` opens it again", self.text())
+        self.assertIn(f"It's still in Old as you left it: `cd {self.work} && old open id-fix-login` opens it again",
+                      self.text())
 
     def test_a_row_shows_nothing_a_terminal_would_act_on_and_fits_its_width(self) -> None:
         # Arrange

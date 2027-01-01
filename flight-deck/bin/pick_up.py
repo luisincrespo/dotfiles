@@ -204,7 +204,7 @@ def carry_on(source: Sessions, strip: Strip, listed: Optional[Strip], into: Sess
               + (f" Its brief is in {kept}" if kept else ""))
         return
     again = source.reopen_command(strip)
-    if again and strip.cwd and strip.cwd != Path.cwd():
+    if again and strip.cwd:
         again = f"cd {shlex.quote(str(strip.cwd))} && {again}"
     again = f": `{again}` opens it again" if again else ""
     if went.done:
