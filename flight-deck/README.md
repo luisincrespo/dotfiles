@@ -53,9 +53,28 @@ how to resume it.
 - **[Flight Control](#flight-control-experimental)**, one board for the sessions of several harnesses,
   Claude Code and Codex so far.
 
-Enter opens nothing. Add `r` to an answer, such as `1r`, to have it remembered: `start` then opens
-that without asking, though it waits for Enter when it has just said something to do. `flight-deck
+The harness you already work in comes first, and Enter picks it: the one your standing roles run in, or
+else the one whose session changed last, in the last month. Type `0` to open nothing, which is also
+what Enter does when there's no such harness. Add `r` to an answer, such as `1r`, to have it
+remembered: `start` then opens that without asking, though it waits for Enter when it has just said something to do. `flight-deck
 start --ask` asks again, and an answer there without the `r` forgets the old one.
+
+**Carry on a session from another harness.** Pick a harness, and `start` lists the sessions of the
+others that changed in the last week, closed ones too. Pick one, and it goes on where you work now:
+
+1. A copy of the old session writes a brief: the task, what you decided, what's done and what's left.
+   When it can't, out of quota for one, the new session reads the old conversation from disk instead.
+2. The harness you picked opens in the same folder, with the brief as its first message. The brief is
+   also kept in `~/.agents/local/state/pick-ups/`.
+3. Once the new session has it, the old one stops, if it was running in Claude Code's background, so
+   that two sessions never change the same files. One open in another terminal is yours to close. When
+   you leave the new session, `start` says how that went and how to open the old one again.
+
+It's a brief, not a copy: the new session knows what the old one wrote down, and can read the files.
+What the old session knew goes to the new harness's model. Standing roles aren't offered, since config
+says where they run, and one in the middle of a turn is refused until that's done. Grok Build doesn't
+say which of its sessions are open or at work, so look before you carry one on. After Enter, or for an
+answer `start` remembered, the harness's own view opens as usual.
 
 `flight-deck sync` goes the other way: after you push or pull a change, it re-runs the installers
 and refreshes Devin's copy, then names what can't catch up on its own: running sessions on an old
@@ -148,13 +167,14 @@ one: the installers put it beside the skills, so each reads it from there as it 
 | `skills/` | the skills | **portable** — `SKILL.md` is the Agent Skills format, read by Claude Code, Codex, Gemini CLI, Grok Build, Devin, Copilot and Windsurf |
 | `bin/flight-deck` | the command | set up, update and resume the deck, on any harness; catches up with breaking changes; reports drift |
 | `bin/flight_control/` | Flight Control | `flight-deck control`, experimental: every session on every harness on one board (*Usage*) |
+| `bin/pick_up.py` | the command | carries a session on in another harness, from a brief, as `start` offers (*Coming back*) |
 | `bin/check` | the checks | every test, the structure skills rely on (names, references, the scripts they run), and that nothing here points outside this folder; run before each push and by CI |
 | `migrations/` | catch-up | one per breaking change: what it does to each machine's own files, once |
 | `changes/` | the changelog | one entry per set of changes: what changes for whoever runs the deck, and what to do after pulling |
-| `tools/session_ops.py` | the command | what `flight-deck catch-up` does to a harness's sessions (list, stop, start, resume, rename, carry a pin), and what Flight Control shows and opens; each harness implements what it has in `tools/<harness>/sessions.py`, and its cloud sessions in `cloud.py` |
+| `tools/session_ops.py` | the command | what `flight-deck catch-up` does to a harness's sessions (list, stop, start, resume, rename, carry a pin), and what Flight Control shows and opens, and what `start` opens and carries on; each harness implements what it has in `tools/<harness>/sessions.py`, and its cloud sessions in `cloud.py` |
 | `tools/claude/` | adapter | installer, settings, machine-local schemas, the skills only Claude Code can run, its session operations, and its cloud sessions, for Flight Control |
 | `tools/agents/` | adapter | links the assembled skills into `~/.agents/skills/`, read by Codex, Gemini CLI and Grok Build, and the rules where those look |
-| `tools/codex/`, `tools/gemini/`, `tools/grok/` | adapter | each harness's hook, rules and cloud notes; Gemini's settings; Codex's sessions, for Flight Control |
+| `tools/codex/`, `tools/gemini/`, `tools/grok/` | adapter | each harness's hook, rules and cloud notes; Gemini's settings; what `start` knows of each; Codex's and Grok Build's sessions, for `start`, and Codex's for Flight Control |
 | `tools/devin/` | adapter | plugin packaging, config |
 | `.devin-plugin/` | adapter | plugin manifest — must sit at the plugin's root, this folder, not under `tools/` |
 | `.githooks/` | repo hygiene | leak guard; vendor-neutral |
@@ -172,6 +192,24 @@ Nothing in either needs to change. The skills name Claude Code's tools, the harn
 written for, but each stands for a capability:
 [`skills/fd-refs/harness.md`](./skills/fd-refs/harness.md) says which, and what a
 skill does on a harness without it.
+
+For the `flight-deck` command to know a harness too, its directory gets a `sessions.py`, and nothing
+else changes. It holds `COMMAND`, the command that says the harness is installed, and a `Harness`
+class, a `Sessions` from `tools/session_ops.py`, with whatever it has of these:
+
+| In `Harness` | What it gets |
+|---|---|
+| `harness`, and `folders` or `other_commands` | its name; `start` finds it here, and links the skills into `~/.agents/skills/` for it |
+| `rules_file` | the rules linked where it reads them |
+| `view_command` | a place to work when `start` asks: its own view of its sessions. The command's `--help` has to say `Usage: <the command>`; else write `has_view` |
+| `recent`, with `handoff_command` or `write_brief` | its sessions can be carried on in another harness. Add `log_format` if its logs aren't a JSON record on each line, and `reopen_command` for `start` to say how to open the old one again |
+| `strips` and `stop` | the old session stops once it's carried on; without them, `start` asks the user to close it |
+| `view_command`, `carry_on_command`, and `recent` or `logs` | another harness's sessions can be carried on in it. The last is how `start` sees that the new one is up |
+| `strips`, `open_command`, `start` | its sessions on Flight Control's board |
+
+`tools/gemini/sessions.py` is the least there can be, and `tools/grok/sessions.py` a short one. A
+merge-freeze hook is set up by hand, as the harness's README says. What stays Claude Code's alone is
+what runs in its background sessions: the standing roles `start` resumes, and `flight-deck catch-up`.
 
 Three of those placements aren't preferences. A Devin plugin's always-on rule must be an
 `AGENTS.md` at the plugin root, its manifest must be at `.devin-plugin/plugin.json`, and its skills

@@ -6,6 +6,7 @@ import io
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -69,6 +70,7 @@ def setUpModule() -> None:
     """No test reaches this machine's sessions: the harness can't list or change any, unless a test
     gives it sessions of its own. Set directly, so `mock.patch.stopall` can't undo it."""
     fd.session_ops = ops.Sessions
+    fd.os.execvp = mock.Mock(side_effect=AssertionError("a test opened a real harness in its own place"))
 
 
 def tearDownModule() -> None:
@@ -2968,7 +2970,7 @@ class MainTest(unittest.TestCase):
         self.patches = [mock.patch.object(fd, "PUBLIC", self.public),
                         mock.patch.object(fd, "CLAUDE_DIR", self.claude),
                         mock.patch.object(fd, "HOME", root),
-                        mock.patch.dict(os.environ, {"DOTFILES_PRIVATE": str(root / "private"),
+                        mock.patch.dict(os.environ, {"DOTFILES_PRIVATE": str(root / "private"), "HOME": str(root),
                                                      "AGENTS_LOCAL": str(root / "local")})]
         for name in ("pull", "migrate", "resync", "sync", "settle_mode", "drift", "resume",
                      "first_run_steps", "adopt", "changes", "catch_up", "finish"):
@@ -3028,12 +3030,13 @@ class MainTest(unittest.TestCase):
         fd.sync.assert_not_called()
 
     def test_no_command_but_control_loads_flight_control_until_the_user_picks_it(self) -> None:
-        # Arrange: a terminal, so `start` asks, and Enter opens nothing.
+        # Arrange: a terminal, so `start` asks, and 0 opens nothing.
         self.install_from(self.public)
         runs = [[command] for command in fd.COMMANDS if command not in ("control", "adopt")] + [["adopt", "a"]]
 
         # Act
-        with WITHOUT_FLIGHT_CONTROL, mock.patch("builtins.print"), mock.patch("builtins.input", return_value="") as asked, \
+        with WITHOUT_FLIGHT_CONTROL, mock.patch("builtins.print"), \
+                mock.patch("builtins.input", return_value="0") as asked, \
                 mock.patch.object(fd.termios, "tcflush"), \
                 mock.patch.multiple(fd.sys, stdin=mock.Mock(), stdout=mock.Mock()), \
                 mock.patch.object(fd, "ledgers") as ledgers:
@@ -3054,14 +3057,27 @@ class MainTest(unittest.TestCase):
                 ["reconcile"]]
 
         # Act
-        with mock.patch.object(fd, "where_next", return_value="codex") as asked, \
+        with mock.patch.object(fd, "where_next", return_value=("codex", True)) as asked, \
                 mock.patch.object(fd, "open_sessions") as opened, mock.patch("builtins.print"):
             for argv in runs:
                 fd.main(argv)
 
         # Assert
         self.assertEqual([call.args for call in asked.call_args_list], [(False,), (True,)])
-        self.assertEqual(opened.call_args_list, [mock.call("codex")] * 2)
+        self.assertEqual(opened.call_args_list, [mock.call("codex", offer=True)] * 2)
+
+    def test_an_answer_start_remembered_opens_without_offering_another_harnesss_sessions(self) -> None:
+        # Arrange
+        self.install_from(self.public)
+
+        # Act
+        with mock.patch.object(fd, "where_next", return_value=("codex", False)), mock.patch.object(fd, "resume"), \
+                mock.patch.object(fd, "sessions_behind", return_value=[]), mock.patch.object(fd, "first_run_steps"), \
+                mock.patch.object(fd, "open_sessions") as opened, mock.patch("builtins.print"):
+            fd.main(["start", "--no-pull"])
+
+        # Assert
+        opened.assert_called_once_with("codex", offer=False)
 
     def test_a_new_version_a_pull_brought_is_told_whether_something_was_said_before(self) -> None:
         self.install_from(self.public)
@@ -3110,7 +3126,7 @@ class MainTest(unittest.TestCase):
                     mock.patch.object(fd, "resume", resume), mock.patch.dict(os.environ, env), \
                     mock.patch.object(fd, "sessions_behind", return_value=[]), \
                     mock.patch.object(fd, "first_run_steps"), mock.patch("builtins.print"), \
-                    mock.patch.object(fd, "where_next", return_value="") as asked:
+                    mock.patch.object(fd, "where_next", return_value=("", True)) as asked:
                 # Act
                 fd.main(["start", "--no-pull"])
 
@@ -3170,7 +3186,9 @@ class WhereNextTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.local = Path(self.tmp.name)
         (self.local / "state").mkdir()
-        mock.patch.dict(os.environ, {"AGENTS_LOCAL": str(self.local)}).start()
+        mock.patch.dict(os.environ, {"AGENTS_LOCAL": str(self.local), "HOME": str(self.local)}).start()
+        for folder in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "GROK_HOME"):
+            os.environ.pop(folder, None)
         mock.patch.multiple(fd.sys, stdin=mock.Mock(), stdout=mock.Mock()).start()
         self.flushed = mock.patch.object(fd.termios, "tcflush").start()
         self.printed = mock.patch("builtins.print").start()
@@ -3190,7 +3208,8 @@ class WhereNextTest(unittest.TestCase):
     def start(self, *typed, ask: bool = False, unread: bool = False) -> str:
         """@returns what `start` opens, with these lines typed at its questions."""
         with mock.patch("builtins.input", side_effect=typed) as self.asked:
-            return fd.where_next(ask, unread)
+            opened, self.was_asked = fd.where_next(ask, unread)
+            return opened
 
     def said(self) -> str:
         return "\n".join(str(call.args[0]) for call in self.printed.call_args_list if call.args)
@@ -3298,7 +3317,7 @@ class WhereNextTest(unittest.TestCase):
         self.start("1r")
 
         # Act
-        with mock.patch.object(fd, "has_view", side_effect=KeyboardInterrupt):
+        with mock.patch.object(fd.subprocess, "run", side_effect=KeyboardInterrupt):
             opened = [self.start(), self.start("2", ask=True)]
 
         # Assert
@@ -3341,11 +3360,95 @@ class WhereNextTest(unittest.TestCase):
 
     def test_anything_else_typed_is_asked_again(self) -> None:
         # Act
-        opened = self.start("yes", "0", "5", "r1", "²", "1")
+        opened = self.start("yes", "5", "r1", "²", "00", "1")
 
         # Assert
         self.assertEqual(opened, "claude")
         self.assertEqual(self.said().count("Type a number from 1 to 4"), 5)
+
+    def worked_in(self, **ago) -> None:
+        """Give harnesses a session each, which last changed that many seconds ago, or doesn't say when;
+        an error raises."""
+        for harness in fd.known_harnesses():
+            when = ago.get(harness.key)
+            recent = mock.Mock(side_effect=when) if isinstance(when, Exception) else mock.Mock(return_value=[
+                ops.Strip(harness.key, "1", "fix-login", ops.IDLE, updated=None if when == "unsaid" else time.time() - when)]
+                if when else [])
+            mock.patch.object(type(harness), "recent", recent).start()
+
+    def role(self, name: str, harness: Optional[str] = None, ran: bool = True) -> None:
+        """Configure the Air Boss, with notes if it ran here."""
+        boss = {"name": name, **({"harness": harness} if harness else {})}
+        (self.local / "config.json").write_text(json.dumps({"flight_deck": {"air_boss": boss}}))
+        notes = self.local / "state" / "roles" / "flight-deck" / "air-boss" / "notes.md"
+        notes.parent.mkdir(parents=True, exist_ok=True)
+        notes.write_text("x") if ran else notes.unlink(missing_ok=True)
+
+    def test_enter_picks_the_harness_the_standing_roles_run_in_which_comes_first(self) -> None:
+        # Arrange
+        self.worked_in(codex=5)
+        for harness, opens, name in ((None, "claude", "Claude Code"), ("grok", "grok", "Grok Build")):
+            with self.subTest(opens):
+                self.role("air-boss", harness)
+                self.printed.reset_mock()
+
+                # Act
+                opened = [self.start(typed) for typed in ("", "1", "0")]
+
+                # Assert
+                self.assertEqual(opened, [opens, opens, ""])
+                self.assertRegex(self.said(), rf"  1  {name} .*, where air-boss runs\n")
+                self.assertEqual(self.said().count("where air-boss runs"), 3)
+                self.assertIn("Enter for 1, or 0 for nothing", self.asked.call_args.args[0])
+
+    def test_without_one_enter_picks_the_harness_used_last(self) -> None:
+        # Arrange: the Air Boss is configured, and never ran here
+        self.role("air-boss", ran=False)
+        for codex in (RuntimeError("half a log"), "unsaid"):
+            with self.subTest(codex):
+                self.worked_in(claude=900, codex=codex, grok=60)
+
+                # Act
+                opened = [self.start(typed) for typed in ("", "2", "3", "4")]
+
+                # Assert
+                self.assertEqual(opened, ["grok", "claude", "codex", fd.BOARD])
+                self.assertRegex(self.said(), r"  1  Grok Build .*, where you worked last\n")
+
+    def test_one_that_isnt_installed_is_no_default(self) -> None:
+        # Arrange
+        self.role("air-boss", "grok")
+        self.worked_in(grok=5)
+        del self.installed["grok"]
+
+        # Act
+        opened = self.start("")
+
+        # Assert
+        self.assertEqual(opened, "")
+        self.assertIn("or Enter for nothing", self.asked.call_args.args[0])
+
+    def test_one_whose_version_has_no_view_is_no_default_either(self) -> None:
+        # Arrange: the roles' harness and the one used last are both too old
+        self.role("air-boss", "grok")
+        self.worked_in(grok=5, codex=60, claude=900)
+        self.installed.update(grok="Usage: grok [OPTIONS] [PROMPT]", codex="Usage: codex [OPTIONS] [PROMPT]")
+
+        # Act
+        opened = self.start("")
+
+        # Assert
+        self.assertEqual(opened, "claude")
+
+    def test_enter_with_r_remembers_what_enter_picks_and_0_nothing(self) -> None:
+        # Arrange
+        self.worked_in(codex=5)
+
+        # Act
+        remembered = [self.start(typed, ask=True) and None or self.remembered() for typed in ("r", "0r")]
+
+        # Assert
+        self.assertEqual(remembered, ["codex", fd.NOTHING])
 
     def test_with_no_terminal_it_neither_asks_nor_opens_anything(self) -> None:
         # Arrange
@@ -3368,6 +3471,145 @@ class WhereNextTest(unittest.TestCase):
         # Assert
         became.assert_called_once_with("grok", ["grok", "dashboard"])
         board.assert_called_once_with()
+
+    def test_only_an_answer_given_now_is_offered_another_harnesss_sessions(self) -> None:
+        # Act
+        asked = [self.start("1r") and self.was_asked, self.start() and self.was_asked]
+
+        # Assert
+        self.assertEqual(asked, [True, False])
+
+    def test_carrying_a_session_on_takes_the_place_of_the_harnesss_own_view(self) -> None:
+        for carried_on, opened in ((True, 0), (False, 1)):
+            with self.subTest(carried_on=carried_on):
+                # Arrange
+                del self.installed["grok"]
+                (self.local / "config.json").write_text(json.dumps(
+                    {"project_roles": {"app": {"lead": {"name": "app-lead", "launch_dir": "/work"}}}}))
+
+                # Act
+                with mock.patch.object(fd.os, "execvp") as became, \
+                        mock.patch.object(fd.load_beside("pick_up"), "pick_up", return_value=carried_on) as offered:
+                    fd.open_sessions("codex", offer=True)
+
+                # Assert
+                into, others, _, standing = offered.call_args.args
+                self.assertEqual((into.key, [harness.key for harness in others], standing),
+                                 ("codex", ["claude"], {"app-lead"}))  # with no notes yet
+                self.assertEqual(became.call_count, opened)
+                self.installed["grok"] = self.HELP["grok"]
+
+
+class AnotherHarnessTest(unittest.TestCase):
+    """A harness nothing here names, added as a folder in `tools/`, and what `start` does with it. It
+    comes before every other one by name."""
+
+    SESSIONS = """
+import sys
+from session_ops import Outcome, Sessions, Strip, IDLE
+COMMAND = "ace"
+class Harness(Sessions):
+    harness = "Ace Code"
+    folders = (".ace",)
+    rules_file = ".ace/RULES.md"
+    view_command = ("ace", "sessions")
+    def list(self): return []
+    def strips(self): return []
+    def recent(self, since, live=True): yield Strip(self.key, "1", "fix-login", IDLE)
+    def carry_on_command(self, name, prompt): return ["ace", prompt]
+"""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(mock.patch.stopall)
+        self.tools = Path(tmp.name) / "tools"
+        ops = fd.tools_session_ops()
+        for folder in ops.TOOLS.glob("*/sessions.py"):
+            (self.tools / folder.parent.name).mkdir(parents=True)
+            shutil.copy(folder, self.tools / folder.parent.name)
+        (self.tools / "ace").mkdir()
+        (self.tools / "ace" / "sessions.py").write_text(self.SESSIONS)
+        mock.patch.object(ops, "TOOLS", self.tools).start()
+        mock.patch.object(fd, "HOME", Path(tmp.name)).start()
+        mock.patch.dict(os.environ, {"AGENTS_LOCAL": tmp.name}).start()
+        finding("ace").start()
+        self.printed = mock.patch("builtins.print").start()
+
+    def test_its_found_installed_for_and_offered_with_no_other_change(self) -> None:
+        # Arrange
+        report = fd.Report()
+        ran = mock.Mock(return_value=subprocess.CompletedProcess([], 0, "Usage: ace sessions [OPTIONS]", ""))
+
+        # Act
+        with mock.patch.multiple(fd.sys, stdin=mock.Mock(), stdout=mock.Mock()), \
+                mock.patch.object(fd.termios, "tcflush"), mock.patch.object(fd.subprocess, "run", ran), \
+                mock.patch.object(fd, "link_self"), mock.patch("builtins.input", return_value="1"):
+            fd.install(False, report)
+            where = fd.where_next(ask=True)
+        said = "\n".join(str(call.args[0]) for call in self.printed.call_args_list if call.args)
+
+        # Assert
+        self.assertEqual([name for name, has in fd.harnesses().items() if has], ["Ace Code"])
+        self.assertIn("installed for Ace Code: nothing changed", report.done)
+        self.assertEqual(where, ("ace", True))
+        self.assertIn("1  Ace Code        its own sessions, with `ace sessions`", said)
+        self.assertIn("Ace Code's, Claude Code's and Codex's sessions on one board", said)
+
+    def test_its_view_opens_and_its_sessions_are_offered_elsewhere(self) -> None:
+        # Arrange
+        finding("ace", "codex").start()
+        offered = mock.patch.object(fd.load_beside("pick_up"), "pick_up", return_value=False).start()
+
+        # Act
+        with mock.patch.object(fd.os, "execvp") as became:
+            fd.open_sessions("ace")
+            fd.open_sessions("codex", offer=True)
+
+        # Assert
+        self.assertEqual(became.call_args_list[0], mock.call("ace", ["ace", "sessions"]))
+        self.assertEqual([harness.harness for harness in offered.call_args.args[1]], ["Ace Code"])
+
+    def test_the_standing_roles_stay_in_claude_code(self) -> None:
+        # Arrange
+        finding("ace", "claude").start()
+
+        # Act / Assert
+        self.assertEqual(ops.on_this_machine().harness, "Claude Code")
+
+    def test_its_help_can_say_how_its_view_is_used_in_any_common_way(self) -> None:
+        # Arrange
+        [ace] = [harness for harness in fd.known_harnesses() if harness.key == "ace"]
+        shows = {"Usage: ace sessions [OPTIONS]": True, "Usage:\n  ace sessions [flags]": True,
+                 "usage: ace sessions [-h]": True, "Usage: ace [OPTIONS] [PROMPT]": False, "Usage: ace sessionsfoo": False}
+
+        for said, has in shows.items():
+            with self.subTest(said):
+                # Act
+                with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, said, "")):
+                    found = ace.has_view()
+
+                # Assert
+                self.assertEqual(found, has)
+
+    def test_the_installer_links_the_rules_where_it_reads_them(self) -> None:
+        # Arrange: only what the installer needs of a checkout, and of what Claude Code's installer made
+        home = self.tools.parent / "home"
+        (self.tools / "agents").mkdir()
+        script = shutil.copy(fd.PUBLIC / "tools" / "agents" / "install.sh", self.tools / "agents")
+        for folder in (".claude/skills", ".codex", ".ace"):
+            (home / folder).mkdir(parents=True)
+        (home / ".claude" / "CLAUDE.md").write_text("the rules")
+
+        for argv in ([], ["--uninstall"]):
+            with self.subTest(argv):
+                # Act
+                subprocess.run(["bash", script, *argv], env={"HOME": str(home), "PATH": os.environ["PATH"]}, check=True,
+                               capture_output=True)
+
+                # Assert
+                found = {each: (home / each).is_symlink() for each in (".codex/AGENTS.md", ".ace/RULES.md")}
+                self.assertEqual(found, dict.fromkeys(found, not argv))
 
 
 class HarnessesTest(unittest.TestCase):

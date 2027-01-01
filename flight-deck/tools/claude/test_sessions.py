@@ -327,10 +327,11 @@ class StripsTest(HarnessTest):
         self.job("bbbb2222", "asks", self.folder, state="blocked", tempo="blocked", needsAsk={"text": "Red or blue?"})
         self.job("cccc3333", "turning", self.folder, state="working", tempo="active")
         self.job("dddd4444", "answered", self.folder, state="blocked", needsAsk={"text": "Red or blue?"})
+        self.job("eeee5555", "approved", self.folder, state="working", tempo="blocked", needs="approve Bash: touch x")
         in_a_tab = {"kind": "interactive", "sessionId": "1234-abcd", "name": "in-a-tab", "status": "waiting"}
         claude = FakeClaude([row("aaaa1111", "approve", status="waiting"), row("bbbb2222", "asks"),
                              row("cccc3333", "turning", state="working"), in_a_tab,
-                             row("dddd4444", "answered", status="busy")])
+                             row("dddd4444", "answered", status="busy"), row("eeee5555", "approved", status="busy")])
 
         # Act
         found = self.harness(claude).strips()
@@ -338,7 +339,8 @@ class StripsTest(HarnessTest):
         # Assert
         self.assertEqual([(s.name, s.status, s.mid_turn) for s in found],
                          [("approve", "needs you", True), ("asks", "needs you", False), ("turning", "working", True),
-                          ("in-a-tab", "needs you", False), ("answered", "needs you", True)])
+                          ("in-a-tab", "needs you", False), ("answered", "working", True),
+                          ("approved", "working", True)])
         self.assertEqual([s.asks for s in found[:2]], ["approve Bash: touch x", "Red or blue?"])
 
     def test_a_session_that_entered_a_worktree_works_there_and_started_elsewhere(self) -> None:
@@ -381,19 +383,147 @@ class StripsTest(HarnessTest):
         # Assert
         self.assertEqual(command, ["claude", "attach", "aaaa1111"])
 
-    def test_a_copy_of_a_background_session_writes_its_handoff_and_one_in_a_tab_cant(self) -> None:
+    def test_a_copy_of_a_session_writes_its_handoff_and_isnt_kept(self) -> None:
         # Arrange
         self.job("aaaa1111", "area-lead", self.folder, state="working")
-        tab = {"kind": "interactive", "sessionId": "1234-abcd", "name": "in-a-tab", "cwd": "/elsewhere",
-               "status": "busy", "pid": 9}
-        harness = self.harness(FakeClaude([row("aaaa1111", "area-lead"), tab]))
-        background, in_a_tab = sorted(harness.strips(), key=lambda strip: strip.openable, reverse=True)
+        harness = self.harness(FakeClaude([row("aaaa1111", "area-lead")]))
+        [strip] = harness.strips()
 
         # Act
-        commands = (harness.handoff_command(background, "Write it"), harness.handoff_command(in_a_tab, "Write it"))
+        command = harness.handoff_command(strip, "Write it")
 
         # Assert
-        self.assertEqual(commands, (["claude", "-p", "--resume", "aaaa1111-0000", "--fork-session", "Write it"], None))
+        self.assertEqual(command, ["claude", "-p", "--resume", "aaaa1111-0000", "--fork-session",
+                                   "--no-session-persistence", "Write it"])
+
+    def transcript(self, session: str, *records: dict, folder: str = "-work-app", at: float = 1000) -> Path:
+        """Write a session's transcript, last changed at a time. @returns it."""
+        log = self.home / ".claude" / "projects" / folder / f"{session}.jsonl"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text("".join(json.dumps(record) + "\n" for record in records))
+        os.utime(log, (at, at))
+        return log
+
+    def asked(self, **extra) -> dict:
+        return {"type": "user", "cwd": str(self.folder), "entrypoint": "cli", "isSidechain": False, **extra}
+
+    def test_every_session_the_user_opened_can_be_carried_on_closed_ones_too(self) -> None:
+        # Arrange
+        self.job("aaaa1111", "area-lead", self.folder, state="blocked", tempo="blocked")
+        tab = {"kind": "interactive", "sessionId": "in-a-tab", "name": "tidy-up", "cwd": str(self.folder),
+               "status": "busy", "pid": 9}
+        claude = FakeClaude([row("aaaa1111", "area-lead", cwd=str(self.folder)), tab])
+        named = self.transcript("closed", {"type": "ai-title", "aiTitle": "Made up"}, self.asked(),
+                                {"type": "custom-title", "customTitle": "first name"},
+                                {"type": "custom-title", "customTitle": "fix-login"}, at=4000)
+        self.transcript("aaaa1111-0000", self.asked(), at=3000)
+        self.transcript("in-a-tab", self.asked(), at=2000)
+        self.transcript("untitled", self.asked(), {"type": "last-prompt", "lastPrompt": "Fix it"}, at=1500)
+        self.transcript("script", self.asked(entrypoint="sdk-cli"))
+        self.transcript("never-asked", {"type": "mode", "cwd": str(self.folder)})
+        self.transcript("subagent", self.asked(isSidechain=True))
+        self.transcript("before", self.asked(), at=10)
+
+        # Act
+        found = list(self.harness(claude).recent(100))
+
+        # Assert
+        self.assertEqual([(strip.name, strip.id, strip.session_id, strip.updated, strip.status, strip.openable)
+                          for strip in found],
+                         [("fix-login", "closed", "closed", 4000, "done", True),
+                          ("area-lead", "aaaa1111", "aaaa1111-0000", 3000, "needs you", True),
+                          ("tidy-up", "in-a-tab", "in-a-tab", 2000, "working", False),
+                          ("Fix it", "untitled", "untitled", 1500, "done", True)])
+        self.assertEqual((found[0].log, found[0].cwd), (named, self.folder))
+
+    def test_of_a_conversation_listed_twice_the_one_that_runs_counts(self) -> None:
+        # Arrange: a stopped job, and the terminal or the job that resumed its conversation
+        self.transcript("the-talk", self.asked())
+        stopped = row("aaaa1111", "fix-login", sessionId="the-talk", state="stopped")
+        tab = {"kind": "interactive", "sessionId": "the-talk", "name": "fix-login", "status": "idle", "pid": 9}
+        again = row("bbbb2222", "fix-login", sessionId="the-talk", state="working", status="busy")
+
+        for rows, id in (([tab, stopped], "the-talk"), ([stopped, tab], "the-talk"), ([again, stopped], "bbbb2222"),
+                         ([stopped, again], "bbbb2222"), ([again, tab], "the-talk")):
+            with self.subTest([each["kind"] for each in rows]):
+                # Act
+                [strip] = self.harness(FakeClaude(rows)).recent(100)
+
+                # Assert
+                self.assertEqual(strip.id, id)
+
+    def test_a_session_whose_first_message_is_too_long_to_read_at_once_is_found(self) -> None:
+        # Arrange
+        picture = self.asked(message={"content": "x" * 600_000})
+        self.transcript("pasted", {"type": "mode"}, picture, {"type": "last-prompt", "lastPrompt": "Fix this"})
+
+        # Act
+        [strip] = self.harness(FakeClaude([])).recent(100)
+
+        # Assert
+        self.assertEqual((strip.name, strip.cwd), ("Fix this", self.folder))
+
+    def test_what_closing_a_session_writes_isnt_it_going_on(self) -> None:
+        # Arrange
+        turn = self.asked(timestamp="2026-12-15T10:00:00.000Z")
+        self.transcript("closed", turn, {"type": "last-prompt", "lastPrompt": "Fix it"}, at=2_000_000_000)
+
+        # Act
+        [strip] = self.harness(FakeClaude([])).recent(100)
+        later = list(self.harness(FakeClaude([])).recent(1_900_000_000))
+
+        # Assert
+        self.assertEqual((strip.updated, later), (1797328800.0, []))
+
+    def test_the_session_used_last_is_found_without_asking_claude(self) -> None:
+        # Arrange: the last to change was only closed, and its last turn was before another's
+        def at(hour: int) -> dict:
+            return self.asked(timestamp=f"2026-12-15T{hour}:00:00.000Z")
+        claude = FakeClaude([])
+        self.transcript("closed-today", at(10), {"type": "last-prompt"}, at=1_797_340_000)
+        self.transcript("worked-in", at(12), at=1_797_336_000)
+        self.transcript("before", at(11), at=1_797_332_400)
+
+        # Act
+        found = [self.harness(claude).last_used(since) for since in (100, 1_800_000_000)]
+
+        # Assert
+        self.assertEqual(found, [1_797_336_000, None])
+        self.assertEqual(claude.calls, [])
+
+    def test_a_scripts_run_that_ends_on_a_long_record_isnt_offered(self) -> None:
+        # Arrange
+        self.transcript("script", self.asked(entrypoint="sdk-cli"), {"type": "user", "message": "x" * 600_000})
+
+        # Act / Assert
+        self.assertEqual(list(self.harness(FakeClaude([])).recent(100)), [])
+
+    def test_a_session_is_carried_on_in_the_worktree_it_moved_to(self) -> None:
+        # Arrange
+        worktree, inside = self.home / "trees" / "fix", self.folder / "src"
+        for folder in (worktree / ".git", self.folder / ".git", inside, worktree / "src"):
+            folder.mkdir(parents=True)
+        self.transcript("moved", self.asked(), self.asked(cwd=str(worktree / "src")), at=2000)
+        self.transcript("stayed", self.asked(cwd=str(inside)), self.asked())
+
+        # Act
+        found = list(self.harness(FakeClaude([])).recent(100))
+
+        # Assert
+        self.assertEqual([(strip.cwd, strip.workplace) for strip in found],
+                         [(self.folder, worktree), (inside, inside)])
+
+    def test_sessions_are_still_found_when_claude_lists_none_but_may_be_open(self) -> None:
+        # Arrange
+        claude = FakeClaude([])
+        claude.fail = True
+        self.transcript("closed", self.asked(), {"type": "last-prompt", "lastPrompt": "Fix it"})
+
+        # Act
+        found = list(self.harness(claude).recent(100))
+
+        # Assert
+        self.assertEqual([(strip.name, strip.status) for strip in found], [("Fix it", "unknown")])
 
     def test_a_session_listed_without_its_id_has_its_jobs(self) -> None:
         # Arrange
@@ -406,7 +536,7 @@ class StripsTest(HarnessTest):
         command = harness.handoff_command(strip, "Write it")
 
         # Assert
-        self.assertEqual(command, ["claude", "-p", "--resume", "aaaa1111-0000", "--fork-session", "Write it"])
+        self.assertEqual(command[:4], ["claude", "-p", "--resume", "aaaa1111-0000"])
 
     def test_a_skill_runs_as_its_slash_command(self) -> None:
         # Arrange

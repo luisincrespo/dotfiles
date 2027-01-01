@@ -6,6 +6,8 @@
 #   ~/.agents/skills/<name>  -> ~/.claude/skills/<name>   Codex, Gemini CLI, Grok Build
 #   ~/.codex/AGENTS.md       -> ~/.claude/CLAUDE.md       Codex, when ~/.codex exists
 #   ~/.gemini/AGENTS.md      -> ~/.claude/CLAUDE.md       Gemini CLI, when ~/.gemini exists
+#                                                         and so on, for each `rules_file` a
+#                                                         tools/<harness>/sessions.py names
 #   ~/.gemini/settings.json  merged from tools/gemini/settings.stable.json
 #
 # Run tools/claude/install.sh first. It assembles the skills (the private overlay and project
@@ -98,7 +100,11 @@ link() {
   log "linked    $(short "$dest")"
 }
 
-RULES=(".codex/AGENTS.md" ".gemini/AGENTS.md")
+# Where each harness reads its rules, as its tools/<harness>/sessions.py says.
+RULES=()
+while IFS= read -r rules; do
+  RULES+=("$rules")
+done < <(sed -n 's/^ *rules_file = "\(..*\)"$/\1/p' "${REPO_ROOT}"/tools/*/sessions.py)
 
 if (( UNINSTALL )); then
   (( DRY_RUN )) && echo "DRY RUN — nothing will be changed"
@@ -126,7 +132,7 @@ fi
 }
 
 (( DRY_RUN )) && echo "DRY RUN — nothing will be changed"
-echo "Skills, in ~/.agents/skills (Codex, Gemini CLI, Grok Build):"
+echo "Skills, in ~/.agents/skills, which harnesses other than Claude Code read:"
 for entry in "${CLAUDE_DIR}/skills/"*; do
   # fd-refs is no skill: it holds the files the skills share, which they read beside their own folder.
   [[ -f "$entry/SKILL.md" || "${entry##*/}" == fd-refs ]] && ours "$entry" || continue

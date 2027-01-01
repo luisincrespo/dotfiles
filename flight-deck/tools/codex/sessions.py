@@ -1,4 +1,5 @@
-"""Codex's session operations, for Flight Control: list, open and start.
+"""Codex's session operations, for Flight Control, list, open and start, and for `flight-deck
+start`, which opens its view and carries a session on into it or out of it.
 
 Codex runs its sessions ("threads") in a local daemon, which outlives the terminal that started
 one: `codex app-server daemon start` starts it, and the terminal interface joins it unless told
@@ -8,6 +9,12 @@ one: `codex app-server daemon start` starts it, and the terminal interface joins
 one of them, and `thread/start`, `thread/name/set` and `turn/start` start one. A thread's `status`
 is `notLoaded`, `idle`, `systemError`, or `active` with flags for what it waits on. `codex resume
 <id>` opens one in the terminal. Seen on 0.177.4.
+
+A session's conversation is its log, `$CODEX_HOME/sessions/<year>/<month>/<day>/rollout-<time>-<id>.jsonl`,
+moved to `archived_sessions/` when it's archived. Its `session_meta` record says the folder it
+started in and its `source`: "exec" for `codex exec`, an object for a subagent. A `turn_context`
+says the folder each turn ran in. `session_index.jsonl` has the sessions' names, the last line for
+one being its name now.
 
 It implements no `list`, so `catch-up` and `status`, which list through `on_this_machine`, do
 nothing with Codex sessions, as before.
@@ -20,13 +27,15 @@ import socket
 import struct
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Iterator, Optional
 
 _TOOLS = Path(__file__).resolve().parent.parent
 if str(_TOOLS) not in sys.path:
     sys.path.insert(0, str(_TOOLS))
-from session_ops import DONE, IDLE, NEEDS_YOU, WORKING, Outcome, Sessions, Strip  # noqa: E402
+from session_ops import (DONE, IDLE, NEEDS_YOU, UNKNOWN, WORKING, Outcome, Sessions, Strip,  # noqa: E402
+                         changed_since, log_ends, moved_to)
 
 COMMAND = "codex"
 """The command that says Codex is installed."""
@@ -185,6 +194,9 @@ class Harness(Sessions):
     """Codex's sessions, in its local daemon."""
 
     harness = "Codex"
+    folders = (".codex",)
+    view_command = ("codex", "agents")
+    rules_file = ".codex/AGENTS.md"
 
     def __init__(self, home: Optional[Path] = None, connect: Connect = Daemon,
                  codex: Runner = run_codex) -> None:
@@ -233,6 +245,64 @@ class Harness(Sessions):
 
     def open_command(self, strip: Strip) -> Optional[list[str]]:
         return ["codex", "resume", strip.id]
+
+    def handoff_command(self, strip: Strip, request: str) -> Optional[list[str]]:
+        """A copy that can only read, and isn't kept."""
+        return ["codex", "exec", "--skip-git-repo-check", "--sandbox", "read-only", "fork", "--ephemeral",
+                strip.id, request]
+
+    def recent(self, since: float, live: bool = True) -> Iterator[Strip]:
+        listed = {}
+        try:
+            listed = {strip.id: strip for strip in (self.strips() if live else None) or []}
+        except RuntimeError:
+            pass  # the logs say the rest
+        names = self.names()
+        for at, log in changed_since(self.home / "sessions", "**/rollout-*.jsonl", since):
+            id = log.stem[-36:]
+            head, tail = log_ends(log)
+            # A fork's log can open with a copy of the header of the one it's from.
+            own = next((fields(record) for record in head if record.get("type") == "session_meta"
+                        and fields(record).get("id") == id), {})
+            source = own.get("source")
+            if not own.get("cwd") or source == "exec" or isinstance(source, dict) and "subagent" in source:
+                continue
+            strip = listed.get(id)
+            if not strip or strip.status == DONE:
+                # Not running in the daemon, it may still be open in a terminal that goes without.
+                strip = replace(strip or Strip(self.key, id, "", UNKNOWN), status=UNKNOWN)
+            name = names.get(id) or strip.name or asked_first(head)
+            if not name:
+                continue  # opened, and never asked anything
+            start = Path(own["cwd"])
+            last = next((Path(fields(record)["cwd"]) for record in reversed(tail)
+                         if record.get("type") == "turn_context" and fields(record).get("cwd")), None)
+            yield replace(strip, name=name, cwd=start, updated=at, session_id=id, moved_to=moved_to(start, last),
+                          log=log)
+
+    def logs(self, since: float) -> Iterator[Path]:
+        return (log for _, log in changed_since(self.home / "sessions", "**/rollout-*.jsonl", since))
+
+    def names(self) -> dict[str, str]:
+        """@returns the names of the sessions that have one, by their id."""
+        found = {}
+        try:
+            lines = (self.home / "session_index.jsonl").read_text(encoding="utf-8").splitlines()
+        except (OSError, ValueError):
+            return found
+        for line in lines:
+            try:
+                entry = json.loads(line)
+                found[entry["id"]] = str(entry["thread_name"] or "")
+            except (ValueError, KeyError, TypeError):
+                continue
+        return found
+
+    def carry_on_command(self, name: str, prompt: str) -> Optional[list[str]]:
+        return ["codex", prompt]
+
+    def reopen_command(self, strip: Strip) -> str:
+        return f"codex resume {strip.id}"
 
     def start(self, name: str, folder: Path, prompt: str, dry: bool = False) -> Outcome:
         if not folder.is_dir():
@@ -284,6 +354,27 @@ class Harness(Sessions):
                 return Outcome(True, f"started {name} ({job}) in {folder}, but Codex didn't confirm its first "
                                      "message: open it to check", job)
         return Outcome(True, f"started {name} ({job}) in {folder}", job)
+
+
+def fields(record: dict) -> dict:
+    """@returns what a log's record holds."""
+    held = record.get("payload")
+    return held if isinstance(held, dict) else {}
+
+
+def asked_first(head: list[dict]) -> str:
+    """@returns the first thing the user asked, as a log's start has it; "" when it has none. Codex
+    writes what it tells the model about the folder as the user's messages too, in tags or under a
+    heading."""
+    for record in head:
+        message = fields(record)
+        if message.get("type") != "message" or message.get("role") != "user":
+            continue
+        for part in message.get("content") or []:
+            text = str(part.get("text") or "").strip() if isinstance(part, dict) else ""
+            if text and not text.startswith(("<", "# AGENTS.md")):
+                return text
+    return ""
 
 
 def said(run: subprocess.CompletedProcess) -> str:
