@@ -3219,6 +3219,42 @@ class StartInTest(unittest.TestCase):
         self.asked.assert_not_called()
 
 
+class HarnessesTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+
+    def found(self, *commands: str) -> list[str]:
+        """@returns the harnesses found in this home, with these commands installed."""
+        with mock.patch.object(fd, "HOME", self.home), finding(*commands):
+            return [name for name, has in fd.harnesses().items() if has]
+
+    def test_grok_build_is_found_by_its_command_or_cursors(self):
+        for command in ("grok", "cursor-agent"):
+            with self.subTest(command):
+                # Arrange: nothing in the home folder
+
+                # Act
+                found = self.found(command)
+
+                # Assert
+                self.assertEqual(found, ["Grok Build"])
+
+    def test_grok_build_is_found_by_its_folder_or_cursors(self):
+        for folder in (".grok", ".cursor"):
+            with self.subTest(folder):
+                # Arrange
+                (self.home / folder).mkdir()
+
+                # Act
+                found = self.found()
+
+                # Assert
+                self.assertEqual(found, ["Grok Build"])
+                (self.home / folder).rmdir()
+
+
 class FolderTest(unittest.TestCase):
     """The platform as a folder in a larger repo, and the command on the PATH when it moves."""
 

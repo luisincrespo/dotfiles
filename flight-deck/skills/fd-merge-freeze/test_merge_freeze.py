@@ -4,6 +4,7 @@
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -260,6 +261,48 @@ class MergeCallsTest(unittest.TestCase):
         self.assertEqual(call.cwd, "/repo")
         self.assertEqual(call.lookup, ["gh", "pr", "view", "12", "--json", "url,baseRefName"])
 
+    def test_a_comment_hides_nothing_after_it(self):
+        for command in ("# merge the PR\ngh pr merge 5", "gh pr view 5 # look first\ngh pr merge 5",
+                        "# don't wait \\\ngh pr merge 5", "ls; # \"now\n  gh pr merge 5",
+                        "echo a#b && gh pr merge 5", "echo '# no' \"# no\" \\# no; gh pr merge 5"):
+            with self.subTest(command):
+                # Act
+                calls = guard.merge_calls(command, "/repo")
+
+                # Assert
+                self.assertEqual([call.shown for call in calls], ["gh pr merge 5"])
+
+    def test_a_merge_in_a_comment_isnt_one(self):
+        for command in ("# gh pr merge 5\nls", "ls # then gh pr merge 5", "ls;#gh pr merge 5"):
+            with self.subTest(command):
+                # Act
+                calls = guard.merge_calls(command, "/repo")
+
+                # Assert
+                self.assertEqual(calls, [])
+
+    def test_a_merge_in_the_text_of_a_heredoc_isnt_one(self):
+        for opening, closing in (("<<EOF", "EOF"), ("<<'END-NOTES'", "END-NOTES"), ('<<-"EOF"', "\tEOF"),
+                                 ("<<\\EOF", "EOF"), ("<< END.md", "END.md")):
+            with self.subTest(opening):
+                # Arrange
+                notes = f"cat > notes.md {opening}\n# Release\ngh pr merge 5\n{closing}\n"
+
+                # Act
+                calls = guard.merge_calls(f"{notes}gh pr merge 6", "/repo")
+
+                # Assert
+                self.assertEqual([call.shown for call in calls], ["gh pr merge 6"])
+
+    def test_a_merge_under_a_time_limit_is_found(self):
+        for limit in ("timeout 60", "timeout -k 5 -s INT 60", "gtimeout --signal=INT 1m"):
+            with self.subTest(limit):
+                # Act
+                [call] = guard.merge_calls(f"{limit} gh pr merge 5", "/repo")
+
+                # Assert
+                self.assertEqual(call.shown, "gh pr merge 5")
+
     def test_redirection_isnt_read_as_the_pr(self):
         # Arrange
         command = "gh pr merge --squash 2>&1"
@@ -440,14 +483,18 @@ class MergeCallsTest(unittest.TestCase):
     def test_graphql_mutation_in_a_file_is_found(self):
         # Arrange
         folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
         Path(folder, "merge.graphql").write_text("mutation($id:ID!){mergePullRequest(input:{})}")
-        command = "gh api graphql -F query=@merge.graphql -f id=PR_1"
+        for sends in ("-F query=@merge.graphql", "-Fquery=@merge.graphql", "--field=query=@merge.graphql",
+                      "-iFquery=@merge.graphql", "-iF query=@merge.graphql",
+                      '--field "query=@merge.graphql"', "--input merge.graphql", "--input=merge.graphql",
+                      f"--input {folder}/merge.graphql"):
+            with self.subTest(sends):
+                # Act
+                [call] = guard.merge_calls(f"gh api graphql {sends} -f id=PR_1", folder)
 
-        # Act
-        [call] = guard.merge_calls(command, folder)
-
-        # Assert
-        self.assertIsNone(call.lookup)
+                # Assert
+                self.assertIsNone(call.lookup)
 
     def test_graphql_read_isnt_a_merge(self):
         # Arrange
@@ -1773,6 +1820,17 @@ class RolloutDenialTest(unittest.TestCase):
         # Assert
         self.assertIn("changes LaunchDarkly", reason)
 
+    def test_grok_builds_names_are_read_like_claude_codes(self):
+        # Arrange
+        change, read = "LaunchDarkly__update-feature-flag", "LaunchDarkly__get-feature-flag"
+
+        # Act
+        reasons = [guard.rollout_denial(tool, lambda: [HOLDING_ALL]) for tool in (change, read)]
+
+        # Assert
+        self.assertIn("changes LaunchDarkly", reasons[0])
+        self.assertIsNone(reasons[1])
+
     def test_lets_a_read_through(self):
         # Arrange
         tool = "mcp__plugin_launchdarkly_LaunchDarkly__get-flag-status-across-envs"
@@ -1854,6 +1912,21 @@ class CrashDenialTest(unittest.TestCase):
         self.assertIn("guard failed", reason)
 
 
+class ShippedHookTest(unittest.TestCase):
+    def test_the_guard_is_given_time_for_many_lookups(self):
+        # Arrange
+        settings = Path(__file__).resolve().parents[2] / "tools" / "claude" / "settings.stable.json"
+        groups = json.loads(settings.read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
+
+        # Act
+        given = [hook.get("timeout", 0) for group in groups for hook in group["hooks"]
+                 if "guard.py" in hook["command"]]
+
+        # Assert
+        self.assertEqual(len(given), 2)
+        self.assertGreaterEqual(min(given), 10 * guard.LOOKUP_TIMEOUT)
+
+
 class DialectTest(unittest.TestCase):
     """The hook reads and answers each harness in its own form."""
 
@@ -1882,7 +1955,7 @@ class DialectTest(unittest.TestCase):
         # Assert
         self.assertEqual((code, answer.get("decision")), (0, "deny"))
 
-    def test_cursor_gets_a_deny_permission_and_exit_2(self):
+    def test_cursors_hook_gets_a_deny_permission_and_the_reason(self):
         # Arrange
         payload = {"command": "git push", "cwd": "/repo"}
 
@@ -1891,7 +1964,8 @@ class DialectTest(unittest.TestCase):
             code, answer = self.call(payload, "cursor")
 
         # Assert
-        self.assertEqual((code, answer.get("permission")), (2, "deny"))
+        self.assertEqual((code, answer.get("permission")), (0, "deny"))
+        self.assertIn("Merge freeze", answer["agent_message"])
 
     def test_codex_argv_commands_are_read_as_one_line(self):
         # Arrange
@@ -1904,6 +1978,145 @@ class DialectTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_grok_builds_shell_tools_get_claude_codes_denial(self):
+        for tool in ("run_terminal_command", "Shell"):
+            with self.subTest(tool):
+                # Arrange
+                payload = {"tool_name": tool, "tool_input": {"command": "git push"}, "cwd": "/repo"}
+
+                # Act
+                with mock.patch.object(guard, "push_target",
+                                       lambda call, run: (["github/acme-org/web"], ["main"])):
+                    code, answer = self.call(payload, "claude")
+
+                # Assert
+                self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def merge_in_grok(self, **tool_input: str) -> tuple[dict, list[str]]:
+        """Run the hook on a merge from Grok Build's `Shell`, in a session started in a repo no freeze
+        covers, with the frozen one checked out in /frozen.
+
+        @returns what it printed, and the folders it looked the PR up from."""
+        looked_from = []
+
+        def lookup(command: list[str], cwd: str, env: dict[str, str]) -> str:
+            looked_from.append(cwd)
+            repo = {"/free": "acme-org/other", "/frozen": "acme-org/web"}[cwd]
+            return json.dumps({"url": f"https://github.com/{repo}/pull/5", "baseRefName": "main"})
+
+        payload = {"tool_name": "Shell", "tool_input": tool_input, "cwd": "/free"}
+        self.path.write_text(json.dumps({"freezes": [
+            {"repos": "github/acme-org/web", "reason": "trial", "since": "2026-12-01T00:00:00+00:00"}]}),
+            encoding="utf-8")
+        with mock.patch.object(freeze, "FREEZE_FILE", self.path), \
+                mock.patch.object(guard, "run_cli", lookup), \
+                mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), \
+                redirect_stdout(io.StringIO()) as out:
+            guard.main([])
+        return json.loads(out.getvalue() or "{}").get("hookSpecificOutput", {}), looked_from
+
+    def test_grok_builds_shell_is_judged_by_the_folder_the_call_names(self):
+        # Arrange
+        merge = {"command": "gh pr merge 5", "working_directory": "/frozen"}
+
+        # Act
+        answer, looked_from = self.merge_in_grok(**merge)
+
+        # Assert
+        self.assertEqual(looked_from, ["/frozen"])
+        self.assertIn("held by the merge freeze", answer["permissionDecisionReason"])
+
+    def test_a_merge_from_an_unknown_folder_is_held_and_says_how_to_name_it(self):
+        # An earlier `cd` may have moved the shell, and the payload doesn't say. What the command
+        # names isn't enough: a relative folder or file, or a GitLab project without its host.
+        for command in ("gh pr merge 5", "cd app && gh pr merge 5", "gh pr merge 5 -R acme-org/other",
+                        "cd /free && gh pr merge 5", "pushd /free && popd && gh pr merge 5",
+                        "cd /free && gh api graphql --field=query=@merge.graphql",
+                        "gh api graphql -F query=@/tmp/not-written-yet.graphql",
+                        "glab api -X PUT projects/12/merge_requests/5/merge",
+                        "gh api graphql -F query=@merge.graphql", "gh api --input merge.json graphql",
+                        'gh api graphql -F query="@merge.graphql"',
+                        "gh pr merge 5 'unterminated"):
+            with self.subTest(command):
+                # Arrange
+                merge = {"command": command}
+
+                # Act
+                answer, looked_from = self.merge_in_grok(**merge)
+
+                # Assert
+                self.assertIn("working_directory", answer.get("permissionDecisionReason", ""))
+                self.assertEqual(looked_from, [])
+
+    def test_an_unknown_folder_holds_only_what_a_freeze_holds(self):
+        for command in ("git push", "gh run rerun 7", "gh pr view 5",
+                        "gh api graphql -f query='{viewer{login}}'",
+                        "npx graphql-codegen --input schema.json",
+                        "git commit -m 'graphql: read fields given as key=@file'"):
+            with self.subTest(command):
+                # Arrange: the freeze holds merges alone
+                call = {"command": command}
+
+                # Act
+                answer, _ = self.merge_in_grok(**call)
+
+                # Assert
+                self.assertEqual(answer, {})
+
+    def test_an_unknown_folder_holds_a_push_when_a_freeze_holds_pushes(self):
+        # Arrange
+        command = "git push https://github.com/acme-org/web HEAD:refs/heads/fix"
+
+        # Act
+        reason = guard.denial(command, None, lambda: [HOLDING_ALL], scripted({}))
+
+        # Assert
+        self.assertIn("working_directory", reason)
+
+    def test_an_unknown_folder_holds_nothing_without_a_freeze(self):
+        # Arrange
+        command = "gh pr merge 5"
+
+        # Act
+        reason = guard.denial(command, None, lambda: [], scripted({}))
+
+        # Assert
+        self.assertIsNone(reason)
+
+    def test_a_relative_folder_is_an_unknown_one(self):
+        # Arrange: it's relative to a folder the payload doesn't say
+        command = {"command": "gh pr merge 5"}
+        for dialect, payload in (
+                ("claude", {"tool_name": "Shell", "cwd": "/free",
+                            "tool_input": {**command, "working_directory": "web"}}),
+                ("cursor", {**command, "cwd": "web"})):
+            with self.subTest(dialect):
+                # Act
+                folder = guard.shell_folder(payload, dialect)
+
+                # Assert
+                self.assertIsNone(folder)
+
+    def test_a_merge_into_a_free_repo_goes_through_once_its_folder_is_named(self):
+        # Arrange
+        merge = {"command": "gh pr merge 5", "working_directory": "/free"}
+
+        # Act
+        answer, _ = self.merge_in_grok(**merge)
+
+        # Assert
+        self.assertEqual(answer, {})
+
+    def test_cursors_hook_without_a_folder_is_an_unknown_folder(self):
+        # Arrange
+        payload = {"command": "gh pr merge 5", "cwd": ""}
+
+        # Act
+        folder = guard.shell_folder(payload, "cursor")
+
+        # Assert
+        self.assertIsNone(folder)
 
     def test_a_call_nothing_holds_prints_nothing(self):
         # Arrange

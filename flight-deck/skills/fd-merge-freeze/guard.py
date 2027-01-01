@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Refuse a tool call that does what a merge freeze holds.
 
-A hook run before each tool call (Claude Code's PreToolUse, and Codex's, Gemini CLI's and Cursor's
-equivalents with `--dialect`), so it catches what no skill does as well. On Bash it refuses a merge
+A hook run before each tool call (Claude Code's PreToolUse, which Grok Build's terminal runs too, and
+Codex's, Gemini CLI's and the Grok Build app's equivalents with `--dialect`), so it catches what no
+skill does as well. On Bash it refuses a merge
 into a frozen branch (a bare `gh pr merge`, turning auto-merge on, the merge API), and, where a
 freeze holds them, a push to a frozen repo (`git push`, or the forge's API) and a CI rerun or
 dispatch there. On a LaunchDarkly MCP tool it refuses any change while a freeze holds rollouts. For
@@ -13,10 +14,11 @@ frozen repo. A command that does none of these always goes through.
 
 What it can't see: a program or script that merges, pushes or reruns by itself; a push an
 `insteadOf` rule sends elsewhere, or one to a fork whose PR runs CI in a frozen repo; a submodule a
-push recurses into; a `cd` the shell skips (`false && cd`); and how the remote resolves a push's
-destination, as to a ref only it has (a tag named like a cleared branch) or through a symbolic ref
-there. It reads what a command does from its words, so an odd one (an option given twice) can
-mislead it.
+push recurses into; a `cd` the shell skips (`false && cd`), or `env -C`; a GraphQL body piped in from
+a file; a variable an earlier command exported (`GH_REPO`), where the harness keeps one shell for the
+session; and how the remote resolves a push's destination, as to a ref only it has (a tag named like
+a cleared branch) or through a symbolic ref there. It reads what a command does from its words, so an
+odd one (an option given twice) can mislead it.
 """
 
 import json
@@ -37,14 +39,15 @@ FREEZE_SCRIPT = Path(__file__).with_name("freeze.py")
 """The script that reads and writes the record, named in a refusal so the model can run it."""
 
 LOOKUP_TIMEOUT = 20
-"""Seconds to wait for the forge CLI to name a PR's target; the hook itself gets 60."""
+"""Seconds to wait for the forge CLI to name a PR's target. The hook itself gets far longer: 600 where
+it's Claude Code's, which Grok Build's terminal runs too, and 60 in Grok Build's app."""
 
-_HEREDOC_BODY = re.compile(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
+_HEREDOC_BODY = re.compile(r"<<-?\s*(?:\\|(['\"]))?([\w.-]+)(?(1)\1)([^\n]*)\n.*?\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
 _REDIRECTION = re.compile(r"(?<=\s)\d*(?:&>>?|>>?|<<?|>&|<&)\s*&?[^\s;&|()]+")
 _SEPARATOR = re.compile(r"^[;&|()]+$")
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _WRAPPERS = {"env", "command", "exec", "time", "nohup", "if", "then", "else", "elif", "do",
-             "while", "until", "!", "{"}
+             "while", "until", "!", "{", "timeout", "gtimeout"}
 """Words that run the command after them, shell keywords included."""
 _GITHUB_MERGE_PATH = re.compile(r"^/?repos/(.+)/pulls/([^/]+)/merge(?:-async)?/?(?:\?.*)?$")
 _GITLAB_MERGE_PATH = re.compile(r"^/?projects/(.+)/merge_requests/([^/]+)/merge/?(?:\?.*)?$")
@@ -58,6 +61,9 @@ _GRAPHQL_HOLDS = {
 """The GraphQL mutations a hold covers, by hold. None names its repo in a way this can read."""
 _SHELLS = {"bash", "sh", "zsh", "dash"}
 _GRAPHQL_MERGE = re.compile(r"\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest)\s*\(")
+_QUOTED_OR_COMMENT = re.compile(
+    r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])#[^\n]*""", re.S)
+"""What a `#` can be in, quoted text or an escape, and a comment, which opens where a word would."""
 _FILE_FIELD = re.compile(r"^[^=]*=@(.+)$")
 _LOOKS_LIKE_MERGE = re.compile(
     r"\bgh\s+pr\s+merge\b|\bglab\s+mr\s+merge\b|/pulls/\d+/merge|/merge_requests/\d+/merge\b"
@@ -129,7 +135,8 @@ _SOURCE_REFS = ("refs/{}", "refs/tags/{}", "refs/heads/{}", "refs/remotes/{}",
 """Where git looks for a refspec's source given by a short name, as `upstream/fix`."""
 _SHELL_PATTERN = re.compile(r"[{*?\[]")
 """A character that lets the shell expand a word into others: a brace, or a glob's."""
-_WRAPPER_VALUES = {"-u", "--unset", "-C", "--chdir", "-S", "--split-string", "-a"}
+_WRAPPER_VALUES = {"-u", "--unset", "-C", "--chdir", "-S", "--split-string", "-a", "-k",
+                   "--kill-after", "-s", "--signal"}
 """Options of a wrapper like `env` that take a value, so the value isn't read as the command."""
 
 
@@ -139,8 +146,9 @@ class MergeCall:
 
     shown: str
     """The merge as written, for the denial."""
-    cwd: str
-    """The directory the merge runs in, which picks the repo when it names none."""
+    cwd: Optional[str]
+    """The directory the merge runs in, which picks the repo when it names none. None when the
+    harness doesn't say."""
     lookup: Optional[list[str]] = None
     """The forge CLI command that prints the PR's URL and target branch as JSON; None when the
     merge doesn't say which PR it merges."""
@@ -155,8 +163,8 @@ class GitPush:
     kind: ClassVar[str] = "push"
     shown: str
     """The push as written, for the denial."""
-    cwd: str
-    """The directory it runs in."""
+    cwd: Optional[str]
+    """The directory it runs in. None when the harness doesn't say."""
     git: tuple[str, ...]
     """`git` and the options before `push`, so a question about the remote goes where the push
     does."""
@@ -191,8 +199,9 @@ class ForgeHold:
     """What it does, `push` or `ci`, as `freeze.HOLDS` names them."""
     shown: str
     """The call as written, for the denial."""
-    cwd: str
-    """The directory it runs in, which picks the repo when it names none."""
+    cwd: Optional[str]
+    """The directory it runs in, which picks the repo when it names none. None when the harness
+    doesn't say."""
     url: Optional[str] = None
     """The URL of the repo it acts on, when it names one."""
     lookup: Optional[list[str]] = None
@@ -213,8 +222,8 @@ class SimpleCommand:
 
     words: list[str]
     """Its words, past any variable assignments and wrappers like `env`."""
-    cwd: str
-    """The directory it runs in."""
+    cwd: Optional[str]
+    """The directory it runs in. None when the harness doesn't say."""
     env: dict[str, str]
     """Variables the command line sets for it."""
 
@@ -287,18 +296,21 @@ def api_method(options: dict[str, str]) -> str:
     return "POST" if any(name in options for name in _API_FIELDS) else "GET"
 
 
-def graphql_text(args: list[str], cwd: str, command: str) -> str:
+def graphql_text(args: list[str], cwd: Optional[str], command: str) -> Optional[str]:
     """Gather the text a `gh api graphql` call may send: the command itself, heredocs included,
     and the files its fields and `--input` read.
 
     @param args: the arguments after `api`.
-    @param cwd: where it runs.
+    @param cwd: where it runs, or None when that isn't known.
     @param command: the whole command line.
-    @returns that text, joined.
+    @returns that text, joined, or None when it sends a file and `cwd` isn't known.
     """
-    paths = [m.group(1) for m in map(_FILE_FIELD.match, args) if m]
-    paths += [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == "--input"]
-    paths += [arg.split("=", 1)[1] for arg in args if arg.startswith("--input=")]
+    given = [(name, value) for name, value in option_pairs(args, _API_VALUES) if name]
+    # Each argument as written too: a flag bundled before `-F` keeps `option_pairs` from seeing it.
+    fields = map(_FILE_FIELD.match, [*args, *(value for _, value in given)])
+    paths = [m.group(1) for m in fields if m] + [value for name, value in given if name == "--input"]
+    if cwd is None:
+        return None if paths else command
     texts = [command]
     for path in paths:
         file = Path(cwd, os.path.expanduser(path))
@@ -321,7 +333,7 @@ def unresolved(*parts: str) -> bool:
     return any("$" in part or "`" in part for part in parts)
 
 
-def gh_merge(args: list[str], shown: str, cwd: str, env: dict[str, str],
+def gh_merge(args: list[str], shown: str, cwd: Optional[str], env: dict[str, str],
              command: str) -> Optional[MergeCall]:
     """Find a merge in a `gh` command.
 
@@ -347,7 +359,8 @@ def gh_merge(args: list[str], shown: str, cwd: str, env: dict[str, str],
         env = {**env, **({"GH_HOST": host} if host else {})}
         if endpoint == "graphql":
             sent = graphql_text(args[1:], cwd, command)
-            return MergeCall(shown, cwd, None, env) if _GRAPHQL_MERGE.search(sent) else None
+            merges = sent is None or _GRAPHQL_MERGE.search(sent)
+            return MergeCall(shown, cwd, None, env) if merges else None
         path = _GITHUB_MERGE_PATH.match(endpoint)
         if path and api_method(options) in {"PUT", "POST"}:
             slug, number = path.groups()
@@ -361,7 +374,7 @@ def gh_merge(args: list[str], shown: str, cwd: str, env: dict[str, str],
     return None
 
 
-def glab_merge(args: list[str], shown: str, cwd: str, env: dict[str, str],
+def glab_merge(args: list[str], shown: str, cwd: Optional[str], env: dict[str, str],
                command: str) -> Optional[MergeCall]:
     """Find a merge in a `glab` command.
 
@@ -394,7 +407,7 @@ def glab_merge(args: list[str], shown: str, cwd: str, env: dict[str, str],
     return None
 
 
-def gh_hold(args: list[str], shown: str, cwd: str, env: dict[str, str],
+def gh_hold(args: list[str], shown: str, cwd: Optional[str], env: dict[str, str],
             command: str) -> Optional[ForgeHold]:
     """Find a push or a CI rerun in a `gh` command.
 
@@ -432,6 +445,8 @@ def gh_hold(args: list[str], shown: str, cwd: str, env: dict[str, str],
             return None
         if positionals[:1] == ["graphql"]:
             sent = graphql_text(args[1:], cwd, command)
+            if sent is None:  # `gh_merge` takes it for a merge, which every freeze holds
+                return None
             kind = next((k for k, found in _GRAPHQL_HOLDS.items() if found.search(sent)), None)
             return ForgeHold(kind, shown, cwd, None, None, env) if kind else None
         endpoint = positionals[0] if positionals else ""
@@ -505,7 +520,7 @@ def asks_for_help(options: dict[str, str]) -> bool:
     return any(options[name] in {"", "true"} for name in ("-h", "--help") if name in options)
 
 
-def forge_hold(kind: str, shown: str, cwd: str, env: dict[str, str],
+def forge_hold(kind: str, shown: str, cwd: Optional[str], env: dict[str, str],
                named: Optional[str]) -> ForgeHold:
     """Describe a gh call a hold may cover, from the repo it names, if any.
 
@@ -528,7 +543,7 @@ def forge_hold(kind: str, shown: str, cwd: str, env: dict[str, str],
     return ForgeHold(kind, shown, cwd, named, None, env)
 
 
-def git_push(args: list[str], shown: str, cwd: str, env: dict[str, str]) -> Optional[GitPush]:
+def git_push(args: list[str], shown: str, cwd: Optional[str], env: dict[str, str]) -> Optional[GitPush]:
     """Find a push in a `git` command.
 
     @param args: the arguments after `git`.
@@ -601,17 +616,20 @@ def long_option(name: str) -> str:
 def segments(command: str) -> list[Union[list[str], str]]:
     """Split a shell command into the simple commands it runs, as words, and its subshells.
 
-    Heredoc bodies and redirections are dropped first: a body is text, not commands, and a
-    redirection's `2` would read as a PR number.
+    Heredoc bodies, comments and redirections are dropped first: the first two are text, not
+    commands, and a redirection's `2` would read as a PR number.
 
     @param command: the command line.
     @returns each simple command's words, and `(` or `)` where a subshell opens or closes, in order.
     @raises ValueError: when the command's quoting doesn't parse.
     """
-    text = _HEREDOC_BODY.sub(r"\3", command).replace("\\\n", "")  # a `\` line continuation joins
+    text = _HEREDOC_BODY.sub(r"\3", command)
+    text = _QUOTED_OR_COMMENT.sub(lambda m: "" if m[0].startswith("#") else m[0], text)
+    text = text.replace("\\\n", "")  # a `\` line continuation joins
     text = _REDIRECTION.sub(" ", " " + text.replace("\n", " ; "))
     lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
+    lexer.commenters = ""  # its own reading of `#` would drop the rest of the joined lines
     found: list[Union[list[str], str]] = [[]]
     for token in lexer:
         if _SEPARATOR.match(token):
@@ -622,16 +640,18 @@ def segments(command: str) -> list[Union[list[str], str]]:
     return [item for item in found if item]
 
 
-def simple_commands(command: str, cwd: str) -> list[SimpleCommand]:
+def simple_commands(command: str, cwd: Optional[str]) -> list[SimpleCommand]:
     """Find every simple command a shell command line runs, and where it runs.
 
     @param command: the command line.
-    @param cwd: the directory it starts in; a `cd` in the command moves the commands after it.
+    @param cwd: the directory it starts in; a `cd` in the command moves the commands after it. None
+        when it isn't known, and then a `cd` doesn't settle it: one in a pipe or the background, or
+        that a `popd` undoes, would leave the commands after it somewhere else.
     @returns the commands, in order.
     @raises ValueError: when the command's quoting doesn't parse.
     """
     found: list[SimpleCommand] = []
-    outer: list[tuple[str, dict[str, str]]] = []
+    outer: list[tuple[Optional[str], dict[str, str]]] = []
     exported: dict[str, str] = {}
     for words in segments(command):
         if words == "(":
@@ -652,6 +672,8 @@ def simple_commands(command: str, cwd: str) -> list[SimpleCommand]:
                 words = []
             while words and words[0].startswith("-"):  # the wrapper's own options, `--` included
                 words = words[2 if words[0] in _WRAPPER_VALUES else 1:]
+            if wrapper.endswith("timeout"):  # how long it waits
+                words = words[1:]
         if not words:
             continue
         program = os.path.basename(words[0])
@@ -660,7 +682,7 @@ def simple_commands(command: str, cwd: str) -> list[SimpleCommand]:
             continue
         if program in {"cd", "pushd"}:
             target = os.path.expandvars(os.path.expanduser(words[1] if len(words) > 1 else "~"))
-            cwd = os.path.normpath(os.path.join(cwd, target))
+            cwd = cwd and os.path.normpath(os.path.join(cwd, target))
             continue
         script = shell_script(words)
         if script is not None:  # what `bash -c` or `eval` runs is commands too
@@ -689,11 +711,11 @@ def shell_script(words: list[str]) -> Optional[str]:
     return rest[0] if runs and rest else None
 
 
-def merge_calls(command: str, cwd: str) -> list[MergeCall]:
+def merge_calls(command: str, cwd: Optional[str]) -> list[MergeCall]:
     """Find every merge a shell command makes.
 
     @param command: the command line.
-    @param cwd: the directory it starts in; a `cd` in the command moves the merges after it.
+    @param cwd: the directory it starts in, as in `simple_commands`.
     @returns the merges, in order.
     @raises ValueError: when the command's quoting doesn't parse.
     """
@@ -707,11 +729,11 @@ def merge_calls(command: str, cwd: str) -> list[MergeCall]:
     return calls
 
 
-def hold_calls(command: str, cwd: str) -> list[Union[GitPush, ForgeHold]]:
+def hold_calls(command: str, cwd: Optional[str]) -> list[Union[GitPush, ForgeHold]]:
     """Find every push and CI rerun a shell command makes.
 
     @param command: the command line.
-    @param cwd: the directory it starts in; a `cd` in the command moves the calls after it.
+    @param cwd: the directory it starts in, as in `simple_commands`.
     @returns the pushes and reruns, in order.
     @raises ValueError: when the command's quoting doesn't parse.
     """
@@ -1028,12 +1050,12 @@ _HELD_ADVICE = {
 }
 
 
-def denial(command: str, cwd: str, read_freezes: Callable[[], list[dict]],
+def denial(command: str, cwd: Optional[str], read_freezes: Callable[[], list[dict]],
            run: Runner) -> Optional[str]:
     """Decide whether a shell command does something a freeze holds.
 
     @param command: the command line.
-    @param cwd: the directory it starts in.
+    @param cwd: the directory it starts in, or None when that isn't known.
     @param read_freezes: returns the freezes in force.
     @param run: runs the lookups that find a PR's target or the repo a call acts on.
     @returns why the command is refused, or None to let it run.
@@ -1051,6 +1073,13 @@ def denial(command: str, cwd: str, read_freezes: Callable[[], list[dict]],
     except freeze.FreezeError as error:
         return (f"Merge freeze: the freeze record can't be read ({error}), so "
                 f"`{(merges or holds)[0].shown}` is held. Ask the user before going on.")
+    unplaced = [call for call in (*(merges if freezes else []),
+                                  *(call for call in holds if freeze.holding(freezes, call.kind)))
+                if call.cwd is None]
+    if unplaced:
+        return (f"Merge freeze: a freeze is in force, and `{unplaced[0].shown}` is held because the "
+                "harness doesn't say which folder it runs in. Run it again with the call's "
+                "`working_directory` set to the checkout's absolute path, and it can be checked.")
     for call in merges if freezes else []:
         try:
             url, branch = target_of(call, run)
@@ -1088,13 +1117,13 @@ def denial(command: str, cwd: str, read_freezes: Callable[[], list[dict]],
 def rollout_denial(tool: str, read_freezes: Callable[[], list[dict]]) -> Optional[str]:
     """Decide whether an MCP tool call changes LaunchDarkly while a freeze holds rollouts.
 
-    @param tool: the tool's name, as `mcp__<server>__<action>`.
+    @param tool: the tool's name, as `mcp__<server>__<action>`, or `<server>__<action>` in Grok
+        Build.
     @param read_freezes: returns the freezes in force.
     @returns why the call is refused, or None to let it run.
     """
-    prefix, _, rest = tool.partition("__")
-    server, _, action = rest.partition("__")
-    if (prefix != "mcp" or "launchdarkly" not in server.lower()
+    server, _, action = tool.removeprefix("mcp__").partition("__")
+    if ("launchdarkly" not in server.lower()
             or re.split(r"[-_]", action)[0] in _READ_ACTIONS):
         return None
     try:
@@ -1132,8 +1161,10 @@ def crash_denial(command: str, error: Exception,
             "Ask the user before going on.")
 
 
-SHELL_TOOLS = {"Bash", "shell", "local_shell", "exec_command", "run_shell_command"}
-"""What each harness calls its shell tool: Claude Code's, Codex's and Gemini CLI's."""
+SHELL_TOOLS = {"Bash", "shell", "local_shell", "exec_command", "run_shell_command",
+               "run_terminal_command", "Shell"}
+"""What each harness calls its shell tool: Claude Code's, Codex's, Gemini CLI's and Grok Build's,
+which is `Shell` in the tools it has from Cursor."""
 
 
 def shell_command(payload: dict, dialect: str) -> Optional[str]:
@@ -1154,18 +1185,36 @@ def shell_command(payload: dict, dialect: str) -> Optional[str]:
     return command if isinstance(command, str) else ""
 
 
+def shell_folder(payload: dict, dialect: str) -> Optional[str]:
+    """Find the folder a shell command starts in.
+
+    @param payload: the hook's input, for a shell command.
+    @param dialect: the harness that sent it.
+    @returns the folder, or None when the harness doesn't say. Grok Build's `Shell` keeps one shell
+        for the whole session, so an earlier `cd` still counts, yet its `cwd` is the session's folder.
+    """
+    if payload.get("tool_name") == "Shell":
+        call = payload.get("tool_input") or {}
+        folder = call.get("working_directory") or call.get("cwd")
+    elif dialect == "cursor":
+        folder = payload.get("cwd")
+    else:
+        return payload.get("cwd") or os.getcwd()
+    return folder if isinstance(folder, str) and os.path.isabs(folder) else None
+
+
 def verdict(reason: str, dialect: str) -> tuple[dict, int]:
     """Say no in the form the harness reads.
 
     @param reason: why the call is held.
     @param dialect: the harness to answer.
-    @returns the JSON to print and the exit code. Cursor also gets exit 2, which it reads as a
-        denial whatever the JSON says.
+    @returns the JSON to print and the exit code: always 0, since Grok Build's app drops what a hook
+        says on any other, the reason with it.
     """
     if dialect == "gemini":
         return {"decision": "deny", "reason": reason}, 0
     if dialect == "cursor":
-        return {"permission": "deny", "userMessage": reason, "agentMessage": reason}, 2
+        return {"permission": "deny", "user_message": reason, "agent_message": reason}, 0
     return {"hookSpecificOutput": {
         "hookEventName": "PreToolUse",
         "permissionDecision": "deny",
@@ -1190,9 +1239,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     read_freezes = lambda: freeze.load(freeze.FREEZE_FILE)  # noqa: E731
     command = shell_command(payload, dialect)
     if command is not None:
-        cwd = payload.get("cwd") or os.getcwd()
         try:
-            reason = denial(command, cwd, read_freezes, run_cli)
+            reason = denial(command, shell_folder(payload, dialect), read_freezes, run_cli)
         except Exception as error:
             reason = crash_denial(command, error, read_freezes)
     else:

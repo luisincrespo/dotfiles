@@ -109,8 +109,9 @@ repo's hooks stay authoritative, so the two can't drift — don't edit the copy.
 the `model` pin. But most of what's in it *is* worth carrying, so the durable half lives in
 `settings.stable.json` and `install.sh` merges it in key-by-key. Anything not named there is left
 untouched, so `model`, `modelSettings` and anything Claude Code writes later all survive. Hooks
-merge per event: an event's list keeps the machine's own entries and takes the stable file's in
-place of those it shipped before, which it records in `settings.json.shipped-hooks.json` beside it.
+merge per event: an event's list keeps the machine's own entries and takes the stable files', yours
+and a private companion's, in place of those it shipped before, which it records in
+`settings.json.shipped-hooks.json` beside it.
 
 **Global config is merged the same way, from `global.stable.json`.** Some preferences exist only as
 keys in `~/.claude.json`, Claude Code's global config, with no `settings.json` equivalent —
