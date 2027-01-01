@@ -3034,6 +3034,7 @@ class MainTest(unittest.TestCase):
 
         # Act
         with WITHOUT_FLIGHT_CONTROL, mock.patch("builtins.print"), mock.patch("builtins.input", return_value="") as asked, \
+                mock.patch.object(fd.termios, "tcflush"), \
                 mock.patch.multiple(fd.sys, stdin=mock.Mock(), stdout=mock.Mock()), \
                 mock.patch.object(fd, "ledgers") as ledgers:
             ledgers.return_value.main.return_value = 0
@@ -3090,13 +3091,15 @@ class MainTest(unittest.TestCase):
         yours, air_boss = (fd.Todo("2027-01-01-0000.1", "A change", "Do it", yours=yours)
                            for yours in (True, False))
 
-        def saying(*needs_you: str, next_steps: tuple = ()):
+        def saying(*needs_you: str, next_steps: tuple = (), suggestions: tuple = ()):
             def resume(dry, report, start):
                 report.needs_you += needs_you
                 report.next_steps += next_steps
+                report.suggestions += suggestions
             return resume
 
         cases = {"nothing": ([], saying(), {}, False),
+                 "a suggestion": ([], saying(suggestions=("optional: a companion",)), {}, False),
                  "a step for the Air Boss": ([air_boss], saying(), {}, False),
                  "a step for them": ([yours], saying(), {}, True),
                  "something it needs": ([], saying("sign in"), {}, True),
@@ -3169,6 +3172,7 @@ class WhereNextTest(unittest.TestCase):
         (self.local / "state").mkdir()
         mock.patch.dict(os.environ, {"AGENTS_LOCAL": str(self.local)}).start()
         mock.patch.multiple(fd.sys, stdin=mock.Mock(), stdout=mock.Mock()).start()
+        self.flushed = mock.patch.object(fd.termios, "tcflush").start()
         self.printed = mock.patch("builtins.print").start()
         self.installed = dict(self.HELP)
         mock.patch.object(fd.shutil, "which", lambda command: self.installed.get(command)).start()
@@ -3228,6 +3232,23 @@ class WhereNextTest(unittest.TestCase):
                 self.asked.assert_not_called()
                 self.assertIn(f"Opening {name}, as you asked it to remember.\n"
                               "`flight-deck start --ask` asks again.", self.said())
+
+    def test_what_was_typed_before_a_question_doesnt_answer_it(self) -> None:
+        # Arrange
+        order = []
+        self.flushed.side_effect = lambda *_: order.append("dropped")
+
+        def asked(_):
+            order.append("asked")
+            return "1r"
+
+        # Act
+        with mock.patch("builtins.input", asked):
+            fd.where_next(ask=True)
+            fd.where_next(ask=False, unread=True)
+
+        # Assert
+        self.assertEqual(order, ["dropped", "asked"] * 2)
 
     def test_opening_nothing_is_remembered_too(self) -> None:
         # Arrange
