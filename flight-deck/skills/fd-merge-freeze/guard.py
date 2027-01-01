@@ -39,7 +39,8 @@ FREEZE_SCRIPT = Path(__file__).with_name("freeze.py")
 """The script that reads and writes the record, named in a refusal so the model can run it."""
 
 LOOKUP_TIMEOUT = 20
-"""Seconds to wait for the forge CLI to name a PR's target; the hook itself gets 600."""
+"""Seconds to wait for the forge CLI to name a PR's target. The hook itself gets far longer: 600 where
+it's Claude Code's, which Grok Build's terminal runs too, and 60 in Grok Build's app."""
 
 _HEREDOC_BODY = re.compile(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
 _REDIRECTION = re.compile(r"(?<=\s)\d*(?:&>>?|>>?|<<?|>&|<&)\s*&?[^\s;&|()]+")
@@ -1191,13 +1192,13 @@ def verdict(reason: str, dialect: str) -> tuple[dict, int]:
 
     @param reason: why the call is held.
     @param dialect: the harness to answer.
-    @returns the JSON to print and the exit code. Cursor also gets exit 2, which it reads as a
-        denial whatever the JSON says.
+    @returns the JSON to print and the exit code: always 0, since Grok Build's app drops what a hook
+        says on any other, the reason with it.
     """
     if dialect == "gemini":
         return {"decision": "deny", "reason": reason}, 0
     if dialect == "cursor":
-        return {"permission": "deny", "userMessage": reason, "agentMessage": reason}, 2
+        return {"permission": "deny", "user_message": reason, "agent_message": reason}, 0
     return {"hookSpecificOutput": {
         "hookEventName": "PreToolUse",
         "permissionDecision": "deny",

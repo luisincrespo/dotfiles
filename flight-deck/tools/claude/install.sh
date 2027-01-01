@@ -315,24 +315,17 @@ if [[ -L "${CLAUDE_DIR}/settings.json" ]]; then
 fi
 
 # Each preference file is merged in layers: this repo's, then a private companion's on top, key
-# by key, so the companion only names the keys it wants different. A dry run previews each layer
-# against the result of the ones before it, as the real run applies them.
+# by key, so the companion only names the keys it wants different. They go in one merge: one at a
+# time, the companion's would take out the hooks this repo's had just put in.
 merge_layers() {
-  local file="$1" target="$2" layer tmp
+  local file="$1" target="$2"
   local layers=("${TOOL_DIR}/${file}")
   [[ -f "${PRIVATE_ROOT}/tools/claude/${file}" ]] && layers+=("${PRIVATE_ROOT}/tools/claude/${file}")
+  # Not run(), which would skip the preview a dry run prints.
   if (( DRY_RUN )); then
-    tmp="$(mktemp)"
-    cp "$target" "$tmp" 2>/dev/null || printf '{}\n' > "$tmp"
-    for layer in "${layers[@]}"; do
-      python3 "${TOOL_DIR}/merge-settings.py" "$layer" "$tmp" --dry-run
-      python3 "${TOOL_DIR}/merge-settings.py" "$layer" "$tmp" >/dev/null
-    done
-    rm -f "$tmp"
+    python3 "${TOOL_DIR}/merge-settings.py" "${layers[@]}" "$target" --dry-run
   else
-    for layer in "${layers[@]}"; do
-      python3 "${TOOL_DIR}/merge-settings.py" "$layer" "$target"
-    done
+    python3 "${TOOL_DIR}/merge-settings.py" "${layers[@]}" "$target"
   fi
   (( ${#layers[@]} > 1 )) && log "          with the private companion's ${file} on top"
   return 0

@@ -12,21 +12,43 @@ place of those it shipped before. What it shipped is recorded beside the target
 over, even out of an event the stable file no longer names, and a hook the
 machine set up itself stays.
 
+Several stable files (the repo's, then the private companion's) are merged as
+one: a later file's keys win, and every file's hooks are shipped. They share that
+record, so merging them one at a time would take out the hooks of the one before.
+
 The target is replaced atomically, keeping its permissions: a running Claude
 Code session reads these files at any moment, and must see the old version or
 the new one, never half of one.
 
-Usage: merge-settings.py <stable.json> <target.json> [--dry-run]
+Usage: merge-settings.py <stable.json>... <target.json> [--dry-run]
 """
 import json, sys, collections, io, os
 
 def copy(value):
     return json.loads(json.dumps(value))
 
+def layered(paths):
+    """Read the stable files as one: a later file's keys over an earlier one's, objects merged one
+    level down, and every file's hooks."""
+    merged, hooks = {}, {}
+    for path in paths:
+        for key, value in json.load(io.open(path, encoding='utf-8')).items():
+            if key.startswith('//'):
+                continue
+            if key == "hooks":
+                for event, entries in value.items():
+                    have = hooks.setdefault(event, [])
+                    have += [entry for entry in entries if entry not in have]
+            elif isinstance(value, dict) and isinstance(merged.get(key), dict):
+                merged[key] = {**merged[key], **value}
+            else:
+                merged[key] = value
+    return merged, hooks
+
 def merge_hooks(target, want, shipped, changes):
     """Put the stable hooks in the target in place of those shipped before, keeping the rest.
 
-    want and shipped map each event to its hook entries: the stable file's now, and those
+    want and shipped map each event to its hook entries: the stable files' now, and those
     the last merge shipped. Changes are appended to changes, as lines to print.
     """
     hooks = target.get("hooks") if isinstance(target.get("hooks"), dict) else {}
@@ -53,12 +75,11 @@ def write_atomically(path, data):
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     dry = '--dry-run' in sys.argv
-    if len(args) != 2:
+    if len(args) < 2:
         print(__doc__); return 2
-    stable_path, target_path = args
+    *stable_paths, target_path = args
 
-    stable = {k: v for k, v in json.load(io.open(stable_path, encoding='utf-8')).items()
-              if not k.startswith('//')}
+    stable, want_hooks = layered(stable_paths)
     if os.path.exists(target_path):
         target = json.load(io.open(target_path, encoding='utf-8'),
                            object_pairs_hook=collections.OrderedDict)
@@ -68,7 +89,6 @@ def main():
     shipped_path = f"{target_path}.shipped-hooks.json"
     shipped = (json.load(io.open(shipped_path, encoding='utf-8')).get("hooks", {})
                if os.path.exists(shipped_path) else {})
-    want_hooks = stable.pop("hooks", {})
 
     changes = []
     merge_hooks(target, want_hooks, shipped, changes)

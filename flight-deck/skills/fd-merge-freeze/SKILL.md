@@ -3,8 +3,8 @@ name: fd-merge-freeze
 description: >-
   Freeze merges into a branch until it's lifted, for every session and every merge path on this
   machine: fd-pr-merge holds a PR the freeze covers, fd-pr-babysit reports it as held and turns its
-  auto-merge off, and in Claude Code a hook refuses any shell command that would merge into a
-  frozen branch. A freeze can also hold pushes, CI reruns and rollouts (LaunchDarkly changes).
+  auto-merge off, and in Claude Code and Grok Build a hook refuses any shell command that would merge
+  into a frozen branch. A freeze can also hold pushes, CI reruns and rollouts (LaunchDarkly changes).
   Setting or lifting one also tells every running session. Use for "freeze merges into main",
   "nobody merge until …", "no pushes or CI reruns", "no ramp-ups", "lift the freeze", "clear this
   PR for the freeze" (an exception the user makes), or "what did we merge since …".
@@ -28,8 +28,8 @@ A freeze announced in chat holds only while every session remembers the message.
 told, sessions started later and auto-merge already on all go through it, and a PR can merge
 seconds after a freeze is posted, before the message reaches its session. So a freeze is
 a record on this machine that each merge path reads at the moment it merges: `fd-pr-merge` (condition
-12), `fd-pr-babysit` (0.7), and in Claude Code a PreToolUse hook (`guard.py`) that refuses a merge
-command no skill made. A session started or resumed during the freeze needs no message.
+12), `fd-pr-babysit` (0.7), and in Claude Code and Grok Build's terminal a PreToolUse hook
+(`guard.py`) that refuses a merge command no skill made. A session started or resumed during the freeze needs no message.
 
 A freeze can hold more than merges, when the user asks (`--holds`): `push`, any push to its repos,
 a merge into any of their branches included (fd-pr-babysit stops pushing, and the hook refuses `git

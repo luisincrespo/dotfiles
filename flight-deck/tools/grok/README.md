@@ -2,7 +2,7 @@
 
 Cursor's name since Nov 30, 2026. It's two programs, which read different files:
 
-- **the terminal**, `grok`, xAI's own, which the `cursor-agent` command can update itself into;
+- **the terminal**, `grok`, which the `cursor-agent` command can update itself into;
 - **the app**, which was Cursor's and keeps its files in `~/.cursor`.
 
 The terminal's facts below were checked on `grok` 1.0.122 with a stand-in model, and against the
@@ -46,10 +46,12 @@ name its folder (`working_directory`), and says to name it.
 }
 ```
 
-The guard answers `{"permission": "deny"}` and exits 2, which the app reads as a denial on its own:
-the message fields' names are *unconfirmed*, the exit code isn't. The app's docs say it reads
-`~/.claude/settings.json`'s hooks as well, unless you turn off Third-Party Imports: that Claude
-Code's `Bash` matches its shell tool is *unconfirmed*, so keep this one.
+The app gives a hook the folder a call names, or none, so there too a merge whose call doesn't name
+its folder is held during any freeze. The app's docs say it reads `~/.claude/settings.json`'s hooks
+as well, unless you turn off Third-Party Imports: that Claude Code's `Bash` matches its shell tool is
+*unconfirmed*, so keep this one. The terminal lists this entry as one it doesn't run, which is right:
+it has the other. This entry was checked in the terminal, with `[features] cursor_hook_entries` on;
+in the app itself it's *unconfirmed*.
 
 In both, a hook that fails any other way lets the command run, so `fd-pr-merge` and
 `fd-pr-babysit`'s own checks stay the freeze's main line.

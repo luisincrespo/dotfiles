@@ -1908,7 +1908,7 @@ class DialectTest(unittest.TestCase):
         # Assert
         self.assertEqual((code, answer.get("decision")), (0, "deny"))
 
-    def test_cursor_gets_a_deny_permission_and_exit_2(self):
+    def test_cursors_hook_gets_a_deny_permission_and_the_reason(self):
         # Arrange
         payload = {"command": "git push", "cwd": "/repo"}
 
@@ -1917,7 +1917,8 @@ class DialectTest(unittest.TestCase):
             code, answer = self.call(payload, "cursor")
 
         # Assert
-        self.assertEqual((code, answer.get("permission")), (2, "deny"))
+        self.assertEqual((code, answer.get("permission")), (0, "deny"))
+        self.assertIn("Merge freeze", answer["agent_message"])
 
     def test_codex_argv_commands_are_read_as_one_line(self):
         # Arrange
@@ -2018,6 +2019,27 @@ class DialectTest(unittest.TestCase):
 
         # Assert
         self.assertIn("working_directory", reason)
+
+    def test_an_unknown_folder_holds_nothing_without_a_freeze(self):
+        # Arrange
+        command = "gh pr merge 5"
+
+        # Act
+        reason = guard.denial(command, None, lambda: [], scripted({}))
+
+        # Assert
+        self.assertIsNone(reason)
+
+    def test_a_relative_folder_is_an_unknown_one(self):
+        # Arrange: it's relative to a folder the payload doesn't say
+        payload = {"tool_name": "Shell", "cwd": "/free",
+                   "tool_input": {"command": "gh pr merge 5", "working_directory": "web"}}
+
+        # Act
+        folder = guard.shell_folder(payload, "claude")
+
+        # Assert
+        self.assertIsNone(folder)
 
     def test_a_merge_into_a_free_repo_goes_through_once_its_folder_is_named(self):
         # Arrange
