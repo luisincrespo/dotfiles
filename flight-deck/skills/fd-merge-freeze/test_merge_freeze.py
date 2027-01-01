@@ -1866,7 +1866,7 @@ class CrashDenialTest(unittest.TestCase):
 
 
 class ShippedHookTest(unittest.TestCase):
-    def test_the_guard_is_given_longer_than_a_lookup_takes(self):
+    def test_the_guard_is_given_time_for_many_lookups(self):
         # Arrange
         settings = Path(__file__).resolve().parents[2] / "tools" / "claude" / "settings.stable.json"
         groups = json.loads(settings.read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
@@ -1877,7 +1877,7 @@ class ShippedHookTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(len(given), 2)
-        self.assertGreater(min(given), guard.LOOKUP_TIMEOUT)
+        self.assertGreaterEqual(min(given), 10 * guard.LOOKUP_TIMEOUT)
 
 
 class DialectTest(unittest.TestCase):
@@ -1944,6 +1944,76 @@ class DialectTest(unittest.TestCase):
 
                 # Assert
                 self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def merge_in_grok(self, **tool_input: str) -> tuple[dict, list[str]]:
+        """Run the hook on a merge from Grok Build's `Shell`, in a session started in a repo no freeze
+        covers, with the frozen one checked out in /frozen.
+
+        @returns what it printed, and the folders it looked the PR up from."""
+        looked_from = []
+
+        def lookup(command: list[str], cwd: str, env: dict[str, str]) -> str:
+            looked_from.append(cwd)
+            repo = {"/free": "acme-org/other", "/frozen": "acme-org/web"}.get(cwd)
+            if "-R" in command:
+                repo = command[command.index("-R") + 1]
+            if not repo:
+                raise RuntimeError("not a git repository")
+            return json.dumps({"url": f"https://github.com/{repo}/pull/5", "baseRefName": "main"})
+
+        payload = {"tool_name": "Shell", "tool_input": tool_input, "cwd": "/free"}
+        self.path.write_text(json.dumps({"freezes": [
+            {"repos": "github/acme-org/web", "reason": "trial", "since": "2026-12-01T00:00:00+00:00"}]}),
+            encoding="utf-8")
+        with mock.patch.object(freeze, "FREEZE_FILE", self.path), \
+                mock.patch.object(guard, "run_cli", lookup), \
+                mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), \
+                redirect_stdout(io.StringIO()) as out:
+            guard.main([])
+        return json.loads(out.getvalue() or "{}").get("hookSpecificOutput", {}), looked_from
+
+    def test_grok_builds_shell_is_judged_by_the_folder_the_call_names(self):
+        # Arrange
+        merge = {"command": "gh pr merge 5", "working_directory": "/frozen"}
+
+        # Act
+        answer, looked_from = self.merge_in_grok(**merge)
+
+        # Assert
+        self.assertEqual(looked_from, ["/frozen"])
+        self.assertIn("held by the merge freeze", answer["permissionDecisionReason"])
+
+    def test_a_merge_from_an_unknown_folder_is_held_and_says_how_to_name_it(self):
+        # Arrange: an earlier `cd` may have moved the shell, and the payload doesn't say
+        merge = {"command": "gh pr merge 5"}
+
+        # Act
+        answer, looked_from = self.merge_in_grok(**merge)
+
+        # Assert
+        self.assertEqual(answer["permissionDecision"], "deny")
+        self.assertIn("working_directory", answer["permissionDecisionReason"])
+        self.assertNotIn("/free", looked_from)
+
+    def test_a_merge_that_names_its_repo_is_judged_by_it_wherever_it_runs(self):
+        # Arrange
+        merge = {"command": "gh pr merge 5 -R acme-org/other"}
+
+        # Act
+        answer, _ = self.merge_in_grok(**merge)
+
+        # Assert
+        self.assertEqual(answer, {})
+
+    def test_cursors_hook_without_a_folder_is_an_unknown_folder(self):
+        # Arrange
+        payload = {"command": "gh pr merge 5", "cwd": ""}
+
+        # Act
+        folder = guard.shell_folder(payload, "cursor")
+
+        # Assert
+        self.assertIsNone(folder)
 
     def test_a_call_nothing_holds_prints_nothing(self):
         # Arrange

@@ -26,8 +26,9 @@
     "                           that changes something while one holds rollouts. It runs",
     "                           only while a freeze record exists. Joins the machine's own",
     "                           PreToolUse hooks rather than replacing them (merge-settings.py).",
-    "                           The timeout is for Grok Build, which runs these too and gives a",
-    "                           hook 5 seconds otherwise, less than finding a PR's target can take."
+    "                           The timeout is Claude Code's own default, named for Grok Build,",
+    "                           which runs these too and gives a hook 5 seconds otherwise: less",
+    "                           than finding a PR's target can take."
   ],
 
   "permissions": {
@@ -47,7 +48,7 @@
           {
             "type": "command",
             "command": "[ ! -e \"$HOME/.agents/local/state/merge-freeze.json\" ] || \"$HOME/.claude/skills/fd-merge-freeze/guard.py\"",
-            "timeout": 60
+            "timeout": 600
           }
         ]
       },
@@ -57,7 +58,7 @@
           {
             "type": "command",
             "command": "[ ! -e \"$HOME/.agents/local/state/merge-freeze.json\" ] || \"$HOME/.claude/skills/fd-merge-freeze/guard.py\"",
-            "timeout": 60
+            "timeout": 600
           }
         ]
       }

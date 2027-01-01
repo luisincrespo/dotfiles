@@ -38,7 +38,7 @@ FREEZE_SCRIPT = Path(__file__).with_name("freeze.py")
 """The script that reads and writes the record, named in a refusal so the model can run it."""
 
 LOOKUP_TIMEOUT = 20
-"""Seconds to wait for the forge CLI to name a PR's target; the hook itself gets 60."""
+"""Seconds to wait for the forge CLI to name a PR's target; the hook itself gets 600."""
 
 _HEREDOC_BODY = re.compile(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
 _REDIRECTION = re.compile(r"(?<=\s)\d*(?:&>>?|>>?|<<?|>&|<&)\s*&?[^\s;&|()]+")
@@ -1029,16 +1029,25 @@ _HELD_ADVICE = {
 }
 
 
-def denial(command: str, cwd: str, read_freezes: Callable[[], list[dict]],
+_NO_REPO = "/"
+"""Where a command of unknown folder is looked up from: in no repo, so one that names its repo is
+still judged by it, and one that goes by its folder is held."""
+
+
+def denial(command: str, cwd: Optional[str], read_freezes: Callable[[], list[dict]],
            run: Runner) -> Optional[str]:
     """Decide whether a shell command does something a freeze holds.
 
     @param command: the command line.
-    @param cwd: the directory it starts in.
+    @param cwd: the directory it starts in, or None when that isn't known.
     @param read_freezes: returns the freezes in force.
     @param run: runs the lookups that find a PR's target or the repo a call acts on.
     @returns why the command is refused, or None to let it run.
     """
+    hint = "" if cwd else (" The harness doesn't say which folder this runs in: name the repo in the "
+                           "command, or its checkout in the call's `working_directory`, and it can be "
+                           "checked.")
+    cwd = cwd or _NO_REPO
     try:
         merges, holds = merge_calls(command, cwd), hold_calls(command, cwd)
     except Exception:  # an unparseable command is held only if it looks like what a freeze holds
@@ -1059,7 +1068,7 @@ def denial(command: str, cwd: str, read_freezes: Callable[[], list[dict]],
         except (RuntimeError, freeze.FreezeError) as error:
             return (f"Merge freeze: a merge freeze is in force, and `{call.shown}` is held because "
                     f"this couldn't tell which branch it merges into ({error}). See "
-                    f"`{FREEZE_SCRIPT} list`, and ask the user before merging.")
+                    f"`{FREEZE_SCRIPT} list`, and ask the user before merging.{hint}")
         if held:
             return (f"Merge freeze: `{call.shown}` would merge {url} into {branch}, held by the "
                     f"merge freeze on {freeze.describe(held)}. Don't merge it or turn on its "
@@ -1079,7 +1088,7 @@ def denial(command: str, cwd: str, read_freezes: Callable[[], list[dict]],
         except (RuntimeError, freeze.FreezeError) as error:
             return (f"Merge freeze: a freeze holds {freeze.HOLDS[call.kind]}, and "
                     f"`{call.shown}` is held because this couldn't tell which repo it acts on "
-                    f"({error}). See `{FREEZE_SCRIPT} list`, and ask the user before going on.")
+                    f"({error}). See `{FREEZE_SCRIPT} list`, and ask the user before going on.{hint}")
         if held:
             return (f"Merge freeze: `{call.shown}` would {_HELD_ACTION[call.kind]} {repo}, held by "
                     f"the merge freeze on {freeze.describe(held)}. {_HELD_ADVICE[call.kind]}")
@@ -1157,6 +1166,21 @@ def shell_command(payload: dict, dialect: str) -> Optional[str]:
     return command if isinstance(command, str) else ""
 
 
+def shell_folder(payload: dict, dialect: str) -> Optional[str]:
+    """Find the folder a shell command starts in.
+
+    @param payload: the hook's input, for a shell command.
+    @param dialect: the harness that sent it.
+    @returns the folder, or None when the harness doesn't say. Grok Build's `Shell` keeps one shell
+        for the whole session, so an earlier `cd` still counts, yet its `cwd` is the session's folder.
+    """
+    if payload.get("tool_name") == "Shell":
+        call = payload.get("tool_input") or {}
+        named = call.get("working_directory") or call.get("cwd")
+        return named if isinstance(named, str) and os.path.isabs(named) else None
+    return payload.get("cwd") or (None if dialect == "cursor" else os.getcwd())
+
+
 def verdict(reason: str, dialect: str) -> tuple[dict, int]:
     """Say no in the form the harness reads.
 
@@ -1193,9 +1217,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     read_freezes = lambda: freeze.load(freeze.FREEZE_FILE)  # noqa: E731
     command = shell_command(payload, dialect)
     if command is not None:
-        cwd = payload.get("cwd") or os.getcwd()
         try:
-            reason = denial(command, cwd, read_freezes, run_cli)
+            reason = denial(command, shell_folder(payload, dialect), read_freezes, run_cli)
         except Exception as error:
             reason = crash_denial(command, error, read_freezes)
     else:
