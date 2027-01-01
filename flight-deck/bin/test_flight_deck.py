@@ -3184,7 +3184,9 @@ class WhereNextTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.local = Path(self.tmp.name)
         (self.local / "state").mkdir()
-        mock.patch.dict(os.environ, {"AGENTS_LOCAL": str(self.local)}).start()
+        mock.patch.dict(os.environ, {"AGENTS_LOCAL": str(self.local), "HOME": str(self.local)}).start()
+        for folder in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "GROK_HOME"):
+            os.environ.pop(folder, None)
         mock.patch.multiple(fd.sys, stdin=mock.Mock(), stdout=mock.Mock()).start()
         self.flushed = mock.patch.object(fd.termios, "tcflush").start()
         self.printed = mock.patch("builtins.print").start()
@@ -3356,11 +3358,83 @@ class WhereNextTest(unittest.TestCase):
 
     def test_anything_else_typed_is_asked_again(self) -> None:
         # Act
-        opened = self.start("yes", "0", "5", "r1", "²", "1")
+        opened = self.start("yes", "5", "r1", "²", "00", "1")
 
         # Assert
         self.assertEqual(opened, "claude")
         self.assertEqual(self.said().count("Type a number from 1 to 4"), 5)
+
+    def worked_in(self, **ago) -> None:
+        """Give harnesses a session each, which last changed that many seconds ago, or doesn't say when;
+        an error raises."""
+        for harness in fd.known_harnesses():
+            when = ago.get(harness.key)
+            recent = mock.Mock(side_effect=when) if isinstance(when, Exception) else mock.Mock(return_value=[
+                ops.Strip(harness.key, "1", "fix-login", ops.IDLE, updated=None if when == "unsaid" else time.time() - when)]
+                if when else [])
+            mock.patch.object(type(harness), "recent", recent).start()
+
+    def role(self, name: str, harness: Optional[str] = None, ran: bool = True) -> None:
+        """Configure the Air Boss, with notes if it ran here."""
+        boss = {"name": name, **({"harness": harness} if harness else {})}
+        (self.local / "config.json").write_text(json.dumps({"flight_deck": {"air_boss": boss}}))
+        notes = self.local / "state" / "roles" / "flight-deck" / "air-boss" / "notes.md"
+        notes.parent.mkdir(parents=True, exist_ok=True)
+        notes.write_text("x") if ran else notes.unlink(missing_ok=True)
+
+    def test_enter_picks_the_harness_the_standing_roles_run_in_which_comes_first(self) -> None:
+        # Arrange
+        self.worked_in(codex=5)
+        for harness, opens, name in ((None, "claude", "Claude Code"), ("grok", "grok", "Grok Build")):
+            with self.subTest(opens):
+                self.role("air-boss", harness)
+                self.printed.reset_mock()
+
+                # Act
+                opened = [self.start(typed) for typed in ("", "1", "0")]
+
+                # Assert
+                self.assertEqual(opened, [opens, opens, ""])
+                self.assertRegex(self.said(), rf"  1  {name} .*, where air-boss runs\n")
+                self.assertEqual(self.said().count("where air-boss runs"), 3)
+                self.assertIn("Enter for 1, or 0 for nothing", self.asked.call_args.args[0])
+
+    def test_without_one_enter_picks_the_harness_used_last(self) -> None:
+        # Arrange: the Air Boss is configured, and never ran here
+        self.role("air-boss", ran=False)
+        for codex in (RuntimeError("half a log"), "unsaid"):
+            with self.subTest(codex):
+                self.worked_in(claude=900, codex=codex, grok=60)
+
+                # Act
+                opened = [self.start(typed) for typed in ("", "2", "3", "4")]
+
+                # Assert
+                self.assertEqual(opened, ["grok", "claude", "codex", fd.BOARD])
+                self.assertRegex(self.said(), r"  1  Grok Build .*, where you worked last\n")
+
+    def test_one_that_isnt_installed_is_no_default(self) -> None:
+        # Arrange
+        self.role("air-boss", "grok")
+        self.worked_in(grok=5)
+        del self.installed["grok"]
+
+        # Act
+        opened = self.start("")
+
+        # Assert
+        self.assertEqual(opened, "")
+        self.assertIn("or Enter for nothing", self.asked.call_args.args[0])
+
+    def test_enter_with_r_remembers_what_enter_picks_and_0_nothing(self) -> None:
+        # Arrange
+        self.worked_in(codex=5)
+
+        # Act
+        remembered = [self.start(typed, ask=True) and None or self.remembered() for typed in ("r", "0r")]
+
+        # Assert
+        self.assertEqual(remembered, ["codex", fd.NOTHING])
 
     def test_with_no_terminal_it_neither_asks_nor_opens_anything(self) -> None:
         # Arrange

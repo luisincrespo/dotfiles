@@ -53,8 +53,10 @@ how to resume it.
 - **[Flight Control](#flight-control-experimental)**, one board for the sessions of several harnesses,
   Claude Code and Codex so far.
 
-Enter opens nothing. Add `r` to an answer, such as `1r`, to have it remembered: `start` then opens
-that without asking, though it waits for Enter when it has just said something to do. `flight-deck
+The harness you already work in comes first, and Enter picks it: the one your standing roles run in, or
+else the one whose session changed last, in the last month. Type `0` to open nothing, which is also
+what Enter does when there's no such harness. Add `r` to an answer, such as `1r`, to have it
+remembered: `start` then opens that without asking, though it waits for Enter when it has just said something to do. `flight-deck
 start --ask` asks again, and an answer there without the `r` forgets the old one.
 
 **Carry on a session from another harness.** Pick a harness, and `start` lists the sessions of the

@@ -28,7 +28,8 @@ that needs a decision, listing it under "Needs you" instead. In order, it:
 
 Then it asks where you want to work: in one of the harnesses installed here, whose own view of its
 sessions it opens (`claude agents`, `codex agents`, `grok dashboard`), on Flight Control's board, or
-nowhere, which opens nothing. Before a harness's view, it offers to carry on a session from another
+nowhere, which opens nothing. The harness your sessions are in comes first, and Enter picks it. Before
+a harness's view, it offers to carry on a session from another
 harness there, from a brief (`bin/pick_up.py`). It stops asking once you have it remember an answer,
 and `--ask` asks again. With no terminal to ask in, it ends before the question. What each harness
 has of this is in its `tools/<harness>/sessions.py`.
@@ -77,6 +78,7 @@ import shutil
 import subprocess
 import sys
 import termios
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from importlib.machinery import SourceFileLoader
@@ -2306,7 +2308,7 @@ def where_next(ask: bool, unread: bool = False) -> tuple[str, bool]:
             print(f"\nYou asked it to remember {name}, but "
                   + ("this version of it has no view of its sessions, or didn't say."
                      if remembered in installed else "it isn't installed here."))
-        choice, remember = ask_where(list(installed.values()))
+        choice, remember = ask_where(list(installed.values()), *where_sessions_are(installed, local))
     except (EOFError, KeyboardInterrupt):
         print()
         return "", False
@@ -2325,29 +2327,54 @@ def typed_at(question: str) -> str:
     return input(question)
 
 
-def ask_where(installed: list) -> tuple[str, bool]:
+def where_sessions_are(installed: dict, local: Path) -> tuple[str, str]:
+    """Work out which harness the user already works in: where their standing roles run, the Air Boss's
+    before the others'; else the one whose session changed last, in the last month.
+
+    @param installed: the harnesses to choose from, by their folder in `tools/`.
+    @returns the harness, by that folder, and why, as said beside it; both "" when there's none.
+    """
+    for role in roles(machine_config(local), local):
+        if role.harness in installed:
+            return role.harness, f"where {role.name} runs"
+    last, since = {}, time.time() - 30 * 86400
+    for key, harness in installed.items():
+        try:
+            strip = next(iter(harness.recent(since)), None)
+        except Exception:  # noqa: BLE001: a log that can't be read only costs its harness its place in the list
+            continue
+        if strip and strip.updated:
+            last[key] = strip.updated
+    return (max(last, key=last.get), "where you worked last") if last else ("", "")
+
+
+def ask_where(installed: list, first: str = "", why: str = "") -> tuple[str, bool]:
     """Ask the user where they want to work.
 
     @param installed: the harnesses here with a view of their sessions, in the order to list them.
+    @param first: the one to list first, which Enter picks; "" for none, and Enter opens nothing.
+    @param why: why that one, as said beside it.
     @returns their choice, `NOTHING` included, and whether to remember it.
     """
     print("\nWhere do you want to work?")
-    choices = [*installed, None]  # None for the board
+    # None for the board. The sort keeps the order of the rest.
+    choices = [*sorted(installed, key=lambda harness: harness.key != first), None]
     for number, harness in enumerate(choices, 1):
         name = harness.harness if harness else "Flight Control"
         what = f"its own sessions, with `{' '.join(harness.view_command)}`" if harness else \
             f"{on_board()} sessions on one board (experimental)"
-        print(f"  {number}  {name:<14}  {what}")
+        print(f"  {number}  {name:<14}  {what}" + (f", {why}" if first and number == 1 else ""))
+    enter = "Enter for 1, or 0 for nothing" if first else "or Enter for nothing"
     while True:
-        typed = typed_at(f"1 to {len(choices)}, or Enter for nothing. Add r to remember it, such as "
-                         "1r: ").strip().lower()
-        answer = re.fullmatch(r"([1-9]?)\s*(r?)", typed)
+        typed = typed_at(f"1 to {len(choices)}, {enter}. Add r to remember it, such as 1r: ").strip().lower()
+        answer = re.fullmatch(r"([0-9]?)\s*(r?)", typed)
         if not answer or int(answer[1] or 0) > len(choices):
             print(f"Type a number from 1 to {len(choices)}, with or without r, or just Enter.")
             continue
-        if not answer[1]:
+        number = int(answer[1] or bool(first))
+        if not number:
             return NOTHING, bool(answer[2])
-        harness = choices[int(answer[1]) - 1]
+        harness = choices[number - 1]
         if harness and not harness.has_view():
             print(f"This version of {harness.harness} has no view of its sessions: update it, or pick "
                   "another.")
