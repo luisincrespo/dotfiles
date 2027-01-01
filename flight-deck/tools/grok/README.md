@@ -30,8 +30,8 @@ cd ~/code/dotfiles/flight-deck
 asks about when it opens (`/hooks-trust` later), or in `grok -p`: in a folder you said no to, a
 freeze doesn't hold. Turning off `hooks` under `[compat.claude]` in `~/.grok/config.toml` turns off
 this one. On a model that runs with Cursor's tools (`agent_type = "cursor"`), Grok doesn't tell a hook
-which folder a command runs in, so during any freeze the guard also holds a merge that names neither
-its repo nor its folder, and says how to name one.
+which folder a command runs in, so during any freeze the guard also holds a merge whose call doesn't
+name its folder (`working_directory`), and says to name it.
 
 **In the app**, add this to `~/.cursor/hooks.json`:
 

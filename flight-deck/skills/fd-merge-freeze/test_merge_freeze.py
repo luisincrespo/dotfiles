@@ -1954,11 +1954,7 @@ class DialectTest(unittest.TestCase):
 
         def lookup(command: list[str], cwd: str, env: dict[str, str]) -> str:
             looked_from.append(cwd)
-            repo = {"/free": "acme-org/other", "/frozen": "acme-org/web"}.get(cwd)
-            if "-R" in command:
-                repo = command[command.index("-R") + 1]
-            if not repo:
-                raise RuntimeError("not a git repository")
+            repo = {"/free": "acme-org/other", "/frozen": "acme-org/web"}[cwd]
             return json.dumps({"url": f"https://github.com/{repo}/pull/5", "baseRefName": "main"})
 
         payload = {"tool_name": "Shell", "tool_input": tool_input, "cwd": "/free"}
@@ -1984,20 +1980,48 @@ class DialectTest(unittest.TestCase):
         self.assertIn("held by the merge freeze", answer["permissionDecisionReason"])
 
     def test_a_merge_from_an_unknown_folder_is_held_and_says_how_to_name_it(self):
-        # Arrange: an earlier `cd` may have moved the shell, and the payload doesn't say
-        merge = {"command": "gh pr merge 5"}
+        # An earlier `cd` may have moved the shell, and the payload doesn't say. What the command
+        # names isn't enough: a relative folder or file, or a GitLab project without its host.
+        for command in ("gh pr merge 5", "cd app && gh pr merge 5", "gh pr merge 5 -R acme-org/other",
+                        "glab api -X PUT projects/12/merge_requests/5/merge",
+                        "gh api graphql -F query=@merge.graphql", "gh api graphql --input merge.json",
+                        "gh pr merge 5 'unterminated"):
+            with self.subTest(command):
+                # Arrange
+                merge = {"command": command}
+
+                # Act
+                answer, looked_from = self.merge_in_grok(**merge)
+
+                # Assert
+                self.assertIn("working_directory", answer.get("permissionDecisionReason", ""))
+                self.assertEqual(looked_from, [])
+
+    def test_an_unknown_folder_holds_only_what_a_freeze_holds(self):
+        for command in ("git push", "gh run rerun 7", "gh pr view 5", "gh api graphql -f query='{viewer{login}}'"):
+            with self.subTest(command):
+                # Arrange: the freeze holds merges alone
+                call = {"command": command}
+
+                # Act
+                answer, _ = self.merge_in_grok(**call)
+
+                # Assert
+                self.assertEqual(answer, {})
+
+    def test_an_unknown_folder_holds_a_push_when_a_freeze_holds_pushes(self):
+        # Arrange
+        command = "git push https://github.com/acme-org/web HEAD:refs/heads/fix"
 
         # Act
-        answer, looked_from = self.merge_in_grok(**merge)
+        reason = guard.denial(command, None, lambda: [HOLDING_ALL], scripted({}))
 
         # Assert
-        self.assertEqual(answer["permissionDecision"], "deny")
-        self.assertIn("working_directory", answer["permissionDecisionReason"])
-        self.assertNotIn("/free", looked_from)
+        self.assertIn("working_directory", reason)
 
-    def test_a_merge_that_names_its_repo_is_judged_by_it_wherever_it_runs(self):
+    def test_a_merge_into_a_free_repo_goes_through_once_its_folder_is_named(self):
         # Arrange
-        merge = {"command": "gh pr merge 5 -R acme-org/other"}
+        merge = {"command": "gh pr merge 5", "working_directory": "/free"}
 
         # Act
         answer, _ = self.merge_in_grok(**merge)

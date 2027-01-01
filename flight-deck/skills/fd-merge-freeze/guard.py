@@ -14,7 +14,8 @@ frozen repo. A command that does none of these always goes through.
 
 What it can't see: a program or script that merges, pushes or reruns by itself; a push an
 `insteadOf` rule sends elsewhere, or one to a fork whose PR runs CI in a frozen repo; a submodule a
-push recurses into; a `cd` the shell skips (`false && cd`); and how the remote resolves a push's
+push recurses into; a `cd` the shell skips (`false && cd`); a variable an earlier command exported
+(`GH_REPO`), where the harness keeps one shell for the session; and how the remote resolves a push's
 destination, as to a ref only it has (a tag named like a cleared branch) or through a symbolic ref
 there. It reads what a command does from its words, so an odd one (an option given twice) can
 mislead it.
@@ -59,6 +60,8 @@ _GRAPHQL_HOLDS = {
 """The GraphQL mutations a hold covers, by hold. None names its repo in a way this can read."""
 _SHELLS = {"bash", "sh", "zsh", "dash"}
 _GRAPHQL_MERGE = re.compile(r"\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest)\s*\(")
+_GRAPHQL_FILE = re.compile(r"\bgraphql\b.*?(?:=@|\s--input\b)", re.S)
+"""A GraphQL call that sends a file, which can't be read for a merge without knowing the folder."""
 _FILE_FIELD = re.compile(r"^[^=]*=@(.+)$")
 _LOOKS_LIKE_MERGE = re.compile(
     r"\bgh\s+pr\s+merge\b|\bglab\s+mr\s+merge\b|/pulls/\d+/merge|/merge_requests/\d+/merge\b"
@@ -1029,11 +1032,6 @@ _HELD_ADVICE = {
 }
 
 
-_NO_REPO = "/"
-"""Where a command of unknown folder is looked up from: in no repo, so one that names its repo is
-still judged by it, and one that goes by its folder is held."""
-
-
 def denial(command: str, cwd: Optional[str], read_freezes: Callable[[], list[dict]],
            run: Runner) -> Optional[str]:
     """Decide whether a shell command does something a freeze holds.
@@ -1044,16 +1042,15 @@ def denial(command: str, cwd: Optional[str], read_freezes: Callable[[], list[dic
     @param run: runs the lookups that find a PR's target or the repo a call acts on.
     @returns why the command is refused, or None to let it run.
     """
-    hint = "" if cwd else (" The harness doesn't say which folder this runs in: name the repo in the "
-                           "command, or its checkout in the call's `working_directory`, and it can be "
-                           "checked.")
-    cwd = cwd or _NO_REPO
+    folder = cwd or os.sep  # with none, only what the calls are is read below, never where they act
     try:
-        merges, holds = merge_calls(command, cwd), hold_calls(command, cwd)
+        merges, holds = merge_calls(command, folder), hold_calls(command, folder)
     except Exception:  # an unparseable command is held only if it looks like what a freeze holds
         shown = command[:160]
-        merges = [MergeCall(shown, cwd)] if _LOOKS_HELD["merge"].search(command) else []
-        holds = [ForgeHold(k, shown, cwd) for k in ("push", "ci") if _LOOKS_HELD[k].search(command)]
+        merges = [MergeCall(shown, folder)] if _LOOKS_HELD["merge"].search(command) else []
+        holds = [ForgeHold(k, shown, folder) for k in ("push", "ci") if _LOOKS_HELD[k].search(command)]
+    if cwd is None and _GRAPHQL_FILE.search(command):
+        merges.append(MergeCall(command[:160], folder))
     if not merges and not holds:
         return None
     try:
@@ -1061,6 +1058,14 @@ def denial(command: str, cwd: Optional[str], read_freezes: Callable[[], list[dic
     except freeze.FreezeError as error:
         return (f"Merge freeze: the freeze record can't be read ({error}), so "
                 f"`{(merges or holds)[0].shown}` is held. Ask the user before going on.")
+    if cwd is None:
+        unplaced = [*(merges if freezes else []),
+                    *(call for call in holds if freeze.holding(freezes, call.kind))]
+        if not unplaced:
+            return None
+        return (f"Merge freeze: a freeze is in force, and `{unplaced[0].shown}` is held because the "
+                "harness doesn't say which folder it runs in. Run it again with the call's "
+                "`working_directory` set to the checkout's absolute path, and it can be checked.")
     for call in merges if freezes else []:
         try:
             url, branch = target_of(call, run)
@@ -1068,7 +1073,7 @@ def denial(command: str, cwd: Optional[str], read_freezes: Callable[[], list[dic
         except (RuntimeError, freeze.FreezeError) as error:
             return (f"Merge freeze: a merge freeze is in force, and `{call.shown}` is held because "
                     f"this couldn't tell which branch it merges into ({error}). See "
-                    f"`{FREEZE_SCRIPT} list`, and ask the user before merging.{hint}")
+                    f"`{FREEZE_SCRIPT} list`, and ask the user before merging.")
         if held:
             return (f"Merge freeze: `{call.shown}` would merge {url} into {branch}, held by the "
                     f"merge freeze on {freeze.describe(held)}. Don't merge it or turn on its "
@@ -1088,7 +1093,7 @@ def denial(command: str, cwd: Optional[str], read_freezes: Callable[[], list[dic
         except (RuntimeError, freeze.FreezeError) as error:
             return (f"Merge freeze: a freeze holds {freeze.HOLDS[call.kind]}, and "
                     f"`{call.shown}` is held because this couldn't tell which repo it acts on "
-                    f"({error}). See `{FREEZE_SCRIPT} list`, and ask the user before going on.{hint}")
+                    f"({error}). See `{FREEZE_SCRIPT} list`, and ask the user before going on.")
         if held:
             return (f"Merge freeze: `{call.shown}` would {_HELD_ACTION[call.kind]} {repo}, held by "
                     f"the merge freeze on {freeze.describe(held)}. {_HELD_ADVICE[call.kind]}")
