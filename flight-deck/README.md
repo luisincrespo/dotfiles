@@ -40,8 +40,22 @@ under `tools/` covers its hook and what it lacks; Claude Code's plugins are in
 `flight-deck start` is also the command for every time after: a pull, a reboot, a week away. It
 pulls this repo and the private companion, pulls the shared state, catches this machine up with any
 breaking change it pulled, re-runs the installers, resumes the standing roles that ran here before,
-and lists what drifted. `flight-deck status` shows the same without changing anything, and
-`flight-deck tasks` lists the open `fd-deliver` tasks, with who holds each and how to resume it.
+lists what drifted, and then asks where you want to work. `flight-deck status` shows the same without
+changing anything, and `flight-deck tasks` lists the open `fd-deliver` tasks, with who holds each and
+how to resume it.
+
+**Where you want to work** is one of two kinds of place:
+
+- **A harness's own view of its sessions**, which `start` opens, for each harness installed here
+  that has one: `claude agents`, `codex agents` or `grok dashboard`. It lists that harness's sessions
+  alone, the ones you already have included; Grok Build's lists those open in another window, and the
+  rest under its *Resume Session*.
+- **[Flight Control](#flight-control-experimental)**, one board for the sessions of several harnesses,
+  Claude Code and Codex so far.
+
+Enter opens nothing. Add `r` to an answer, such as `1r`, to have it remembered: `start` then opens
+that without asking, once you've read anything it has for you. `flight-deck start --ask` asks again,
+and an answer there without the `r` forgets the old one.
 
 `flight-deck sync` goes the other way: after you push or pull a change, it re-runs the installers
 and refreshes Devin's copy, then names what can't catch up on its own: running sessions on an old
@@ -235,10 +249,7 @@ instructions [here](./tools/devin/README.md).
 
 Nothing opens Flight Control unless you do, and nothing else here needs it: every other command, the
 skills and the installers work the same whether or not you use it. Open it with `flight-deck
-control`, or run `flight-deck start --ask`, which ends by asking how you want to run your sessions:
-on the board, which it opens, or in your harness, where nothing opens. Add `r` to the answer to have
-it remembered, so every `start` ends that way without asking; an answer without the `r` forgets the
-old one.
+control`, or pick it when `flight-deck start` asks where you want to work.
 
 `flight-deck control` opens one board in the terminal for every session, whatever harness runs it:
 the Air Boss on top, then a tab for all sessions, one per project, and Other. A project's tab starts

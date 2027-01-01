@@ -26,14 +26,16 @@ that needs a decision, listing it under "Needs you" instead. In order, it:
 7. lists what the changelog says to do after pulling that isn't marked done on this machine, however
    it was pulled: yours, then the Air Boss's.
 
-It ends there. While Flight Control is experimental, only `--ask` has it go on to ask how you want to
-run your sessions, on the board or in your harness; and it opens the board, or says it won't, once
-you've had it remember an answer. With no terminal to ask in, it does neither.
+Then it asks where you want to work: in one of the harnesses installed here, whose own view of its
+sessions it opens (`claude agents`, `codex agents`, `grok dashboard`), on Flight Control's board, or
+nowhere, which opens nothing. It stops asking once you have it remember an answer, and `--ask` asks
+again. With no terminal to ask in, it ends before the question.
 
 Usage:
     flight-deck start [--no-pull] [--dry-run] [--ask]
-                                                set up or resume (`flight-deck --start` too); with
-                                                --ask, it then asks whether to open Flight Control
+                                                set up or resume (`flight-deck --start` too), then
+                                                open where you want to work; with --ask, it asks
+                                                where even if it remembers an answer
     flight-deck status                          what's installed, running, drifting and behind, and
                                                 what's left to do after pulling; changes nothing
     flight-deck done <step>...                  mark a step to do after pulling as done, by the
@@ -2245,8 +2247,14 @@ def add_to_yours(file: Path, skill: str, rel: str, diff: str) -> None:
 
 # --- control ------------------------------------------------------------------------------------------
 
-BOARD, HARNESS = "board", "harness"
-"""How the user can run their sessions, as `start_in` in the machine state remembers it."""
+BOARD, NOTHING = "board", "harness"
+"""How `start` can end besides in a harness's own view, as `start_in` in the machine state remembers
+it. Opening nothing was called staying in the harness, and keeps that name there."""
+
+VIEWS = {"claude": ("Claude Code", ["claude", "agents"]), "codex": ("Codex", ["codex", "agents"]),
+         "grok": ("Grok Build", ["grok", "dashboard"])}
+"""Each harness that has a view of its sessions, by its folder in `tools/`: its name, and the command
+that opens the view."""
 
 
 def control(show: bool = False) -> int:
@@ -2258,52 +2266,106 @@ def control(show: bool = False) -> int:
     return flight_control.main(local_dir(), PUBLIC, show=show)
 
 
-def on_board(ask: bool) -> bool:
-    """Work out whether `start` ends by opening the board: only once the user opts in, by asking for
-    the question (`--ask`) or by having had it remember an answer. An answer they don't have it
-    remember replaces one it did, so the next `start` ends as if they never opted in.
+def has_view(harness: str) -> bool:
+    """@returns whether the version of a harness that's installed has the view: an older one reads
+    the view's name as a prompt, and would start a session on it."""
+    command = VIEWS[harness][1]
+    try:
+        usage = subprocess.run([*command, "--help"], capture_output=True, text=True, timeout=20,
+                               stdin=subprocess.DEVNULL).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return f"Usage: {' '.join(command)}" in usage
+
+
+def where_next(ask: bool, unread: bool = False) -> str:
+    """Work out what `start` ends by opening: what the user picks, or had it remember. An answer
+    they don't have it remember replaces one it did.
 
     @param ask: whether to ask, whatever it remembers.
+    @param unread: whether `start` just said something the user has to act on. What opens covers it,
+        so an answer it remembers waits for them to have read it.
+    @returns `BOARD`, a harness in `VIEWS`, or "" for nothing, as with no terminal to ask in.
     """
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        return False
+        return ""
     local = local_dir()
+    choices = [harness for harness, (_, command) in VIEWS.items() if shutil.which(command[0])] + [BOARD]
     remembered = machine_state(local).get("start_in")
-    if not ask and remembered not in (BOARD, HARNESS):
-        return False
-    if not ask:
-        opening = "Opening" if remembered == BOARD else "Not opening"
-        print(f"\n{opening} Flight Control, as you asked it to remember.\n"
+    if remembered == NOTHING and not ask:
+        print("\nOpening nothing, as you asked it to remember. `flight-deck start --ask` asks again.")
+        return ""
+    if remembered in choices and not ask and (remembered == BOARD or has_view(remembered)):
+        print(f"\nOpening {view_name(remembered)}, as you asked it to remember.\n"
               "`flight-deck start --ask` asks again.")
-        return remembered == BOARD
-    answer = ask_where()
+        return remembered if not unread or said_enter() else ""
+    answer = ask_where(choices)
     if not answer:
-        return False
+        return ""
     choice, remember = answer
     state = machine_state(local)
     if remember:
         state["start_in"] = choice
     if remember or state.pop("start_in", None):
         save_machine_state(local, state)
-    return choice == BOARD
+    return "" if choice == NOTHING else choice
 
 
-def ask_where() -> Optional[tuple[str, bool]]:
-    """@returns how the user wants to run their sessions, and whether to remember it; None when they
-    leave the question with Ctrl+C or Ctrl+D, which changes nothing it remembers."""
-    print("\nHow do you want to run your sessions?\n"
-          "  1  Flight Control: every session on one board, opened here\n"
-          "  2  In your harness, as usual: nothing opens")
+def view_name(choice: str) -> str:
+    """@returns what to call one of the ways `start` can end."""
+    return "Flight Control" if choice == BOARD else VIEWS[choice][0]
+
+
+def said_enter() -> bool:
+    """@returns whether the user pressed Enter, once they've read what's above, rather than leaving."""
+    try:
+        input("There's something for you above. Enter opens it, Ctrl+C doesn't: ")
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return False
+    return True
+
+
+def ask_where(choices: list[str]) -> Optional[tuple[str, bool]]:
+    """Ask the user where they want to work.
+
+    @param choices: what there is to open, in the order to list it.
+    @returns their choice, `NOTHING` included, and whether to remember it; None when they leave the
+        question with Ctrl+C or Ctrl+D, which changes nothing it remembers.
+    """
+    print("\nWhere do you want to work?")
+    for number, choice in enumerate(choices, 1):
+        what = "Claude Code's and Codex's sessions on one board (experimental)" if choice == BOARD \
+            else f"its own sessions, with `{' '.join(VIEWS[choice][1])}`"
+        print(f"  {number}  {view_name(choice):<14}  {what}")
     while True:
         try:
-            typed = input("1 or 2, with r to remember it, such as 1r (Enter is 2): ").strip().lower()
+            typed = input(f"1 to {len(choices)}, or Enter for nothing. Add r to remember it, such as "
+                          "1r: ").strip().lower()
         except (EOFError, KeyboardInterrupt):
             print()
             return None
-        answer = re.fullmatch(r"([12]?)\s*(r?)", typed)
-        if answer and (answer[1] or not answer[2]):
-            return BOARD if answer[1] == "1" else HARNESS, bool(answer[2])
-        print("Type 1 or 2, or 1r or 2r to remember it.")
+        answer = re.fullmatch(r"(\d?)\s*(r?)", typed)
+        number = int(answer[1] or 0) if answer else None
+        if number is None or number > len(choices) or answer[1] == "0":
+            print(f"Type a number from 1 to {len(choices)}, with or without r, or just Enter.")
+            continue
+        choice = choices[number - 1] if number else NOTHING
+        if choice in VIEWS and not has_view(choice):
+            print(f"This version of {view_name(choice)} has no view of its sessions: update it, or pick "
+                  "another.")
+            continue
+        return choice, bool(answer[2])
+
+
+def open_sessions(where: str) -> None:
+    """Open the board here, or a harness's own view in place of this program."""
+    if where == BOARD:
+        control()
+        return
+    command = VIEWS[where][1]
+    sys.stdout.flush()
+    os.execvp(command[0], command)
 
 
 COMMANDS = {
@@ -2413,10 +2475,13 @@ def main(argv: list[str]) -> int:
     if command == "reconcile" and not report.needs_you and not report.next_steps:
         report.done.append("no drift: nothing here is behind or shadowing upstream")
     report.print()
-    if command in {"start", "status", "sync"}:
-        print_todos(open_todos(local_dir()))
-    if command == "start" and not dry and on_board("--ask" in flags):
-        control()
+    left = open_todos(local_dir()) if command in {"start", "status", "sync"} else []
+    print_todos(left)
+    if command == "start" and not dry:
+        for_you = bool(report.needs_you) or any(todo.yours for todo in left)
+        where = where_next("--ask" in flags, unread=for_you)
+        if where:
+            open_sessions(where)
     return 1 if report.needs_you else 0
 
 

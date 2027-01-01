@@ -3027,13 +3027,13 @@ class MainTest(unittest.TestCase):
         fd.resync.assert_not_called()
         fd.sync.assert_not_called()
 
-    def test_no_command_but_control_loads_flight_control_until_the_user_opts_in(self) -> None:
-        # Arrange: a terminal, so `start` could ask.
+    def test_no_command_but_control_loads_flight_control_until_the_user_picks_it(self) -> None:
+        # Arrange: a terminal, so `start` asks, and Enter opens nothing.
         self.install_from(self.public)
         runs = [[command] for command in fd.COMMANDS if command not in ("control", "adopt")] + [["adopt", "a"]]
 
         # Act
-        with WITHOUT_FLIGHT_CONTROL, mock.patch("builtins.print"), mock.patch("builtins.input") as asked, \
+        with WITHOUT_FLIGHT_CONTROL, mock.patch("builtins.print"), mock.patch("builtins.input", return_value="") as asked, \
                 mock.patch.multiple(fd.sys, stdin=mock.Mock(), stdout=mock.Mock()), \
                 mock.patch.object(fd, "ledgers") as ledgers:
             ledgers.return_value.main.return_value = 0
@@ -3044,23 +3044,40 @@ class MainTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(set(codes), {0})
-        asked.assert_not_called()
+        asked.assert_called_once()
 
-    def test_only_a_start_that_changes_the_machine_can_end_on_the_board(self) -> None:
+    def test_only_a_start_that_changes_the_machine_ends_by_opening_something(self) -> None:
         # Arrange
         self.install_from(self.public)
         runs = [["start", "--no-pull"], ["start", "--no-pull", "--ask"], ["start", "--no-pull", "--dry-run"],
                 ["reconcile"]]
 
         # Act
-        with mock.patch.object(fd, "on_board", return_value=True) as asked, \
-                mock.patch.object(fd, "control") as opened, mock.patch("builtins.print"):
+        with mock.patch.object(fd, "where_next", return_value="codex") as asked, \
+                mock.patch.object(fd, "open_sessions") as opened, mock.patch("builtins.print"):
             for argv in runs:
                 fd.main(argv)
 
         # Assert
-        self.assertEqual(asked.call_args_list, [mock.call(False), mock.call(True)])
-        self.assertEqual(opened.call_count, 2)
+        self.assertEqual([call.args for call in asked.call_args_list], [(False,), (True,)])
+        self.assertEqual(opened.call_args_list, [mock.call("codex")] * 2)
+
+    def test_start_says_whether_it_left_the_user_something_to_read(self) -> None:
+        # Arrange
+        self.install_from(self.public)
+        step = fd.Todo("2027-01-01-0000.1", "A change", "Do it", yours=True)
+        air_boss = fd.Todo("2027-01-01-0000.2", "A change", "Do it", yours=False)
+        said = []
+
+        # Act
+        for left in ([], [air_boss], [step]):
+            with mock.patch.object(fd, "open_todos", return_value=left), mock.patch("builtins.print"), \
+                    mock.patch.object(fd, "where_next", return_value="") as asked:
+                fd.main(["start", "--no-pull"])
+            said.append(asked.call_args.kwargs["unread"])
+
+        # Assert
+        self.assertEqual(said, [False, False, True])
 
     def test_the_installed_checkout_runs_as_before(self) -> None:
         # Arrange
@@ -3104,119 +3121,181 @@ class MainTest(unittest.TestCase):
         self.assertEqual(found, self.public.resolve().parent / "dotfiles-private")
 
 
-class StartInTest(unittest.TestCase):
-    """How `start` ends: as it always did, until the user asks to choose how to run their sessions or
-    has it remember an answer."""
+class WhereNextTest(unittest.TestCase):
+    """How `start` ends: it asks where the user wants to work, unless it remembers, and opens that."""
+
+    HELP = {"claude": "Usage: claude agents [options]", "codex": "Usage: codex agents [OPTIONS]",
+            "grok": "Open the view\n\nUsage: grok dashboard [OPTIONS]"}
 
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.local = Path(self.tmp.name)
         (self.local / "state").mkdir()
         mock.patch.dict(os.environ, {"AGENTS_LOCAL": str(self.local)}).start()
-        self.terminal = mock.patch.multiple(fd.sys, stdin=mock.Mock(), stdout=mock.Mock()).start()
+        mock.patch.multiple(fd.sys, stdin=mock.Mock(), stdout=mock.Mock()).start()
         self.printed = mock.patch("builtins.print").start()
+        self.installed = dict(self.HELP)
+        mock.patch.object(fd.shutil, "which", lambda command: self.installed.get(command)).start()
+        mock.patch.object(fd.subprocess, "run", self.help).start()
         fd.save_machine_state(self.local, {"seen_config_keys": ["a"]})
 
     def tearDown(self) -> None:
         mock.patch.stopall()
         self.tmp.cleanup()
 
-    def start(self, *typed, ask: bool = False) -> bool:
-        """@returns whether `start` ends on the board, with these lines typed at its question."""
+    def help(self, command, **_):
+        self.assertEqual(command[-1], "--help")
+        return subprocess.CompletedProcess(command, 0, self.installed[command[0]], "")
+
+    def start(self, *typed, ask: bool = False, unread: bool = False) -> str:
+        """@returns what `start` opens, with these lines typed at its questions."""
         with mock.patch("builtins.input", side_effect=typed) as self.asked:
-            return fd.on_board(ask)
+            return fd.where_next(ask, unread)
 
     def said(self) -> str:
         return "\n".join(str(call.args[0]) for call in self.printed.call_args_list if call.args)
 
-    def test_it_asks_nothing_and_says_nothing_unless_told_to(self) -> None:
+    def remembered(self) -> Optional[str]:
+        return fd.machine_state(self.local).get("start_in")
+
+    def test_it_opens_the_one_picked_and_asks_again_next_time(self) -> None:
         # Act
-        opened = self.start()
+        opened = [self.start(typed) for typed in ("1", "2", "3", "4", "")]
 
         # Assert
-        self.assertFalse(opened)
-        self.asked.assert_not_called()
-        self.printed.assert_not_called()
-
-    def test_told_to_ask_it_remembers_only_an_answer_that_says_so(self) -> None:
-        # Arrange
-        runs = [("1",), ("2",), ("",)]
-
-        # Act
-        opened = [self.start(*typed, ask=True) for typed in runs]
-
-        # Assert
-        self.assertEqual(opened, [True, False, False])
+        self.assertEqual(opened, ["claude", "codex", "grok", fd.BOARD, ""])
         self.assertEqual(fd.machine_state(self.local), {"seen_config_keys": ["a"]})
 
+    def test_it_lists_only_the_harnesses_installed_and_the_board(self) -> None:
+        # Arrange
+        del self.installed["claude"], self.installed["grok"]
+
+        # Act
+        opened = [self.start(typed) for typed in ("1", "2")]
+
+        # Assert
+        self.assertEqual(opened, ["codex", fd.BOARD])
+        self.assertNotIn("claude agents", self.said())
+        self.assertNotIn("grok dashboard", self.said())
+
     def test_a_remembered_answer_isnt_asked_for_and_says_how_to_be_asked_again(self) -> None:
+        for typed, where, name in (("2r", "codex", "Codex"), ("4 R", fd.BOARD, "Flight Control")):
+            with self.subTest(where):
+                # Arrange
+                self.start(typed, ask=True)
+
+                # Act
+                opened = self.start()
+
+                # Assert
+                self.assertEqual(opened, where)
+                self.asked.assert_not_called()
+                self.assertIn(f"Opening {name}, as you asked it to remember.\n"
+                              "`flight-deck start --ask` asks again.", self.said())
+
+    def test_opening_nothing_is_remembered_too(self) -> None:
         # Arrange
-        self.start("1r", ask=True)
+        self.start("r")
 
         # Act
-        opened = self.start()
+        opened = self.start(unread=True)
 
         # Assert
-        self.assertTrue(opened)
+        self.assertEqual(opened, "")
         self.asked.assert_not_called()
-        self.assertIn("Opening Flight Control, as you asked it to remember.\n`flight-deck start --ask` asks again.",
-                      self.said())
+        self.assertEqual(self.remembered(), "harness")  # as versions before the picker wrote it
 
-    def test_staying_in_the_harness_is_remembered_too(self) -> None:
+    def test_a_remembered_answer_waits_while_there_is_something_to_read(self) -> None:
         # Arrange
-        self.start("2 R", ask=True)
+        self.start("1r")
 
         # Act
-        opened = self.start()
+        opened = [self.start(typed, unread=True) for typed in ("", KeyboardInterrupt, EOFError)]
 
         # Assert
-        self.assertFalse(opened)
-        self.assertIn("Not opening Flight Control, as you asked it to remember.", self.said())
+        self.assertEqual(opened, ["claude", "", ""])
+        self.assertEqual(self.remembered(), "claude")
+
+    def test_a_remembered_harness_thats_gone_is_asked_about(self) -> None:
+        for gone in ("uninstalled", "without the view"):
+            with self.subTest(gone):
+                # Arrange
+                self.installed = dict(self.HELP)
+                self.start("3r", ask=True)
+                if gone == "uninstalled":
+                    del self.installed["grok"]
+                else:
+                    self.installed["grok"] = "Usage: grok [OPTIONS] [PROMPT]"
+
+                # Act
+                opened = self.start("1")
+
+                # Assert
+                self.assertEqual(opened, "claude")
+
+    def test_a_version_without_the_view_isnt_opened(self) -> None:
+        # Arrange: it would read `agents` as a prompt
+        self.installed["codex"] = "Usage: codex [OPTIONS] [PROMPT]"
+
+        # Act
+        opened = self.start("2", "2r", "1")
+
+        # Assert
+        self.assertEqual(opened, "claude")
+        self.assertEqual(self.said().count("This version of Codex has no view of its sessions"), 2)
+        self.assertIsNone(self.remembered())
 
     def test_asked_again_an_answer_not_remembered_forgets_the_old_one(self) -> None:
         # Arrange
-        self.start("1r", ask=True)
+        self.start("4r")
 
         # Act
-        opened = self.start("2", ask=True)
+        opened = self.start("1", ask=True)
 
         # Assert
-        self.assertFalse(opened)
+        self.assertEqual(opened, "claude")
         self.assertEqual(fd.machine_state(self.local), {"seen_config_keys": ["a"]})
 
     def test_leaving_the_question_opens_nothing_and_keeps_what_it_remembers(self) -> None:
         # Arrange
-        self.start("1r", ask=True)
+        self.start("4r")
 
         # Act
         opened = [self.start(KeyboardInterrupt, ask=True), self.start(EOFError, ask=True)]
 
         # Assert
-        self.assertEqual(opened, [False, False])
-        self.assertEqual(fd.machine_state(self.local)["start_in"], fd.BOARD)
+        self.assertEqual(opened, ["", ""])
+        self.assertEqual(self.remembered(), fd.BOARD)
 
     def test_anything_else_typed_is_asked_again(self) -> None:
-        # Arrange
-        typed = ("yes", "r", "3", "1")
-
         # Act
-        opened = self.start(*typed, ask=True)
+        opened = self.start("yes", "0", "5", "r1", "²", "1")
 
         # Assert
-        self.assertTrue(opened)
-        self.assertEqual(self.said().count("Type 1 or 2, or 1r or 2r to remember it."), 3)
+        self.assertEqual(opened, "claude")
+        self.assertEqual(self.said().count("Type a number from 1 to 4"), 5)
 
-    def test_with_no_terminal_it_neither_asks_nor_opens_the_board(self) -> None:
+    def test_with_no_terminal_it_neither_asks_nor_opens_anything(self) -> None:
         # Arrange
-        self.start("1r", ask=True)
+        self.start("1r")
         fd.sys.stdin.isatty.return_value = False
 
         # Act
         opened = [self.start(), self.start(ask=True)]
 
         # Assert
-        self.assertEqual(opened, [False, False])
+        self.assertEqual(opened, ["", ""])
         self.asked.assert_not_called()
+
+    def test_a_harness_takes_this_programs_place_and_the_board_doesnt(self) -> None:
+        # Act
+        with mock.patch.object(fd.os, "execvp") as became, mock.patch.object(fd, "control") as board:
+            fd.open_sessions("grok")
+            fd.open_sessions(fd.BOARD)
+
+        # Assert
+        became.assert_called_once_with("grok", ["grok", "dashboard"])
+        board.assert_called_once_with()
 
 
 class HarnessesTest(unittest.TestCase):
