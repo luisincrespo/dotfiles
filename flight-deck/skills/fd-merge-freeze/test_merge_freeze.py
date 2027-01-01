@@ -4,6 +4,7 @@
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -260,6 +261,35 @@ class MergeCallsTest(unittest.TestCase):
         self.assertEqual(call.cwd, "/repo")
         self.assertEqual(call.lookup, ["gh", "pr", "view", "12", "--json", "url,baseRefName"])
 
+    def test_a_comment_hides_nothing_after_it(self):
+        for command in ("# merge the PR\ngh pr merge 5", "gh pr view 5 # look first\ngh pr merge 5",
+                        "# don't wait \\\ngh pr merge 5", "ls; # \"now\n  gh pr merge 5",
+                        "echo a#b && gh pr merge 5", "echo '# no' \"# no\" \\# no; gh pr merge 5"):
+            with self.subTest(command):
+                # Act
+                calls = guard.merge_calls(command, "/repo")
+
+                # Assert
+                self.assertEqual([call.shown for call in calls], ["gh pr merge 5"])
+
+    def test_a_merge_in_a_comment_isnt_one(self):
+        for command in ("# gh pr merge 5\nls", "ls # then gh pr merge 5", "ls;#gh pr merge 5"):
+            with self.subTest(command):
+                # Act
+                calls = guard.merge_calls(command, "/repo")
+
+                # Assert
+                self.assertEqual(calls, [])
+
+    def test_a_merge_under_a_time_limit_is_found(self):
+        for limit in ("timeout 60", "timeout -k 5 -s INT 60", "gtimeout --signal=INT 1m"):
+            with self.subTest(limit):
+                # Act
+                [call] = guard.merge_calls(f"{limit} gh pr merge 5", "/repo")
+
+                # Assert
+                self.assertEqual(call.shown, "gh pr merge 5")
+
     def test_redirection_isnt_read_as_the_pr(self):
         # Arrange
         command = "gh pr merge --squash 2>&1"
@@ -440,14 +470,17 @@ class MergeCallsTest(unittest.TestCase):
     def test_graphql_mutation_in_a_file_is_found(self):
         # Arrange
         folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
         Path(folder, "merge.graphql").write_text("mutation($id:ID!){mergePullRequest(input:{})}")
-        command = "gh api graphql -F query=@merge.graphql -f id=PR_1"
+        for sends in ("-F query=@merge.graphql", "-Fquery=@merge.graphql", "--field=query=@merge.graphql",
+                      '--field "query=@merge.graphql"', "--input merge.graphql", "--input=merge.graphql",
+                      f"--input {folder}/merge.graphql"):
+            with self.subTest(sends):
+                # Act
+                [call] = guard.merge_calls(f"gh api {sends} graphql -f id=PR_1", folder)
 
-        # Act
-        [call] = guard.merge_calls(command, folder)
-
-        # Assert
-        self.assertIsNone(call.lookup)
+                # Assert
+                self.assertIsNone(call.lookup)
 
     def test_graphql_read_isnt_a_merge(self):
         # Arrange
@@ -1984,6 +2017,9 @@ class DialectTest(unittest.TestCase):
         # An earlier `cd` may have moved the shell, and the payload doesn't say. What the command
         # names isn't enough: a relative folder or file, or a GitLab project without its host.
         for command in ("gh pr merge 5", "cd app && gh pr merge 5", "gh pr merge 5 -R acme-org/other",
+                        "cd /free && gh pr merge 5", "pushd /free && popd && gh pr merge 5",
+                        "cd /free && gh api graphql --field=query=@merge.graphql",
+                        "gh api graphql -F query=@/tmp/not-written-yet.graphql",
                         "glab api -X PUT projects/12/merge_requests/5/merge",
                         "gh api graphql -F query=@merge.graphql", "gh api --input merge.json graphql",
                         'gh api graphql -F query="@merge.graphql"',
@@ -2013,19 +2049,6 @@ class DialectTest(unittest.TestCase):
 
                 # Assert
                 self.assertEqual(answer, {})
-
-    def test_a_cd_to_an_absolute_folder_settles_an_unknown_one(self):
-        for folder, held in (("/frozen", True), ("/free", False)):
-            with self.subTest(folder):
-                # Arrange
-                merge = {"command": f"cd {folder} && gh pr merge 5"}
-
-                # Act
-                answer, looked_from = self.merge_in_grok(**merge)
-
-                # Assert
-                self.assertEqual(looked_from, [folder])
-                self.assertEqual("permissionDecisionReason" in answer, held)
 
     def test_an_unknown_folder_holds_a_push_when_a_freeze_holds_pushes(self):
         # Arrange

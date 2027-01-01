@@ -14,11 +14,11 @@ frozen repo. A command that does none of these always goes through.
 
 What it can't see: a program or script that merges, pushes or reruns by itself; a push an
 `insteadOf` rule sends elsewhere, or one to a fork whose PR runs CI in a frozen repo; a submodule a
-push recurses into; a `cd` the shell skips (`false && cd`); a variable an earlier command exported
-(`GH_REPO`), where the harness keeps one shell for the session; and how the remote resolves a push's
-destination, as to a ref only it has (a tag named like a cleared branch) or through a symbolic ref
-there. It reads what a command does from its words, so an odd one (an option given twice) can
-mislead it.
+push recurses into; a `cd` the shell skips (`false && cd`), or `env -C`; a GraphQL body piped in from
+a file; a variable an earlier command exported (`GH_REPO`), where the harness keeps one shell for the
+session; and how the remote resolves a push's destination, as to a ref only it has (a tag named like
+a cleared branch) or through a symbolic ref there. It reads what a command does from its words, so an
+odd one (an option given twice) can mislead it.
 """
 
 import json
@@ -47,7 +47,7 @@ _REDIRECTION = re.compile(r"(?<=\s)\d*(?:&>>?|>>?|<<?|>&|<&)\s*&?[^\s;&|()]+")
 _SEPARATOR = re.compile(r"^[;&|()]+$")
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _WRAPPERS = {"env", "command", "exec", "time", "nohup", "if", "then", "else", "elif", "do",
-             "while", "until", "!", "{"}
+             "while", "until", "!", "{", "timeout", "gtimeout"}
 """Words that run the command after them, shell keywords included."""
 _GITHUB_MERGE_PATH = re.compile(r"^/?repos/(.+)/pulls/([^/]+)/merge(?:-async)?/?(?:\?.*)?$")
 _GITLAB_MERGE_PATH = re.compile(r"^/?projects/(.+)/merge_requests/([^/]+)/merge/?(?:\?.*)?$")
@@ -61,6 +61,9 @@ _GRAPHQL_HOLDS = {
 """The GraphQL mutations a hold covers, by hold. None names its repo in a way this can read."""
 _SHELLS = {"bash", "sh", "zsh", "dash"}
 _GRAPHQL_MERGE = re.compile(r"\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest)\s*\(")
+_QUOTED_OR_COMMENT = re.compile(
+    r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])#[^\n]*""", re.S)
+"""What a `#` can be in, quoted text or an escape, and a comment, which opens where a word would."""
 _FILE_FIELD = re.compile(r"^[^=]*=@(.+)$")
 _LOOKS_LIKE_MERGE = re.compile(
     r"\bgh\s+pr\s+merge\b|\bglab\s+mr\s+merge\b|/pulls/\d+/merge|/merge_requests/\d+/merge\b"
@@ -132,7 +135,8 @@ _SOURCE_REFS = ("refs/{}", "refs/tags/{}", "refs/heads/{}", "refs/remotes/{}",
 """Where git looks for a refspec's source given by a short name, as `upstream/fix`."""
 _SHELL_PATTERN = re.compile(r"[{*?\[]")
 """A character that lets the shell expand a word into others: a brace, or a glob's."""
-_WRAPPER_VALUES = {"-u", "--unset", "-C", "--chdir", "-S", "--split-string", "-a"}
+_WRAPPER_VALUES = {"-u", "--unset", "-C", "--chdir", "-S", "--split-string", "-a", "-k",
+                   "--kill-after", "-s", "--signal"}
 """Options of a wrapper like `env` that take a value, so the value isn't read as the command."""
 
 
@@ -299,16 +303,16 @@ def graphql_text(args: list[str], cwd: Optional[str], command: str) -> Optional[
     @param args: the arguments after `api`.
     @param cwd: where it runs, or None when that isn't known.
     @param command: the whole command line.
-    @returns that text, joined, or None when it sends a file that can't be found without `cwd`.
+    @returns that text, joined, or None when it sends a file and `cwd` isn't known.
     """
-    paths = [m.group(1) for m in map(_FILE_FIELD.match, args) if m]
-    paths += [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == "--input"]
-    paths += [arg.split("=", 1)[1] for arg in args if arg.startswith("--input=")]
+    given = [(name, value) for name, value in option_pairs(args, _API_VALUES) if name]
+    fields = [_FILE_FIELD.match(value) for _, value in given]
+    paths = [m.group(1) for m in fields if m] + [value for name, value in given if name == "--input"]
+    if cwd is None:
+        return None if paths else command
     texts = [command]
-    for path in map(os.path.expanduser, paths):
-        if cwd is None and not os.path.isabs(path):
-            return None
-        file = Path(cwd or os.sep, path)
+    for path in paths:
+        file = Path(cwd, os.path.expanduser(path))
         if not file.is_file():  # a pipe would block the hook
             continue
         try:
@@ -611,17 +615,20 @@ def long_option(name: str) -> str:
 def segments(command: str) -> list[Union[list[str], str]]:
     """Split a shell command into the simple commands it runs, as words, and its subshells.
 
-    Heredoc bodies and redirections are dropped first: a body is text, not commands, and a
-    redirection's `2` would read as a PR number.
+    Heredoc bodies, comments and redirections are dropped first: the first two are text, not
+    commands, and a redirection's `2` would read as a PR number.
 
     @param command: the command line.
     @returns each simple command's words, and `(` or `)` where a subshell opens or closes, in order.
     @raises ValueError: when the command's quoting doesn't parse.
     """
-    text = _HEREDOC_BODY.sub(r"\3", command).replace("\\\n", "")  # a `\` line continuation joins
+    text = _HEREDOC_BODY.sub(r"\3", command)
+    text = _QUOTED_OR_COMMENT.sub(lambda m: "" if m[0].startswith("#") else m[0], text)
+    text = text.replace("\\\n", "")  # a `\` line continuation joins
     text = _REDIRECTION.sub(" ", " " + text.replace("\n", " ; "))
     lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
+    lexer.commenters = ""  # its own reading of `#` would drop the rest of the joined lines
     found: list[Union[list[str], str]] = [[]]
     for token in lexer:
         if _SEPARATOR.match(token):
@@ -637,7 +644,8 @@ def simple_commands(command: str, cwd: Optional[str]) -> list[SimpleCommand]:
 
     @param command: the command line.
     @param cwd: the directory it starts in; a `cd` in the command moves the commands after it. None
-        when it isn't known, and then only a `cd` to an absolute path settles it.
+        when it isn't known, and then a `cd` doesn't settle it: one in a pipe or the background, or
+        that a `popd` undoes, would leave the commands after it somewhere else.
     @returns the commands, in order.
     @raises ValueError: when the command's quoting doesn't parse.
     """
@@ -663,6 +671,8 @@ def simple_commands(command: str, cwd: Optional[str]) -> list[SimpleCommand]:
                 words = []
             while words and words[0].startswith("-"):  # the wrapper's own options, `--` included
                 words = words[2 if words[0] in _WRAPPER_VALUES else 1:]
+            if wrapper.endswith("timeout"):  # how long it waits
+                words = words[1:]
         if not words:
             continue
         program = os.path.basename(words[0])
@@ -671,8 +681,7 @@ def simple_commands(command: str, cwd: Optional[str]) -> list[SimpleCommand]:
             continue
         if program in {"cd", "pushd"}:
             target = os.path.expandvars(os.path.expanduser(words[1] if len(words) > 1 else "~"))
-            if cwd is not None or os.path.isabs(target):
-                cwd = os.path.normpath(os.path.join(cwd or os.sep, target))
+            cwd = cwd and os.path.normpath(os.path.join(cwd, target))
             continue
         script = shell_script(words)
         if script is not None:  # what `bash -c` or `eval` runs is commands too
