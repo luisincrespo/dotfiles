@@ -13,7 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from session_ops import CloudSessions, CloudSetup, Outcome, Session, Sessions, Strip, locked
+from session_ops import (CloudSessions, CloudSetup, Outcome, Sessions, Strip, as_listed_now,  # noqa: F401
+                         locked, stop_unless_changed, write_handoff)
 
 from .deck import Deck, Owner, Project, Row, session_name
 from .terminal import Watched
@@ -336,12 +337,6 @@ def move_problem(strip: Strip, local: Sessions, cloud: CloudSessions,
     return branch, ""
 
 
-def as_listed_now(strip: Strip, local: Sessions) -> Optional[Strip]:
-    """@returns a session as its harness lists it now, not as the board last saw it; None when it's
-    no longer listed."""
-    return next((s for s in local.strips() or [] if s.id == strip.id), None)
-
-
 def main_checkout(folder: Optional[Path]) -> Optional[Path]:
     """@returns the checkout a worktree was made from, which outlives it; the folder itself when it
     isn't in one."""
@@ -352,22 +347,6 @@ def main_checkout(folder: Optional[Path]) -> Optional[Path]:
     # A bare repo, and a submodule's, name a folder of git's own, with no files checked out in it.
     main = Path(first.removeprefix("worktree "))
     return main if run_git(["rev-parse", "--is-inside-work-tree"], main) == "true" else folder
-
-
-def write_handoff(command: list[str], folder: Optional[Path], run: Callable = subprocess.run) -> Outcome:
-    """Ask a copy of a session for its handoff note. @returns the note, or why there's none."""
-    try:
-        done = run(command, cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=600)
-    except subprocess.TimeoutExpired:
-        return Outcome(False, "it took over 10 minutes")
-    except (OSError, subprocess.SubprocessError) as error:
-        return Outcome(False, str(error))
-    note = (done.stdout or "").strip()
-    if done.returncode == 0 and note:
-        return Outcome(True, note)
-    said = ((done.stderr or "").strip() or note).splitlines()
-    return Outcome(False, said[-1] if said else "it wrote nothing" if done.returncode == 0 else
-                   f"exit code {done.returncode}")
 
 
 def moved_prompt(name: str, branch: str, note: str) -> str:
@@ -382,19 +361,7 @@ def stop_moved(local: Sessions, strip: Strip, id: str) -> str:
     @param strip: the session as it was when its handoff was checked.
     @returns what to tell the user.
     """
-    try:
-        now = as_listed_now(strip, local)
-        if not now:
-            outcome = Outcome(False, "it's no longer listed")
-        elif now.mid_turn:
-            outcome = Outcome(False, "it's in the middle of a turn")
-        elif now.updated != strip.updated:
-            outcome = Outcome(False, "it went on working after its handoff")
-        else:
-            outcome = local.stop(Session(now.name, now.id, now.session_id, now.cwd or Path.home(), running=True,
-                                         busy=False, pinned=False))
-    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
-        outcome = Outcome(False, str(error))
+    outcome = stop_unless_changed(local, strip)
     if outcome.done:
         return f"{strip.name} moved to the cloud, as {id}, and stopped here: claude --resume opens it again"
     return f"{strip.name} is in the cloud, as {id}, but didn't stop here: {outcome.says.split(': ', 1)[-1]}"

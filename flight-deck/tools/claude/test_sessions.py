@@ -381,19 +381,85 @@ class StripsTest(HarnessTest):
         # Assert
         self.assertEqual(command, ["claude", "attach", "aaaa1111"])
 
-    def test_a_copy_of_a_background_session_writes_its_handoff_and_one_in_a_tab_cant(self) -> None:
+    def test_a_copy_of_a_session_writes_its_handoff_and_isnt_kept(self) -> None:
         # Arrange
         self.job("aaaa1111", "area-lead", self.folder, state="working")
-        tab = {"kind": "interactive", "sessionId": "1234-abcd", "name": "in-a-tab", "cwd": "/elsewhere",
-               "status": "busy", "pid": 9}
-        harness = self.harness(FakeClaude([row("aaaa1111", "area-lead"), tab]))
-        background, in_a_tab = sorted(harness.strips(), key=lambda strip: strip.openable, reverse=True)
+        harness = self.harness(FakeClaude([row("aaaa1111", "area-lead")]))
+        [strip] = harness.strips()
 
         # Act
-        commands = (harness.handoff_command(background, "Write it"), harness.handoff_command(in_a_tab, "Write it"))
+        command = harness.handoff_command(strip, "Write it")
 
         # Assert
-        self.assertEqual(commands, (["claude", "-p", "--resume", "aaaa1111-0000", "--fork-session", "Write it"], None))
+        self.assertEqual(command, ["claude", "-p", "--resume", "aaaa1111-0000", "--fork-session",
+                                   "--no-session-persistence", "Write it"])
+
+    def transcript(self, session: str, *records: dict, folder: str = "-work-app", at: float = 1000) -> Path:
+        """Write a session's transcript, last changed at a time. @returns it."""
+        log = self.home / ".claude" / "projects" / folder / f"{session}.jsonl"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text("".join(json.dumps(record) + "\n" for record in records))
+        os.utime(log, (at, at))
+        return log
+
+    def asked(self, **extra) -> dict:
+        return {"type": "user", "cwd": str(self.folder), "entrypoint": "cli", "isSidechain": False, **extra}
+
+    def test_every_session_the_user_opened_can_be_carried_on_closed_ones_too(self) -> None:
+        # Arrange
+        self.job("aaaa1111", "area-lead", self.folder, state="blocked", tempo="blocked")
+        tab = {"kind": "interactive", "sessionId": "in-a-tab", "name": "tidy-up", "cwd": str(self.folder),
+               "status": "busy", "pid": 9}
+        claude = FakeClaude([row("aaaa1111", "area-lead", cwd=str(self.folder)), tab])
+        named = self.transcript("closed", {"type": "ai-title", "aiTitle": "Made up"}, self.asked(),
+                                {"type": "custom-title", "customTitle": "first name"},
+                                {"type": "custom-title", "customTitle": "fix-login"}, at=4000)
+        self.transcript("aaaa1111-0000", self.asked(), at=3000)
+        self.transcript("in-a-tab", self.asked(), at=2000)
+        self.transcript("untitled", self.asked(), {"type": "last-prompt", "lastPrompt": "Fix it"}, at=1500)
+        self.transcript("script", self.asked(entrypoint="sdk-cli"))
+        self.transcript("never-asked", {"type": "mode", "cwd": str(self.folder)})
+        self.transcript("subagent", self.asked(isSidechain=True))
+        self.transcript("before", self.asked(), at=10)
+
+        # Act
+        found = list(self.harness(claude).recent(100))
+
+        # Assert
+        self.assertEqual([(strip.name, strip.id, strip.session_id, strip.updated, strip.status, strip.openable,
+                           strip.mid_turn) for strip in found],
+                         [("fix-login", "closed", "closed", 4000, "done", True, False),
+                          ("area-lead", "aaaa1111", "aaaa1111-0000", 3000, "needs you", True, False),
+                          ("tidy-up", "in-a-tab", "in-a-tab", 2000, "working", False, True),
+                          ("Fix it", "untitled", "untitled", 1500, "done", True, False)])
+        self.assertEqual((found[0].log, found[0].cwd), (named, self.folder))
+
+    def test_a_session_is_carried_on_in_the_worktree_it_moved_to(self) -> None:
+        # Arrange
+        worktree, inside = self.home / "trees" / "fix", self.folder / "src"
+        for folder in (worktree / ".git", self.folder / ".git", inside, worktree / "src"):
+            folder.mkdir(parents=True)
+        self.transcript("moved", self.asked(), self.asked(cwd=str(worktree / "src")), at=2000)
+        self.transcript("stayed", self.asked(cwd=str(inside)), self.asked())
+
+        # Act
+        found = list(self.harness(FakeClaude([])).recent(100))
+
+        # Assert
+        self.assertEqual([(strip.cwd, strip.workplace) for strip in found],
+                         [(self.folder, worktree), (inside, inside)])
+
+    def test_sessions_are_still_found_when_claude_lists_none_but_may_be_open(self) -> None:
+        # Arrange
+        claude = FakeClaude([])
+        claude.fail = True
+        self.transcript("closed", self.asked(), {"type": "last-prompt", "lastPrompt": "Fix it"})
+
+        # Act
+        found = list(self.harness(claude).recent(100))
+
+        # Assert
+        self.assertEqual([(strip.name, strip.status) for strip in found], [("Fix it", "unknown")])
 
     def test_a_session_listed_without_its_id_has_its_jobs(self) -> None:
         # Arrange
@@ -406,7 +472,7 @@ class StripsTest(HarnessTest):
         command = harness.handoff_command(strip, "Write it")
 
         # Assert
-        self.assertEqual(command, ["claude", "-p", "--resume", "aaaa1111-0000", "--fork-session", "Write it"])
+        self.assertEqual(command[:4], ["claude", "-p", "--resume", "aaaa1111-0000"])
 
     def test_a_skill_runs_as_its_slash_command(self) -> None:
         # Arrange

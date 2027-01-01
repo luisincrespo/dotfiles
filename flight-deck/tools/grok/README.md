@@ -64,8 +64,11 @@ In both, a hook that fails any other way lets the command run, so `fd-pr-merge` 
   conversation, so a skill that paces itself runs one cycle at a time. Its `monitor` tool does wake
   the session. The app has none locally; its automations run cloud agents on a schedule or an event.
 - **Listing and messaging sessions**: `grok sessions list --all` lists them, and `grok dashboard`
-  shows and answers them on a board of its own. Nothing wires either into Flight Control yet, nor
-  the cloud agents, which need an API key (`GET /v0/agents`, `POST /v0/agents/{id}/followup`).
+  shows and answers them on a board of its own, which `flight-deck start` opens. `start` also carries
+  a session on from here in another harness, or from another one here, as `sessions.py` does it:
+  Grok doesn't say which sessions are open in a window, nor stops one from outside, so closing the
+  old one is yours. Nothing wires them into Flight Control yet, nor the cloud agents, which need an
+  API key (`GET /v0/agents`, `POST /v0/agents/{id}/followup`).
 - **What its sessions cost**: `fd-usage-insights` doesn't read them.
 
 ## Cloud agents

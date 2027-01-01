@@ -91,6 +91,77 @@ class HarnessTest(unittest.TestCase):
         harness.key = "codex"
         return harness
 
+    def log(self, n: int, *records: dict, at: float = 1000, copied: dict = None, **header) -> str:
+        """Write a session's log, last changed at a time, opening with the copied header if given.
+        @returns its id."""
+        id = f"01a2d28b-0000-7000-8000-{n:012}"
+        own = {"type": "session_meta", "payload": {"id": id, "cwd": str(self.home), "source": "cli", **header}}
+        records = (own, *records) if not copied else (copied, own, *records)
+        file = self.home / ".codex" / "sessions" / "2027" / "01" / "01" / f"rollout-2027-01-01T10-00-00-{id}.jsonl"
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("".join(json.dumps(record) + "\n" for record in records))
+        os.utime(file, (at, at))
+        return id
+
+    @staticmethod
+    def message(text: str) -> dict:
+        return {"type": "response_item", "payload": {"type": "message", "role": "user",
+                                                     "content": [{"type": "input_text", "text": text}]}}
+
+    def test_every_session_the_user_opened_can_be_carried_on_with_or_without_the_daemon(self) -> None:
+        # Arrange
+        asked = self.message("Fix the login")
+        named = self.log(1, asked, at=5000)
+        running = self.log(2, asked, at=4000)
+        unnamed = self.log(3, self.message("<environment_context>x"), self.message("# AGENTS.md instructions"), asked,
+                           at=3000)
+        self.log(4, asked, source="exec")
+        self.log(5, asked, source={"subagent": "review"})
+        self.log(6)
+        self.log(7, asked, at=10)
+        (self.home / ".codex" / "session_index.jsonl").write_text(
+            f'{{"id": "{named}", "thread_name": "old name"}}\nnot json\n{{"id": "{named}", "thread_name": "fix-login"}}\n')
+        daemon = FakeDaemon([thread(running, {"type": "active", "activeFlags": []}, name="running")])
+
+        # Act
+        found, without = (list(self.harness(each).recent(100)) for each in (daemon, FakeDaemon([])))
+
+        # Assert
+        self.assertEqual([(strip.id, strip.name, strip.status, strip.updated, strip.mid_turn) for strip in found],
+                         [(named, "fix-login", "unknown", 5000, False), (running, "running", "working", 4000, True),
+                          (unnamed, "Fix the login", "unknown", 3000, False)])
+        self.assertEqual([(strip.id, strip.status) for strip in without],
+                         [(id, "unknown") for id in (named, running, unnamed)])
+        self.assertEqual(found[0].log.stem[-36:], named)
+
+    def test_a_forks_log_is_read_by_its_own_header_and_the_folder_of_its_last_turn(self) -> None:
+        # Arrange
+        worktree, repo = self.home / "tree", self.home / "repo"
+        for folder in (worktree, repo):
+            (folder / ".git").mkdir(parents=True)
+        parents = {"type": "session_meta", "payload": {"id": "another", "cwd": "/elsewhere", "source": "exec"}}
+        turn = {"type": "turn_context", "payload": {"cwd": str(worktree)}}
+        self.log(1, self.message("Fix it"), turn, copied=parents, cwd=str(repo))
+
+        # Act
+        [strip] = self.harness(FakeDaemon([])).recent(100)
+
+        # Assert
+        self.assertEqual((strip.cwd, strip.workplace), (repo, worktree))
+
+    def test_a_copy_that_can_only_read_writes_the_brief_and_isnt_kept(self) -> None:
+        # Arrange
+        id = self.log(1, self.message("Fix it"))
+        harness = self.harness(FakeDaemon([]))
+        [strip] = harness.recent(100)
+
+        # Act
+        command = harness.handoff_command(strip, "Write it")
+
+        # Assert
+        self.assertEqual(command, ["codex", "exec", "--skip-git-repo-check", "--sandbox", "read-only", "fork",
+                                   "--ephemeral", id, "Write it"])
+
     def test_each_thread_shows_what_its_status_says_it_is_doing(self) -> None:
         # Arrange
         daemon = FakeDaemon([

@@ -18,6 +18,12 @@ it: `state` "blocked" when its turn ended on a question, which is in `needsAsk`;
 while the turn waits for an approval, which `needs` names and the listing's `status` "waiting" says
 too. `updatedAt` stays as it is between turns (seen on 2.1.358). The listing also has the
 interactive sessions, each open in a terminal of its own, which `claude attach` can't reach.
+
+A session's conversation is its transcript, `~/.claude/projects/<folder>/<session id>.jsonl`, whose
+folder is named for the one it started in: `claude --resume` finds it only from there. Each record
+says the folder it was written in (`cwd`) and how the session was run (`entrypoint`: "cli", or
+"sdk-cli" for `claude -p`). The name the user gave it is a `custom-title` record, the one Claude
+Code made up an `ai-title`, and its last prompt a `last-prompt`. Seen on 2.1.358.
 """
 
 import json
@@ -25,15 +31,16 @@ import os
 import re
 import subprocess
 import sys
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Iterator, Optional
 
 _TOOLS = Path(__file__).resolve().parent.parent
 if str(_TOOLS) not in sys.path:
     sys.path.insert(0, str(_TOOLS))
-from session_ops import (DONE, IDLE, NEEDS_YOU, WORKING, Outcome, Session, Sessions,  # noqa: E402
-                         Strip)
+from session_ops import (DONE, IDLE, NEEDS_YOU, UNKNOWN, WORKING, Outcome, Session, Sessions,  # noqa: E402
+                         Strip, changed_since, log_ends, moved_to)
 
 COMMAND = "claude"
 """The command that says Claude Code is installed."""
@@ -75,6 +82,8 @@ class Harness(Sessions):
     """Claude Code's background sessions."""
 
     harness = "Claude Code"
+    folders = (".claude",)
+    view_command = ("claude", "agents")
 
     def __init__(self, home: Optional[Path] = None, claude: Runner = run_claude,
                  program_files: ProgramFiles = lsof_program_files) -> None:
@@ -174,10 +183,38 @@ class Harness(Sessions):
         return f"/{skill} {request}".strip()
 
     def handoff_command(self, strip: Strip, request: str) -> Optional["list[str]"]:
-        """A copy, `--fork-session`, so the session itself is neither interrupted nor changed."""
-        if not strip.openable or not strip.session_id:
+        """A copy, `--fork-session`, so the session itself is neither interrupted nor changed, and one
+        that isn't kept."""
+        if not strip.session_id:
             return None
-        return ["claude", "-p", "--resume", strip.session_id, "--fork-session", request]
+        return ["claude", "-p", "--resume", strip.session_id, "--fork-session", "--no-session-persistence", request]
+
+    def recent(self, since: float) -> "Iterator[Strip]":
+        listed, unlisted = {}, DONE
+        try:  # one in a terminal of its own is listed by its session id
+            listed = {strip.session_id or strip.id: strip for strip in self.strips() or []}
+        except (RuntimeError, OSError, subprocess.SubprocessError):
+            unlisted = UNKNOWN  # the transcripts say the rest
+        for at, log in changed_since(self.config / "projects", "*/*.jsonl", since):
+            head, tail = log_ends(log)
+            start = next((record["cwd"] for record in head if record.get("cwd")), None)
+            if not start or not any(record.get("type") in ("user", "last-prompt") for record in head + tail):
+                continue
+            run_by = next((str(record["entrypoint"]) for record in reversed(tail) if record.get("entrypoint")), "")
+            if run_by.startswith("sdk") or any(record.get("isSidechain") for record in head):
+                continue
+            strip = listed.get(log.stem) or Strip(self.key, log.stem, "", unlisted)
+            last = strip.workplace or next((Path(record["cwd"]) for record in reversed(tail) if record.get("cwd")), None)
+            yield replace(strip, name=strip.name or titled(head, tail) or log.stem[:8], cwd=Path(start),
+                          updated=at, session_id=log.stem, moved_to=moved_to(Path(start), last), log=log,
+                          # Waiting for the user, it does nothing meanwhile: out of quota, for one.
+                          mid_turn=strip.status == WORKING)
+
+    def carry_on_command(self, name: str, prompt: str) -> Optional["list[str]"]:
+        return ["claude", "-n", name, prompt]
+
+    def reopen_command(self, strip: Strip) -> str:
+        return f"claude --resume {strip.session_id}"
 
     # Quoted: in this class, `list` is the method above, and Python before 3.14 reads an
     # annotation when it defines the method.
@@ -300,6 +337,21 @@ class Harness(Sessions):
         return subprocess.run([sys.executable, "-I", str(SCRIPTS / name), *args],
                               capture_output=True, text=True,
                               env={**os.environ, "CLAUDE_CONFIG_DIR": str(self.config), **env})
+
+
+def titled(head: list[dict], tail: list[dict]) -> str:
+    """@returns what a transcript calls its session: the name the user gave it, else the one Claude
+    Code did, else its last prompt; "" when it has none of them.
+
+    @param head: the records at its start.
+    @param tail: those at its end, where Claude Code writes the titles again as the session goes on.
+    """
+    records = [*reversed(tail), *reversed(head)]
+    for field in ("customTitle", "aiTitle", "lastPrompt"):
+        for record in records:
+            if record.get(field):
+                return str(record[field])
+    return ""
 
 
 def parse_time(value: object) -> Optional[float]:

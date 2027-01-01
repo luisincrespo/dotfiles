@@ -36,7 +36,8 @@ def main(local: Path, air_boss_folder: Path, show: bool = False) -> int:
         config = {}
     deck = read_deck(config, air_boss_folder)
     folder = local / "state" / "flight-control"
-    harnesses = session_ops.every_harness() + session_ops.every_cloud(folder)
+    harnesses = [harness for harness in session_ops.every_harness() if harness.on_board] + \
+        session_ops.every_cloud(folder)
     state = State(folder / "board.json")
     from . import screen
     if show:

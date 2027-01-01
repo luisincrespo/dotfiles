@@ -12,9 +12,9 @@ that needs a decision, listing it under "Needs you" instead. In order, it:
    `migrations/` that hasn't run here, so renames and moves upstream reach your companion, your
    config and the files outside the repos that name them; and leaves the Air Boss a note to catch
    up the sessions started before them (`catch-up`);
-4. runs the installers: Claude Code's, which assembles the skills and rules, then the one for
-   Codex, Gemini CLI and Grok Build where any of them is installed; and refreshes the local Devin
-   plugin, a cached copy;
+4. runs the installers: Claude Code's, which assembles the skills and rules, then the one for the
+   other harnesses in `tools/` where any of them is installed (Codex, Gemini CLI, Grok Build); and
+   refreshes the local Devin plugin, a cached copy;
 5. records once whether you maintain this platform or run someone else's (`flight_deck.mode`), and
    reports drift (`reconcile`): edits here that upstream has moved past, private overrides that
    shadow a file upstream changed since, settings upstream added, rules the skills cite that a
@@ -28,8 +28,10 @@ that needs a decision, listing it under "Needs you" instead. In order, it:
 
 Then it asks where you want to work: in one of the harnesses installed here, whose own view of its
 sessions it opens (`claude agents`, `codex agents`, `grok dashboard`), on Flight Control's board, or
-nowhere, which opens nothing. It stops asking once you have it remember an answer, and `--ask` asks
-again. With no terminal to ask in, it ends before the question.
+nowhere, which opens nothing. Before a harness's view, it offers to carry on a session from another
+harness there, from a brief (`bin/pick_up.py`). It stops asking once you have it remember an answer,
+and `--ask` asks again. With no terminal to ask in, it ends before the question. What each harness
+has of this is in its `tools/<harness>/sessions.py`.
 
 Usage:
     flight-deck start [--no-pull] [--dry-run] [--ask]
@@ -239,12 +241,23 @@ def local_edits(repo: Path, sources: bool = False, strict: bool = False) -> list
     return paths
 
 
-def session_ops():
-    """@returns the session operations of this machine's harness (`tools/session_ops.py`)."""
+def tools_session_ops():
+    """@returns the module `tools/session_ops.py`."""
     if str(TOOLS) not in sys.path:
         sys.path.insert(0, str(TOOLS))
     import session_ops as ops
-    return ops.on_this_machine()
+    return ops
+
+
+def session_ops():
+    """@returns the session operations of this machine's harness (`tools/session_ops.py`)."""
+    return tools_session_ops().on_this_machine()
+
+
+def known_harnesses() -> list:
+    """@returns every harness with a `tools/<harness>/sessions.py`, installed here or not: nothing in
+    this file lists them."""
+    return tools_session_ops().known_harnesses()
 
 
 def listed_sessions() -> Optional[list]:
@@ -1186,18 +1199,14 @@ def changes_incoming() -> int:
 
 def harnesses() -> dict[str, bool]:
     """@returns which harnesses this machine has, by their command or their config folder."""
-    def has(command: str, folder: str) -> bool:
-        return bool(shutil.which(command)) or (HOME / folder).is_dir()
-    return {"Claude Code": has("claude", ".claude"), "Codex": has("codex", ".codex"),
-            "Gemini CLI": has("gemini", ".gemini"),
-            # Cursor until its rename, and its app still keeps its files in ~/.cursor.
-            "Grok Build": has("grok", ".grok") or has("cursor-agent", ".cursor")}
+    return {harness.harness: any(shutil.which(command) for command in (harness.command, *harness.other_commands))
+            or any((HOME / folder).is_dir() for folder in harness.folders) for harness in known_harnesses()}
 
 
 def install(dry: bool, report: Report) -> None:
     found = harnesses()
     steps = [("Claude Code and the skills", PUBLIC / "tools" / "claude" / "install.sh")]
-    others = [name for name in ("Codex", "Gemini CLI", "Grok Build") if found[name]]
+    others = [name for name, has in found.items() if has and name != "Claude Code"]
     if others:
         steps.append((", ".join(others), PUBLIC / "tools" / "agents" / "install.sh"))
     for label, script in steps:
@@ -2259,34 +2268,13 @@ UNREAD = "FLIGHT_DECK_UNREAD"
 """Set for the new `flight-deck` a pull brought, which carries on `start`, when the old one had already
 said something to do."""
 
-VIEWS = {"claude": ("Claude Code", ["claude", "agents"]), "codex": ("Codex", ["codex", "agents"]),
-         "grok": ("Grok Build", ["grok", "dashboard"])}
-"""Each harness that has a view of its sessions, by its folder in `tools/`: its name, and the command
-that opens the view."""
-
 
 def control(show: bool = False) -> int:
     """Open Flight Control's board, or with `show`, print every tab once."""
-    folder = str(Path(__file__).resolve().parent)
-    if folder not in sys.path:
-        sys.path.insert(0, folder)
-    import flight_control
-    return flight_control.main(local_dir(), PUBLIC, show=show)
+    return load_beside("flight_control").main(local_dir(), PUBLIC, show=show)
 
 
-def has_view(harness: str) -> bool:
-    """@returns whether the version of a harness that's installed has the view: an older one reads
-    the view's name as a prompt, and would start a session on it."""
-    command = VIEWS[harness][1]
-    try:
-        usage = subprocess.run([*command, "--help"], capture_output=True, text=True, timeout=20,
-                               stdin=subprocess.DEVNULL).stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return f"Usage: {' '.join(command)}" in usage
-
-
-def where_next(ask: bool, unread: bool = False) -> str:
+def where_next(ask: bool, unread: bool = False) -> tuple[str, bool]:
     """Work out what `start` ends by opening: what the user picks, or had it remember. Leaving a
     question with Ctrl+C or Ctrl+D opens nothing, and changes nothing it remembers.
 
@@ -2294,38 +2282,40 @@ def where_next(ask: bool, unread: bool = False) -> str:
         it remembers.
     @param unread: whether `start` just said something to do. What opens covers it, so an answer it
         remembers waits for the user to have read it.
-    @returns `BOARD`, a harness in `VIEWS`, or "" for nothing, as with no terminal to ask in.
+    @returns `BOARD`, a harness by its folder in `tools/`, or "" for nothing, as with no terminal to
+        ask in; and whether the user was asked.
     """
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        return ""
+        return "", False
     local = local_dir()
     remembered = machine_state(local).get("start_in")
     if remembered == NOTHING and not ask:
         print("\nOpening nothing, as you asked it to remember. `flight-deck start --ask` asks again.")
-        return ""
-    choices = [harness for harness, (_, command) in VIEWS.items() if shutil.which(command[0])] + [BOARD]
+        return "", False
+    known = {harness.key: harness for harness in known_harnesses() if harness.view_command}
+    installed = {key: harness for key, harness in known.items() if shutil.which(harness.view_command[0])}
     try:
-        if not ask and (remembered == BOARD or remembered in VIEWS):
-            name = view_name(remembered)
-            if remembered in choices and (remembered == BOARD or has_view(remembered)):
+        if not ask and (remembered == BOARD or remembered in known):
+            name = "Flight Control" if remembered == BOARD else known[remembered].harness
+            if remembered == BOARD or remembered in installed and installed[remembered].has_view():
                 print(f"\nOpening {name}, as you asked it to remember.\n"
                       "`flight-deck start --ask` asks again.")
                 if unread:
                     typed_at("There's something to do above. Enter opens it, Ctrl+C doesn't: ")
-                return remembered
+                return remembered, False
             print(f"\nYou asked it to remember {name}, but "
                   + ("this version of it has no view of its sessions, or didn't say."
-                     if remembered in choices else "it isn't installed here."))
-        choice, remember = ask_where(choices)
+                     if remembered in installed else "it isn't installed here."))
+        choice, remember = ask_where(list(installed.values()))
     except (EOFError, KeyboardInterrupt):
         print()
-        return ""
+        return "", False
     state = machine_state(local)
     if remember:
         state["start_in"] = choice
     if remember or (ask and state.pop("start_in", None)):
         save_machine_state(local, state)
-    return "" if choice == NOTHING else choice
+    return "" if choice == NOTHING else choice, True
 
 
 def typed_at(question: str) -> str:
@@ -2335,22 +2325,19 @@ def typed_at(question: str) -> str:
     return input(question)
 
 
-def view_name(choice: str) -> str:
-    """@returns what to call one of the ways `start` can end."""
-    return "Flight Control" if choice == BOARD else VIEWS[choice][0]
-
-
-def ask_where(choices: list[str]) -> tuple[str, bool]:
+def ask_where(installed: list) -> tuple[str, bool]:
     """Ask the user where they want to work.
 
-    @param choices: what there is to open, in the order to list it.
+    @param installed: the harnesses here with a view of their sessions, in the order to list them.
     @returns their choice, `NOTHING` included, and whether to remember it.
     """
     print("\nWhere do you want to work?")
-    for number, choice in enumerate(choices, 1):
-        what = "Claude Code's and Codex's sessions on one board (experimental)" if choice == BOARD \
-            else f"its own sessions, with `{' '.join(VIEWS[choice][1])}`"
-        print(f"  {number}  {view_name(choice):<14}  {what}")
+    choices = [*installed, None]  # None for the board
+    for number, harness in enumerate(choices, 1):
+        name = harness.harness if harness else "Flight Control"
+        what = f"its own sessions, with `{' '.join(harness.view_command)}`" if harness else \
+            f"{on_board()} sessions on one board (experimental)"
+        print(f"  {number}  {name:<14}  {what}")
     while True:
         typed = typed_at(f"1 to {len(choices)}, or Enter for nothing. Add r to remember it, such as "
                          "1r: ").strip().lower()
@@ -2358,22 +2345,48 @@ def ask_where(choices: list[str]) -> tuple[str, bool]:
         if not answer or int(answer[1] or 0) > len(choices):
             print(f"Type a number from 1 to {len(choices)}, with or without r, or just Enter.")
             continue
-        choice = choices[int(answer[1]) - 1] if answer[1] else NOTHING
-        if choice in VIEWS and not has_view(choice):
-            print(f"This version of {view_name(choice)} has no view of its sessions: update it, or pick "
+        if not answer[1]:
+            return NOTHING, bool(answer[2])
+        harness = choices[int(answer[1]) - 1]
+        if harness and not harness.has_view():
+            print(f"This version of {harness.harness} has no view of its sessions: update it, or pick "
                   "another.")
             continue
-        return choice, bool(answer[2])
+        return harness.key if harness else BOARD, bool(answer[2])
 
 
-def open_sessions(where: str) -> None:
-    """Open the board here, or a harness's own view in place of this program."""
+def on_board() -> str:
+    """@returns whose sessions Flight Control's board can show: "Claude Code's and Codex's"."""
+    names = [f"{harness.harness}'s" for harness in known_harnesses() if harness.on_board]
+    return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+
+
+def open_sessions(where: str, offer: bool = False) -> None:
+    """Open the board here, or a harness's own view in place of this program.
+
+    @param offer: whether to first offer to carry on a session from another harness in the one picked.
+    """
     if where == BOARD:
         control()
         return
-    command = VIEWS[where][1]
+    harnesses = {harness.key: harness for harness in known_harnesses()}
+    into = harnesses.pop(where)
+    if offer:
+        others = [harness for harness in harnesses.values() if shutil.which(harness.command)]
+        local = local_dir()
+        standing = {role.name for role in roles(machine_config(local), local)}
+        if load_beside("pick_up").pick_up(into, others, local, standing, ask=typed_at):
+            return
     sys.stdout.flush()
-    os.execvp(command[0], command)
+    os.execvp(into.view_command[0], list(into.view_command))
+
+
+def load_beside(name: str):
+    """@returns a module or package from this file's folder."""
+    folder = str(Path(__file__).resolve().parent)
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+    return __import__(name)
 
 
 COMMANDS = {
@@ -2490,9 +2503,9 @@ def main(argv: list[str]) -> int:
     print_todos(left)
     if command == "start" and not dry:
         to_do = [*report.needs_you, *report.next_steps, *(todo for todo in left if todo.yours)]
-        where = where_next("--ask" in flags, unread=bool(to_do) or said_before)
+        where, asked = where_next("--ask" in flags, unread=bool(to_do) or said_before)
         if where:
-            open_sessions(where)
+            open_sessions(where, offer=asked)
     return 1 if report.needs_you else 0
 
 

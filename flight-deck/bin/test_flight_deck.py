@@ -6,6 +6,7 @@ import io
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -3054,14 +3055,27 @@ class MainTest(unittest.TestCase):
                 ["reconcile"]]
 
         # Act
-        with mock.patch.object(fd, "where_next", return_value="codex") as asked, \
+        with mock.patch.object(fd, "where_next", return_value=("codex", True)) as asked, \
                 mock.patch.object(fd, "open_sessions") as opened, mock.patch("builtins.print"):
             for argv in runs:
                 fd.main(argv)
 
         # Assert
         self.assertEqual([call.args for call in asked.call_args_list], [(False,), (True,)])
-        self.assertEqual(opened.call_args_list, [mock.call("codex")] * 2)
+        self.assertEqual(opened.call_args_list, [mock.call("codex", offer=True)] * 2)
+
+    def test_an_answer_start_remembered_opens_without_offering_another_harnesss_sessions(self) -> None:
+        # Arrange
+        self.install_from(self.public)
+
+        # Act
+        with mock.patch.object(fd, "where_next", return_value=("codex", False)), mock.patch.object(fd, "resume"), \
+                mock.patch.object(fd, "sessions_behind", return_value=[]), mock.patch.object(fd, "first_run_steps"), \
+                mock.patch.object(fd, "open_sessions") as opened, mock.patch("builtins.print"):
+            fd.main(["start", "--no-pull"])
+
+        # Assert
+        opened.assert_called_once_with("codex", offer=False)
 
     def test_a_new_version_a_pull_brought_is_told_whether_something_was_said_before(self) -> None:
         self.install_from(self.public)
@@ -3110,7 +3124,7 @@ class MainTest(unittest.TestCase):
                     mock.patch.object(fd, "resume", resume), mock.patch.dict(os.environ, env), \
                     mock.patch.object(fd, "sessions_behind", return_value=[]), \
                     mock.patch.object(fd, "first_run_steps"), mock.patch("builtins.print"), \
-                    mock.patch.object(fd, "where_next", return_value="") as asked:
+                    mock.patch.object(fd, "where_next", return_value=("", True)) as asked:
                 # Act
                 fd.main(["start", "--no-pull"])
 
@@ -3190,7 +3204,8 @@ class WhereNextTest(unittest.TestCase):
     def start(self, *typed, ask: bool = False, unread: bool = False) -> str:
         """@returns what `start` opens, with these lines typed at its questions."""
         with mock.patch("builtins.input", side_effect=typed) as self.asked:
-            return fd.where_next(ask, unread)
+            opened, self.was_asked = fd.where_next(ask, unread)
+            return opened
 
     def said(self) -> str:
         return "\n".join(str(call.args[0]) for call in self.printed.call_args_list if call.args)
@@ -3298,7 +3313,7 @@ class WhereNextTest(unittest.TestCase):
         self.start("1r")
 
         # Act
-        with mock.patch.object(fd, "has_view", side_effect=KeyboardInterrupt):
+        with mock.patch.object(fd.subprocess, "run", side_effect=KeyboardInterrupt):
             opened = [self.start(), self.start("2", ask=True)]
 
         # Assert
@@ -3368,6 +3383,99 @@ class WhereNextTest(unittest.TestCase):
         # Assert
         became.assert_called_once_with("grok", ["grok", "dashboard"])
         board.assert_called_once_with()
+
+    def test_only_an_answer_given_now_is_offered_another_harnesss_sessions(self) -> None:
+        # Act
+        asked = [self.start("1r") and self.was_asked, self.start() and self.was_asked]
+
+        # Assert
+        self.assertEqual(asked, [True, False])
+
+    def test_carrying_a_session_on_takes_the_place_of_the_harnesss_own_view(self) -> None:
+        for carried_on, opened in ((True, 0), (False, 1)):
+            with self.subTest(carried_on=carried_on):
+                # Arrange
+                del self.installed["grok"]
+                (self.local / "config.json").write_text('{"projects": {}}')
+
+                # Act
+                with mock.patch.object(fd.os, "execvp") as became, \
+                        mock.patch.object(fd.load_beside("pick_up"), "pick_up", return_value=carried_on) as offered:
+                    fd.open_sessions("codex", offer=True)
+
+                # Assert
+                into, others = offered.call_args.args[:2]
+                self.assertEqual((into.key, [harness.key for harness in others]), ("codex", ["claude"]))
+                self.assertEqual(became.call_count, opened)
+                self.installed["grok"] = self.HELP["grok"]
+
+
+class AnotherHarnessTest(unittest.TestCase):
+    """A harness nothing here names, added as a folder in `tools/`, and what `start` does with it."""
+
+    SESSIONS = """
+import sys
+from session_ops import Outcome, Sessions, Strip, IDLE
+COMMAND = "zed"
+class Harness(Sessions):
+    harness = "Zed Code"
+    folders = (".zed",)
+    view_command = ("zed", "sessions")
+    def strips(self): return []
+    def recent(self, since): yield Strip(self.key, "1", "fix-login", IDLE)
+    def carry_on_command(self, name, prompt): return ["zed", prompt]
+"""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(mock.patch.stopall)
+        self.tools = Path(tmp.name) / "tools"
+        ops = fd.tools_session_ops()
+        for folder in ops.TOOLS.glob("*/sessions.py"):
+            (self.tools / folder.parent.name).mkdir(parents=True)
+            shutil.copy(folder, self.tools / folder.parent.name)
+        (self.tools / "zed").mkdir()
+        (self.tools / "zed" / "sessions.py").write_text(self.SESSIONS)
+        mock.patch.object(ops, "TOOLS", self.tools).start()
+        mock.patch.object(fd, "HOME", Path(tmp.name)).start()
+        mock.patch.dict(os.environ, {"AGENTS_LOCAL": tmp.name}).start()
+        finding("zed").start()
+        self.printed = mock.patch("builtins.print").start()
+
+    def test_its_found_installed_for_and_offered_with_no_other_change(self) -> None:
+        # Arrange
+        report = fd.Report()
+        ran = mock.Mock(return_value=subprocess.CompletedProcess([], 0, "Usage: zed sessions [OPTIONS]", ""))
+
+        # Act
+        with mock.patch.multiple(fd.sys, stdin=mock.Mock(), stdout=mock.Mock()), \
+                mock.patch.object(fd.termios, "tcflush"), mock.patch.object(fd.subprocess, "run", ran), \
+                mock.patch.object(fd, "link_self"), mock.patch("builtins.input", return_value="1"):
+            fd.install(False, report)
+            where = fd.where_next(ask=True)
+        said = "\n".join(str(call.args[0]) for call in self.printed.call_args_list if call.args)
+
+        # Assert
+        self.assertEqual([name for name, has in fd.harnesses().items() if has], ["Zed Code"])
+        self.assertIn("installed for Zed Code: nothing changed", report.done)
+        self.assertEqual(where, ("zed", True))
+        self.assertIn("1  Zed Code        its own sessions, with `zed sessions`", said)
+        self.assertIn("Claude Code's, Codex's and Zed Code's sessions on one board", said)
+
+    def test_its_view_opens_and_its_sessions_are_offered_elsewhere(self) -> None:
+        # Arrange
+        finding("zed", "codex").start()
+        offered = mock.patch.object(fd.load_beside("pick_up"), "pick_up", return_value=False).start()
+
+        # Act
+        with mock.patch.object(fd.os, "execvp") as became:
+            fd.open_sessions("zed")
+            fd.open_sessions("codex", offer=True)
+
+        # Assert
+        self.assertEqual(became.call_args_list[0], mock.call("zed", ["zed", "sessions"]))
+        self.assertEqual([harness.harness for harness in offered.call_args.args[1]], ["Zed Code"])
 
 
 class HarnessesTest(unittest.TestCase):
