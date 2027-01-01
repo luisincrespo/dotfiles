@@ -61,8 +61,6 @@ _GRAPHQL_HOLDS = {
 """The GraphQL mutations a hold covers, by hold. None names its repo in a way this can read."""
 _SHELLS = {"bash", "sh", "zsh", "dash"}
 _GRAPHQL_MERGE = re.compile(r"\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest)\s*\(")
-_GRAPHQL_FILE = re.compile(r"\bgraphql\b.*?(?:=@|\s--input\b)", re.S)
-"""A GraphQL call that sends a file, which can't be read for a merge without knowing the folder."""
 _FILE_FIELD = re.compile(r"^[^=]*=@(.+)$")
 _LOOKS_LIKE_MERGE = re.compile(
     r"\bgh\s+pr\s+merge\b|\bglab\s+mr\s+merge\b|/pulls/\d+/merge|/merge_requests/\d+/merge\b"
@@ -144,8 +142,9 @@ class MergeCall:
 
     shown: str
     """The merge as written, for the denial."""
-    cwd: str
-    """The directory the merge runs in, which picks the repo when it names none."""
+    cwd: Optional[str]
+    """The directory the merge runs in, which picks the repo when it names none. None when the
+    harness doesn't say."""
     lookup: Optional[list[str]] = None
     """The forge CLI command that prints the PR's URL and target branch as JSON; None when the
     merge doesn't say which PR it merges."""
@@ -160,8 +159,8 @@ class GitPush:
     kind: ClassVar[str] = "push"
     shown: str
     """The push as written, for the denial."""
-    cwd: str
-    """The directory it runs in."""
+    cwd: Optional[str]
+    """The directory it runs in. None when the harness doesn't say."""
     git: tuple[str, ...]
     """`git` and the options before `push`, so a question about the remote goes where the push
     does."""
@@ -196,8 +195,9 @@ class ForgeHold:
     """What it does, `push` or `ci`, as `freeze.HOLDS` names them."""
     shown: str
     """The call as written, for the denial."""
-    cwd: str
-    """The directory it runs in, which picks the repo when it names none."""
+    cwd: Optional[str]
+    """The directory it runs in, which picks the repo when it names none. None when the harness
+    doesn't say."""
     url: Optional[str] = None
     """The URL of the repo it acts on, when it names one."""
     lookup: Optional[list[str]] = None
@@ -218,8 +218,8 @@ class SimpleCommand:
 
     words: list[str]
     """Its words, past any variable assignments and wrappers like `env`."""
-    cwd: str
-    """The directory it runs in."""
+    cwd: Optional[str]
+    """The directory it runs in. None when the harness doesn't say."""
     env: dict[str, str]
     """Variables the command line sets for it."""
 
@@ -292,21 +292,23 @@ def api_method(options: dict[str, str]) -> str:
     return "POST" if any(name in options for name in _API_FIELDS) else "GET"
 
 
-def graphql_text(args: list[str], cwd: str, command: str) -> str:
+def graphql_text(args: list[str], cwd: Optional[str], command: str) -> Optional[str]:
     """Gather the text a `gh api graphql` call may send: the command itself, heredocs included,
     and the files its fields and `--input` read.
 
     @param args: the arguments after `api`.
-    @param cwd: where it runs.
+    @param cwd: where it runs, or None when that isn't known.
     @param command: the whole command line.
-    @returns that text, joined.
+    @returns that text, joined, or None when it sends a file that can't be found without `cwd`.
     """
     paths = [m.group(1) for m in map(_FILE_FIELD.match, args) if m]
     paths += [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == "--input"]
     paths += [arg.split("=", 1)[1] for arg in args if arg.startswith("--input=")]
     texts = [command]
-    for path in paths:
-        file = Path(cwd, os.path.expanduser(path))
+    for path in map(os.path.expanduser, paths):
+        if cwd is None and not os.path.isabs(path):
+            return None
+        file = Path(cwd or os.sep, path)
         if not file.is_file():  # a pipe would block the hook
             continue
         try:
@@ -326,7 +328,7 @@ def unresolved(*parts: str) -> bool:
     return any("$" in part or "`" in part for part in parts)
 
 
-def gh_merge(args: list[str], shown: str, cwd: str, env: dict[str, str],
+def gh_merge(args: list[str], shown: str, cwd: Optional[str], env: dict[str, str],
              command: str) -> Optional[MergeCall]:
     """Find a merge in a `gh` command.
 
@@ -352,7 +354,8 @@ def gh_merge(args: list[str], shown: str, cwd: str, env: dict[str, str],
         env = {**env, **({"GH_HOST": host} if host else {})}
         if endpoint == "graphql":
             sent = graphql_text(args[1:], cwd, command)
-            return MergeCall(shown, cwd, None, env) if _GRAPHQL_MERGE.search(sent) else None
+            merges = sent is None or _GRAPHQL_MERGE.search(sent)
+            return MergeCall(shown, cwd, None, env) if merges else None
         path = _GITHUB_MERGE_PATH.match(endpoint)
         if path and api_method(options) in {"PUT", "POST"}:
             slug, number = path.groups()
@@ -366,7 +369,7 @@ def gh_merge(args: list[str], shown: str, cwd: str, env: dict[str, str],
     return None
 
 
-def glab_merge(args: list[str], shown: str, cwd: str, env: dict[str, str],
+def glab_merge(args: list[str], shown: str, cwd: Optional[str], env: dict[str, str],
                command: str) -> Optional[MergeCall]:
     """Find a merge in a `glab` command.
 
@@ -399,7 +402,7 @@ def glab_merge(args: list[str], shown: str, cwd: str, env: dict[str, str],
     return None
 
 
-def gh_hold(args: list[str], shown: str, cwd: str, env: dict[str, str],
+def gh_hold(args: list[str], shown: str, cwd: Optional[str], env: dict[str, str],
             command: str) -> Optional[ForgeHold]:
     """Find a push or a CI rerun in a `gh` command.
 
@@ -437,6 +440,8 @@ def gh_hold(args: list[str], shown: str, cwd: str, env: dict[str, str],
             return None
         if positionals[:1] == ["graphql"]:
             sent = graphql_text(args[1:], cwd, command)
+            if sent is None:  # `gh_merge` takes it for a merge, which every freeze holds
+                return None
             kind = next((k for k, found in _GRAPHQL_HOLDS.items() if found.search(sent)), None)
             return ForgeHold(kind, shown, cwd, None, None, env) if kind else None
         endpoint = positionals[0] if positionals else ""
@@ -510,7 +515,7 @@ def asks_for_help(options: dict[str, str]) -> bool:
     return any(options[name] in {"", "true"} for name in ("-h", "--help") if name in options)
 
 
-def forge_hold(kind: str, shown: str, cwd: str, env: dict[str, str],
+def forge_hold(kind: str, shown: str, cwd: Optional[str], env: dict[str, str],
                named: Optional[str]) -> ForgeHold:
     """Describe a gh call a hold may cover, from the repo it names, if any.
 
@@ -533,7 +538,7 @@ def forge_hold(kind: str, shown: str, cwd: str, env: dict[str, str],
     return ForgeHold(kind, shown, cwd, named, None, env)
 
 
-def git_push(args: list[str], shown: str, cwd: str, env: dict[str, str]) -> Optional[GitPush]:
+def git_push(args: list[str], shown: str, cwd: Optional[str], env: dict[str, str]) -> Optional[GitPush]:
     """Find a push in a `git` command.
 
     @param args: the arguments after `git`.
@@ -627,16 +632,17 @@ def segments(command: str) -> list[Union[list[str], str]]:
     return [item for item in found if item]
 
 
-def simple_commands(command: str, cwd: str) -> list[SimpleCommand]:
+def simple_commands(command: str, cwd: Optional[str]) -> list[SimpleCommand]:
     """Find every simple command a shell command line runs, and where it runs.
 
     @param command: the command line.
-    @param cwd: the directory it starts in; a `cd` in the command moves the commands after it.
+    @param cwd: the directory it starts in; a `cd` in the command moves the commands after it. None
+        when it isn't known, and then only a `cd` to an absolute path settles it.
     @returns the commands, in order.
     @raises ValueError: when the command's quoting doesn't parse.
     """
     found: list[SimpleCommand] = []
-    outer: list[tuple[str, dict[str, str]]] = []
+    outer: list[tuple[Optional[str], dict[str, str]]] = []
     exported: dict[str, str] = {}
     for words in segments(command):
         if words == "(":
@@ -665,7 +671,8 @@ def simple_commands(command: str, cwd: str) -> list[SimpleCommand]:
             continue
         if program in {"cd", "pushd"}:
             target = os.path.expandvars(os.path.expanduser(words[1] if len(words) > 1 else "~"))
-            cwd = os.path.normpath(os.path.join(cwd, target))
+            if cwd is not None or os.path.isabs(target):
+                cwd = os.path.normpath(os.path.join(cwd or os.sep, target))
             continue
         script = shell_script(words)
         if script is not None:  # what `bash -c` or `eval` runs is commands too
@@ -694,11 +701,11 @@ def shell_script(words: list[str]) -> Optional[str]:
     return rest[0] if runs and rest else None
 
 
-def merge_calls(command: str, cwd: str) -> list[MergeCall]:
+def merge_calls(command: str, cwd: Optional[str]) -> list[MergeCall]:
     """Find every merge a shell command makes.
 
     @param command: the command line.
-    @param cwd: the directory it starts in; a `cd` in the command moves the merges after it.
+    @param cwd: the directory it starts in, as in `simple_commands`.
     @returns the merges, in order.
     @raises ValueError: when the command's quoting doesn't parse.
     """
@@ -712,11 +719,11 @@ def merge_calls(command: str, cwd: str) -> list[MergeCall]:
     return calls
 
 
-def hold_calls(command: str, cwd: str) -> list[Union[GitPush, ForgeHold]]:
+def hold_calls(command: str, cwd: Optional[str]) -> list[Union[GitPush, ForgeHold]]:
     """Find every push and CI rerun a shell command makes.
 
     @param command: the command line.
-    @param cwd: the directory it starts in; a `cd` in the command moves the calls after it.
+    @param cwd: the directory it starts in, as in `simple_commands`.
     @returns the pushes and reruns, in order.
     @raises ValueError: when the command's quoting doesn't parse.
     """
@@ -1043,15 +1050,12 @@ def denial(command: str, cwd: Optional[str], read_freezes: Callable[[], list[dic
     @param run: runs the lookups that find a PR's target or the repo a call acts on.
     @returns why the command is refused, or None to let it run.
     """
-    folder = cwd or os.sep  # with none, only what the calls are is read below, never where they act
     try:
-        merges, holds = merge_calls(command, folder), hold_calls(command, folder)
+        merges, holds = merge_calls(command, cwd), hold_calls(command, cwd)
     except Exception:  # an unparseable command is held only if it looks like what a freeze holds
         shown = command[:160]
-        merges = [MergeCall(shown, folder)] if _LOOKS_HELD["merge"].search(command) else []
-        holds = [ForgeHold(k, shown, folder) for k in ("push", "ci") if _LOOKS_HELD[k].search(command)]
-    if cwd is None and _GRAPHQL_FILE.search(command):
-        merges.append(MergeCall(command[:160], folder))
+        merges = [MergeCall(shown, cwd)] if _LOOKS_HELD["merge"].search(command) else []
+        holds = [ForgeHold(k, shown, cwd) for k in ("push", "ci") if _LOOKS_HELD[k].search(command)]
     if not merges and not holds:
         return None
     try:
@@ -1059,11 +1063,10 @@ def denial(command: str, cwd: Optional[str], read_freezes: Callable[[], list[dic
     except freeze.FreezeError as error:
         return (f"Merge freeze: the freeze record can't be read ({error}), so "
                 f"`{(merges or holds)[0].shown}` is held. Ask the user before going on.")
-    if cwd is None:
-        unplaced = [*(merges if freezes else []),
-                    *(call for call in holds if freeze.holding(freezes, call.kind))]
-        if not unplaced:
-            return None
+    unplaced = [call for call in (*(merges if freezes else []),
+                                  *(call for call in holds if freeze.holding(freezes, call.kind)))
+                if call.cwd is None]
+    if unplaced:
         return (f"Merge freeze: a freeze is in force, and `{unplaced[0].shown}` is held because the "
                 "harness doesn't say which folder it runs in. Run it again with the call's "
                 "`working_directory` set to the checkout's absolute path, and it can be checked.")
@@ -1182,9 +1185,12 @@ def shell_folder(payload: dict, dialect: str) -> Optional[str]:
     """
     if payload.get("tool_name") == "Shell":
         call = payload.get("tool_input") or {}
-        named = call.get("working_directory") or call.get("cwd")
-        return named if isinstance(named, str) and os.path.isabs(named) else None
-    return payload.get("cwd") or (None if dialect == "cursor" else os.getcwd())
+        folder = call.get("working_directory") or call.get("cwd")
+    elif dialect == "cursor":
+        folder = payload.get("cwd")
+    else:
+        return payload.get("cwd") or os.getcwd()
+    return folder if isinstance(folder, str) and os.path.isabs(folder) else None
 
 
 def verdict(reason: str, dialect: str) -> tuple[dict, int]:

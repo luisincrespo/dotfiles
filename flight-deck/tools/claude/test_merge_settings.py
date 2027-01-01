@@ -108,6 +108,37 @@ class MergeTest(unittest.TestCase):
             "permissions": {"allow": ["x"], "defaultMode": "auto", "deny": ["y"]}, "effortLevel": "high"})
         self.assertIn("already matches", again)
 
+    def test_the_new_copy_is_never_readable_by_others(self):
+        # Arrange
+        self.target.write_text("{}", encoding="utf-8")
+        self.target.chmod(0o600)
+        modes = []
+        chmod = merge_settings.os.chmod
+
+        def watched(path, mode):
+            modes.append(Path(path).stat().st_mode & 0o777)
+            chmod(path, mode)
+
+        # Act
+        with mock.patch.object(merge_settings.os, "chmod", watched):
+            self.install({"effortLevel": "high"})
+
+        # Assert
+        self.assertEqual([*modes, self.target.stat().st_mode & 0o777], [0o600, 0o600])
+
+    def test_a_failed_write_leaves_the_target_and_nothing_else(self):
+        # Arrange
+        self.target.write_text("{}", encoding="utf-8")
+
+        # Act
+        with mock.patch.object(merge_settings.os, "replace", side_effect=OSError("full")), \
+                self.assertRaises(OSError):
+            self.install({"effortLevel": "high"})
+
+        # Assert
+        self.assertEqual(self.settings(), {})
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["settings.json", "stable0.json"])
+
     def test_a_dry_run_says_what_it_would_set_and_writes_nothing(self):
         # Arrange
         layers = ({"effortLevel": "xhigh"}, {"effortLevel": "high"})

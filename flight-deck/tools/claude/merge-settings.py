@@ -22,7 +22,7 @@ the new one, never half of one.
 
 Usage: merge-settings.py <stable.json>... <target.json> [--dry-run]
 """
-import json, sys, collections, io, os
+import json, sys, collections, io, os, tempfile
 
 def copy(value):
     return json.loads(json.dumps(value))
@@ -65,12 +65,17 @@ def merge_hooks(target, want, shipped, changes):
             target["hooks"] = hooks
 
 def write_atomically(path, data):
-    tmp = f"{path}.merge-{os.getpid()}"
-    with io.open(tmp, 'w', encoding='utf-8') as f:
-        f.write(json.dumps(data, indent=2) + "\n")
-    if os.path.exists(path):
-        os.chmod(tmp, os.stat(path).st_mode & 0o7777)
-    os.replace(tmp, path)
+    mode = os.stat(path).st_mode & 0o7777 if os.path.exists(path) else None
+    fd, tmp = tempfile.mkstemp(prefix=f"{os.path.basename(path)}.merge-", dir=os.path.dirname(path) or ".")
+    try:  # mkstemp's file is the owner's alone: the target can hold account details
+        with io.open(fd, 'w', encoding='utf-8') as f:
+            f.write(json.dumps(data, indent=2) + "\n")
+        if mode is not None:
+            os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        os.remove(tmp)
+        raise
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]

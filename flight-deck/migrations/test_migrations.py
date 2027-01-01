@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for the migrations' own logic. Run: `python3 <this file>`."""
 
+import json
 import os
 import subprocess
 import tempfile
@@ -33,6 +34,9 @@ _loader.exec_module(pass_names)
 _loader = SourceFileLoader("shared_files", str(Path(__file__).with_name("0011-shared-files.py")))
 shared_files = module_from_spec(spec_from_loader("shared_files", _loader))
 _loader.exec_module(shared_files)
+_loader = SourceFileLoader("grok_build", str(Path(__file__).with_name("0012-grok-build.py")))
+grok_build = module_from_spec(spec_from_loader("grok_build", _loader))
+_loader.exec_module(grok_build)
 
 
 class RenameTextTest(unittest.TestCase):
@@ -438,6 +442,46 @@ class PassNamesTextTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(twice, once)
+
+
+class GrokBuildConfigTest(unittest.TestCase):
+    """`pass_models`' entry for Cursor, under its new name (migration 0012)."""
+
+    def test_cursors_models_go_under_grok_and_the_rest_stays(self) -> None:
+        # Arrange
+        config = {"author": "é", "pass_models": {"claude": {"ux": False},
+                                                 "cursor": {"ux": {"model": "model-a"}}}}
+
+        # Act
+        changed = grok_build.renamed(json.dumps(config))
+
+        # Assert
+        self.assertEqual(json.loads(changed), {
+            "author": "é", "pass_models": {"claude": {"ux": False},
+                                           "grok": {"ux": {"model": "model-a"}}}})
+        self.assertEqual(grok_build.renamed(changed), changed)
+
+    def test_what_grok_says_already_wins(self) -> None:
+        # Arrange
+        config = {"pass_models": {"cursor": {"ux": False, "security": False},
+                                  "grok": {"ux": {"model": "model-a"}}}}
+
+        # Act
+        changed = json.loads(grok_build.renamed(json.dumps(config)))
+
+        # Assert
+        self.assertEqual(changed["pass_models"],
+                         {"grok": {"ux": {"model": "model-a"}, "security": False}})
+
+    def test_a_config_without_one_is_left_as_written(self) -> None:
+        for text in ('{"pass_models":   {"claude": {}}}', '{}', '[]', '{"pass_models": {"cursor": 1}}',
+                     '{"cursor": {}}', 'not JSON'):
+            with self.subTest(text):
+                # Act
+                changed = grok_build.renamed(text)
+
+                # Assert
+                self.assertEqual(changed, text)
 
 
 class SharedFilesTextTest(unittest.TestCase):

@@ -1985,7 +1985,8 @@ class DialectTest(unittest.TestCase):
         # names isn't enough: a relative folder or file, or a GitLab project without its host.
         for command in ("gh pr merge 5", "cd app && gh pr merge 5", "gh pr merge 5 -R acme-org/other",
                         "glab api -X PUT projects/12/merge_requests/5/merge",
-                        "gh api graphql -F query=@merge.graphql", "gh api graphql --input merge.json",
+                        "gh api graphql -F query=@merge.graphql", "gh api --input merge.json graphql",
+                        'gh api graphql -F query="@merge.graphql"',
                         "gh pr merge 5 'unterminated"):
             with self.subTest(command):
                 # Arrange
@@ -1999,7 +2000,10 @@ class DialectTest(unittest.TestCase):
                 self.assertEqual(looked_from, [])
 
     def test_an_unknown_folder_holds_only_what_a_freeze_holds(self):
-        for command in ("git push", "gh run rerun 7", "gh pr view 5", "gh api graphql -f query='{viewer{login}}'"):
+        for command in ("git push", "gh run rerun 7", "gh pr view 5",
+                        "gh api graphql -f query='{viewer{login}}'",
+                        "npx graphql-codegen --input schema.json",
+                        "git commit -m 'graphql: read fields given as key=@file'"):
             with self.subTest(command):
                 # Arrange: the freeze holds merges alone
                 call = {"command": command}
@@ -2009,6 +2013,19 @@ class DialectTest(unittest.TestCase):
 
                 # Assert
                 self.assertEqual(answer, {})
+
+    def test_a_cd_to_an_absolute_folder_settles_an_unknown_one(self):
+        for folder, held in (("/frozen", True), ("/free", False)):
+            with self.subTest(folder):
+                # Arrange
+                merge = {"command": f"cd {folder} && gh pr merge 5"}
+
+                # Act
+                answer, looked_from = self.merge_in_grok(**merge)
+
+                # Assert
+                self.assertEqual(looked_from, [folder])
+                self.assertEqual("permissionDecisionReason" in answer, held)
 
     def test_an_unknown_folder_holds_a_push_when_a_freeze_holds_pushes(self):
         # Arrange
@@ -2032,14 +2049,17 @@ class DialectTest(unittest.TestCase):
 
     def test_a_relative_folder_is_an_unknown_one(self):
         # Arrange: it's relative to a folder the payload doesn't say
-        payload = {"tool_name": "Shell", "cwd": "/free",
-                   "tool_input": {"command": "gh pr merge 5", "working_directory": "web"}}
+        command = {"command": "gh pr merge 5"}
+        for dialect, payload in (
+                ("claude", {"tool_name": "Shell", "cwd": "/free",
+                            "tool_input": {**command, "working_directory": "web"}}),
+                ("cursor", {**command, "cwd": "web"})):
+            with self.subTest(dialect):
+                # Act
+                folder = guard.shell_folder(payload, dialect)
 
-        # Act
-        folder = guard.shell_folder(payload, "claude")
-
-        # Assert
-        self.assertIsNone(folder)
+                # Assert
+                self.assertIsNone(folder)
 
     def test_a_merge_into_a_free_repo_goes_through_once_its_folder_is_named(self):
         # Arrange
