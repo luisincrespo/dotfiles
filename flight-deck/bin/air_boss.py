@@ -72,8 +72,8 @@ class AirBoss:
         self.role, self.home, self.set_home = role, home, set_home
         self.name = one_line(role.name, 36)
         self.opened = local / "state" / "pick-ups" / "air-boss.json"
-        """The logs of the sessions opened for it, which say which one it is where a session can't be
-        given a name."""
+        """The logs of the sessions opened for it, each after its harness's folder in `tools/`, which
+        say which one it is where a session can't be given a name."""
 
     @property
     def source(self) -> str:
@@ -123,11 +123,13 @@ class AirBoss:
         try:
             named = [strip for strip in harness.strips() or [] if strip.name == self.role.name]
             listed = max(named, key=runs, default=None)
-            opened = self.logs()
+            opened = self.logs(harness.key)
             for strip in harness.recent(self.lately(opened)):
                 if listed and strip.session_id in (listed.id, listed.session_id):
+                    # Its log can say less of one that isn't running there: it may be in a window of its own.
+                    status = strip.status if listed.status == DONE else listed.status
                     return replace(listed, session_id=strip.session_id, log=strip.log, cwd=strip.cwd,
-                                   moved_to=strip.moved_to)
+                                   moved_to=strip.moved_to, status=status)
                 if not listed and (strip.name == self.role.name or str(strip.log) in opened):
                     return strip
             return listed
@@ -136,8 +138,9 @@ class AirBoss:
 
     @staticmethod
     def lately(opened: "list[str]") -> float:
-        """@returns how far back to look for its session: a while, and to the last one opened for it
-        however long ago that changed, since nothing but its log says which one that is."""
+        """@returns how far back to look for its session in a harness: a while, and to the last one
+        opened for it there, however long ago that changed, since nothing but its log says which one
+        that is."""
         since = time.time() - LATELY
         try:
             return min(since, Path(opened[-1]).stat().st_mtime - DAY) if opened else since
@@ -202,10 +205,7 @@ class AirBoss:
         return not in_background(into)
 
     def busy(self, old: Optional[Strip]) -> bool:
-        """@returns whether its session can't be stopped now, having said why.
-
-        @raises CantTell: when its harness doesn't say.
-        """
+        """@returns whether its session can't be stopped now, having said why."""
         if not old:
             return False
         if not old.openable:
@@ -215,22 +215,12 @@ class AirBoss:
         elif old.mid_turn and not can_stop(self.home):
             print(f"{self.name} waits for your answer in {self.source}, in the middle of a turn: answer it there, and "
                   "move it once that's done.")
-        elif self.paused(old):
+        elif old.paused:
             print(f"{self.name} is paused for the day: tell it you're back, in {self.source}, and move it once it has "
                   "picked its duties up.")
         else:
             return False
         return True
-
-    def paused(self, old: Strip) -> bool:
-        """@returns whether its session is paused for the day, its duties waiting in a note of its own.
-
-        @raises CantTell: when its harness doesn't say.
-        """
-        try:
-            return any(each.paused for each in self.home.list() or [] if each.job == old.id)
-        except (RuntimeError, OSError, subprocess.SubprocessError) as error:
-            raise CantTell(str(error)) from error
 
     def ask_to_close(self, old: Optional[Strip], harness: Optional[Sessions]) -> None:
         """Say that its session may be open in a window, when its harness can't tell."""
@@ -259,7 +249,9 @@ class AirBoss:
                 stopped = home.stop(as_session(now))
             except (OSError, subprocess.SubprocessError) as error:  # it took too long, and can have stopped
                 after = self.find(home)
-                stopped = Outcome(not after or after.status == DONE, str(error))
+                if after and after.status != DONE:  # and still can
+                    raise CantTell(str(error)) from error
+                stopped = Outcome(True, "")
         except CantTell as error:
             print(f"It stays where it is, and `flight-deck start` brings it up again if it stopped: {error}")
             return False
@@ -340,7 +332,7 @@ class AirBoss:
             return bool(log)
 
         def now_up() -> Outcome:
-            self.remember(found[-1])
+            self.remember(into.key, found[-1])
             return Outcome(True, once_up())
 
         went = run_in_front(into.carry_on_command(self.role.name, f"{prompt}\n\n({mark})"), self.role.launch_dir, up,
@@ -365,19 +357,26 @@ class AirBoss:
         """@returns the first message of its session in a harness."""
         return harness.skill_prompt("fd-own", self.role.command.partition(" ")[2])
 
-    def logs(self) -> "list[str]":
-        """@returns the logs of the sessions opened for it in front of the user, the last one last."""
-        try:
-            found = json.loads(self.opened.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return []
-        return [str(log) for log in found] if isinstance(found, list) else []
+    def logs(self, key: str = "") -> "list[str]":
+        """@returns the logs of the sessions opened for it in front of the user, the last one last.
 
-    def remember(self, log: Path) -> None:
-        """Record the session opened for it. One that can't be recorded isn't known as its own."""
+        @param key: the harness they were opened in, by its folder in `tools/`; "" for every one.
+        """
+        return [log for harness, log in self.recorded() if key in ("", harness)]
+
+    def recorded(self) -> "list[list[str]]":
+        """@returns the record of those: each log, after its harness."""
+        try:
+            return [[str(harness), str(log)] for harness, log in json.loads(self.opened.read_text(encoding="utf-8"))]
+        except (OSError, ValueError, TypeError):
+            return []
+
+    def remember(self, key: str, log: Path) -> None:
+        """Record the session opened for it in a harness. One that can't be recorded isn't known as its own."""
         try:
             self.opened.parent.mkdir(parents=True, exist_ok=True)
-            self.opened.write_text(json.dumps([*self.logs(), str(log)][-50:], indent=2) + "\n", encoding="utf-8")
+            self.opened.write_text(json.dumps([*self.recorded(), [key, str(log)]][-50:], indent=2) + "\n",
+                                   encoding="utf-8")
         except OSError:
             pass
 

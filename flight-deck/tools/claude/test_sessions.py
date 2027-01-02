@@ -343,6 +343,20 @@ class StripsTest(HarnessTest):
                           ("approved", "working", True)])
         self.assertEqual([s.asks for s in found[:2]], ["approve Bash: touch x", "Red or blue?"])
 
+    def test_a_session_with_an_end_of_day_note_is_paused_until_its_done(self) -> None:
+        # Arrange: a paused one's process can stop overnight
+        self.job("aaaa1111", "paused", self.folder, paused=True, state="working", tempo="idle")
+        self.job("bbbb2222", "stopped", self.folder, paused=True, state="stopped")
+        self.job("cccc3333", "finished", self.folder, paused=True, state="done")
+        self.job("dddd4444", "awake", self.folder, state="working", tempo="idle")
+        claude = FakeClaude([row(job, "x") for job in ("aaaa1111", "bbbb2222", "cccc3333", "dddd4444")])
+
+        # Act
+        found = self.harness(claude).strips()
+
+        # Assert
+        self.assertEqual([s.paused for s in found], [True, True, False, False])
+
     def test_a_session_that_entered_a_worktree_works_there_and_started_elsewhere(self) -> None:
         # Arrange: its job records where it was launched, and the listing where it is now.
         tree = self.folder / "tree"

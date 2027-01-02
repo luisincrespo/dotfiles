@@ -83,11 +83,6 @@ class Background(Idle):
 
     stops = Outcome(True, "stopped")
     resumes = Outcome(True, "resumed it")
-    paused = False
-
-    def list(self) -> list:
-        note = Path("eod-resume.md") if self.paused else None
-        return [replace(air_boss.as_session(strip), note=note) for strip in self.found]
 
     def stop(self, session, dry: bool = False) -> Outcome:
         self.did.append(f"{self.key} stopped {session.job}")
@@ -176,7 +171,7 @@ class AirBossTest(unittest.TestCase):
         # Arrange: opened in front before, so known by its log alone
         old = Front("tty", "Front", self.did, self.strip(name="a title of its own"))
         boss = self.boss(old)
-        boss.remember(self.root / "old.jsonl")
+        boss.remember(boss.home.key, self.root / "old.jsonl")
 
         # Act
         done = boss.choice(Background("bg", "Back", self.did)).act()
@@ -240,7 +235,7 @@ class AirBossTest(unittest.TestCase):
         # Arrange
         old = Background("bg", "Back", self.did, self.strip(DONE, name="a title of its own"))
         boss = self.boss(old)
-        boss.remember(self.root / "old.jsonl")
+        boss.remember(boss.home.key, self.root / "old.jsonl")
 
         # Act
         done = boss.choice(Front("tty", "Front", self.did)).act()
@@ -296,13 +291,11 @@ class AirBossTest(unittest.TestCase):
         self.assertIn(f"not trusted. To have it go on: `cd {self.work} && bg open 1`", self.text())
 
     def test_it_stays_while_it_cant_be_let_go_and_the_question_is_asked_again(self) -> None:
-        paused = Background("bg", "Back", self.did, self.strip())
-        paused.paused = True
         for old, why in ((Background("bg", "Back", self.did, self.strip(WORKING)), "in the middle of a turn"),
                          (Background("bg", "Back", self.did, self.strip(openable=False)),
                           "open in Back, in another window: close it there"),
                          (Idle("bg", "Back", self.did, self.strip(NEEDS_YOU, mid_turn=True)), "waits for your answer in Back"),
-                         (paused, "paused for the day")):
+                         (Background("bg", "Back", self.did, self.strip(paused=True)), "paused for the day")):
             with self.subTest(why=why):
                 # Act
                 went = self.move(old, Front("tty", "Front", self.did))
@@ -355,13 +348,29 @@ class AirBossTest(unittest.TestCase):
         old = Front("tty", "Front", self.did, self.strip(DONE, name="a title", updated=long_ago))
         os.utime(self.root / "old.jsonl", (long_ago + 60, long_ago + 60))
         boss = self.boss(old)
-        boss.remember(self.root / "old.jsonl")
+        boss.remember(boss.home.key, self.root / "old.jsonl")
+
+        into = Background("bg", "Back", self.did)
+        asked = mock.patch.object(into, "recent", wraps=into.recent).start()
 
         # Act
-        boss.choice(Background("bg", "Back", self.did)).act()
+        boss.choice(into).act()
+
+        # Assert: and the other harness isn't searched that far back
+        self.assertEqual(self.did[0], "tty wrote for 1")
+        self.assertGreater(asked.call_args.args[0], long_ago + 60)
+
+    def test_one_its_harness_lists_as_ended_may_still_be_open_unseen(self) -> None:
+        # Arrange
+        old = Idle("bg", "Back", self.did, self.strip(DONE))
+        unseen = [replace(old.found[0], status=UNKNOWN)]
+
+        # Act
+        with mock.patch.object(old, "recent", lambda since: iter(unseen)):
+            self.move(old, Front("tty", "Front", self.did))
 
         # Assert
-        self.assertEqual(self.did[0], "tty wrote for 1")
+        self.assertIn("If air-boss is still open in a Back window, close it", self.said[0])
 
     def test_a_stop_that_takes_too_long_goes_by_whether_it_stopped(self) -> None:
         for after, went, did in ((DONE, True, ["opened tty /fd-own flight-deck in deck", "bg renamed 1 air-boss-retired"]),
@@ -382,6 +391,7 @@ class AirBossTest(unittest.TestCase):
 
                 # Assert
                 self.assertEqual((done, self.did[2:]), (went, did))
+                self.assertEqual("`flight-deck start` brings it up again if it stopped" in self.said[-1], not went)
 
     def test_a_start_that_takes_too_long_goes_by_whether_it_runs(self) -> None:
         for runs, went, last in ((True, False, "bg renamed 1 air-boss-retired"), (False, None, "bg resumed s1")):
@@ -533,7 +543,7 @@ class AirBossTest(unittest.TestCase):
         (self.root / "local").write_text("a file where the folder goes")
 
         # Act
-        boss.remember(self.root / "new.jsonl")
+        boss.remember("tty", self.root / "new.jsonl")
 
         # Assert
         self.assertEqual(boss.logs(), [])

@@ -92,6 +92,18 @@ class HarnessTest(unittest.TestCase):
                 # Assert
                 self.assertEqual(found, [(True, "unknown")])
 
+    def test_when_a_process_cant_be_looked_up_none_is_taken_for_closed(self) -> None:
+        # Arrange
+        self.session("one")
+        (self.home / ".grok" / "active_sessions.json").write_text('[{"session_id": "one", "pid": 11}]')
+
+        # Act
+        with mock.patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("ps", 10)):
+            found = [(strip.openable, strip.status) for strip in self.harness.recent(100)]
+
+        # Assert
+        self.assertEqual(found, [(True, "unknown")])
+
     def test_a_skill_runs_as_its_command(self) -> None:
         # Act
         prompt = self.harness.skill_prompt("fd-own", "flight-deck")

@@ -64,7 +64,8 @@ class Harness(Sessions):
                      json.loads((self.home / "active_sessions.json").read_text(encoding="utf-8"))}
         except (OSError, ValueError, KeyError, TypeError):
             return None
-        return {id for id, pid in found.items() if runs_grok(pid)}
+        runs = {id: runs_grok(pid) for id, pid in found.items()}
+        return None if None in runs.values() else {id for id, still in runs.items() if still}
 
     def logs(self, since: float) -> Iterator[Path]:
         return (log for _, log in changed_since(self.home / "sessions", "*/*/chat_history.jsonl", since))
@@ -92,10 +93,11 @@ class Harness(Sessions):
         return f"/{skill} {request}".strip()
 
 
-def runs_grok(pid: int) -> bool:
-    """@returns whether a process is still Grok's: its id can have gone to another since."""
+def runs_grok(pid: int) -> Optional[bool]:
+    """@returns whether a process is still Grok's: its id can have gone to another since; None when
+    that can't be told."""
     try:
         run = subprocess.run(["ps", "-o", "comm=", "-p", str(pid)], capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
-        return False
+        return None
     return "grok" in run.stdout.lower()

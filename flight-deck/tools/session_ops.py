@@ -111,6 +111,8 @@ class Strip:
     """The conversation it continues, which a copy of it resumes; "" when the harness doesn't say."""
     mid_turn: bool = False
     """Whether it's in the middle of a turn: working, or waiting for an approval before it goes on."""
+    paused: bool = False
+    """Whether it's paused for the day (`fd-eod`), its duties in a note until the user is back."""
     log: Optional[Path] = None
     """The file its conversation is kept in, for one `recent` found."""
     moved_to: Optional[Path] = None
