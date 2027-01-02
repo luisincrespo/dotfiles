@@ -114,7 +114,7 @@ class Harness(Sessions):
                 state = json.loads((self.jobs / job / "state.json").read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 state = {}
-            note = self.jobs / job / "tmp" / "eod-resume.md"
+            note = self.eod_note(job)
             found.append(Session(
                 name=row.get("name") or state.get("name") or job, job=job,
                 session_id=row.get("sessionId") or state.get("sessionId") or "",
@@ -161,8 +161,13 @@ class Harness(Sessions):
                                updated=parse_time(state.get("updatedAt")) or started(row),
                                session_id=str(row.get("sessionId") or state.get("sessionId") or ""),
                                mid_turn=waits or state.get("tempo") == "active" or row.get("status") == "busy",
+                               paused=recorded != "done" and self.eod_note(job).is_file(),
                                moved_to=Path(now) if now and now != cwd else None))
         return found
+
+    def eod_note(self, job: str) -> Path:
+        """@returns where a session's end-of-day note is, while it's paused for the day."""
+        return self.jobs / job / "tmp" / "eod-resume.md"
 
     def rows(self) -> "list[dict]":
         """@returns `claude agents --json --all`'s rows.

@@ -58,6 +58,59 @@ class HarnessTest(unittest.TestCase):
                           ("older", "Fix the login", "unknown", 2000, Path("/work/app"))])
         self.assertEqual(found[0].log, folder / "chat_history.jsonl")
 
+    def test_a_session_open_in_a_window_is_told_from_one_whose_window_was_killed(self) -> None:
+        # Arrange: the last one's process is another program by now
+        for id in ("open", "closed", "killed"):
+            self.session(id)
+        (self.home / ".grok" / "active_sessions.json").write_text(json.dumps(
+            [{"session_id": "open", "pid": 11}, {"session_id": "killed", "pid": 12}]))
+        programs = {"11": "/opt/bin/grok\n", "12": "bash\n"}
+        ran = mock.Mock(side_effect=lambda command, **_: subprocess.CompletedProcess(command, 0, programs[command[-1]], ""))
+
+        # Act
+        with mock.patch.object(subprocess, "run", ran):
+            live, asked = list(self.harness.recent(100)), ran.call_count
+            self.harness.last_used(100)
+
+        # Assert
+        self.assertEqual({strip.id: (strip.openable, strip.status) for strip in live},
+                         {"open": (False, "unknown"), "closed": (True, "done"), "killed": (True, "done")})
+        self.assertEqual((asked, ran.call_count), (2, 2))
+
+    def test_what_says_which_are_open_can_be_missing_or_broken(self) -> None:
+        self.session("one")
+        file = self.home / ".grok" / "active_sessions.json"
+        for text in (None, "{", "[1]", '[{"session_id": "one"}]'):
+            with self.subTest(text=text):
+                # Arrange
+                if text is not None:
+                    file.write_text(text)
+
+                # Act
+                found = [(strip.openable, strip.status) for strip in self.harness.recent(100)]
+
+                # Assert
+                self.assertEqual(found, [(True, "unknown")])
+
+    def test_when_a_process_cant_be_looked_up_none_is_taken_for_closed(self) -> None:
+        # Arrange
+        self.session("one")
+        (self.home / ".grok" / "active_sessions.json").write_text('[{"session_id": "one", "pid": 11}]')
+
+        # Act
+        with mock.patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("ps", 10)):
+            found = [(strip.openable, strip.status) for strip in self.harness.recent(100)]
+
+        # Assert
+        self.assertEqual(found, [(True, "unknown")])
+
+    def test_a_skill_runs_as_its_command(self) -> None:
+        # Act
+        prompt = self.harness.skill_prompt("fd-own", "flight-deck")
+
+        # Assert
+        self.assertEqual(prompt, "/fd-own flight-deck")
+
     def test_the_copy_that_writes_a_brief_is_deleted_and_nothing_else(self) -> None:
         for code, done in ((0, True), (1, False)):
             with self.subTest(code=code):

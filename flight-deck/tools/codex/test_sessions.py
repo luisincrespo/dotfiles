@@ -365,6 +365,21 @@ class HarnessTest(unittest.TestCase):
         self.assertIn("Codex didn't confirm its first message", outcome.says)
         self.assertNotIn("thread/archive", [method for method, _ in daemon.calls])
 
+    def test_a_session_is_renamed_through_the_daemon(self) -> None:
+        # Arrange
+        daemon = FakeDaemon([])
+        session = session_ops.Session("air-boss", "t1", "t1", self.home, running=True, busy=False, pinned=False)
+
+        # Act
+        renamed = self.harness(daemon).rename(session, "air-boss-retired")
+        daemon.drop = "thread/name/set"
+        failed = self.harness(daemon).rename(session, "air-boss")
+
+        # Assert
+        self.assertEqual(daemon.calls[0], ("thread/name/set", {"threadId": "t1", "name": "air-boss-retired"}))
+        self.assertEqual((renamed.done, failed.done), (True, False))
+        self.assertIn("couldn't rename air-boss (t1)", failed.says)
+
     def test_a_start_cut_off_before_its_message_failed_and_names_what_it_left(self) -> None:
         # Arrange
         daemon = FakeDaemon([])

@@ -76,6 +76,11 @@ one (a `<name>-retired` one doesn't count), this session doesn't take the role: 
 the question instead. Two sessions on one role arm its duties twice and overwrite each other's
 notes.
 
+**In the harness it runs in.** When the role's entry names a `harness` (its folder under Flight
+Deck's `tools/`) and this session runs in another, this session doesn't take the role either: no
+harness lists another's sessions, so nothing else would show there are two. Say where it runs. For
+the Air Boss, add that `flight-deck start` moves it here, once the user picks this harness there.
+
 Except with `--list` or `--fresh`, name the session after the role's `name` with `fd-session-name`,
 and check its printed line says the name took. An adopted session keeps the name it has: the entry
 takes that name rather than renaming a session others already message. On Claude Code, pin it too,
@@ -113,11 +118,13 @@ time in the notes, arm one wakeup for the earliest, and on each wake run what's 
 due times, and re-arm for the next. A self-paced wakeup waits an hour at most, so a duty due days
 out is armed as a session cron instead: record its id in the notes, and re-arm it after a restart
 and before its 30-day expiry. A Monitor for an event duty expires after 30 minutes at most: re-arm
-it on each expiry notice. On a harness with none of these, the due times in the notes are the
-schedule: run what's due whenever the role starts or is asked anything, and end each turn with
-what's due next and when. While the notes' *In flight* has entries, checking them is a duty too,
-every few hours, so a role with no other duty still gets woken for it; so is a lead's punted list,
-weekly (*The lead*).
+it on each expiry notice. On a harness with no wakeup of its own, but whose background commands wake
+the session when they exit, one `sleep` until the earliest due time is the wakeup, an hour at most.
+On a harness with none of these, the due times in the notes are the schedule: run what's due
+whenever the role starts or is asked anything, and end each turn with what's due next and when.
+Where sessions can't message this one, read the inbox on each wake too: it's how they reach it.
+While the notes' *In flight* has entries, checking them is a duty too, every few hours, so a role
+with no other duty still gets woken for it; so is a lead's punted list, weekly (*The lead*).
 
 A duty that changes production state goes through its procedure skill's own gates, and the user's
 go.
@@ -130,7 +137,8 @@ go.
 - **Another role's**: send it to that role's session by name with `SendMessage`: the question, who
   asked, and what you already know. Tell the asker where it went. Its session isn't running →
   answer from its notes if they cover it, and otherwise give the asker the command that starts it:
-  `cd <launch_dir> && claude --bg -n <name> "/fd-own <project> <role>"`.
+  `cd <launch_dir> && claude --bg -n <name> "/fd-own <project> <role>"`. Its entry names another
+  `harness` → its session can't be messaged or listed from here: leave it an inbox note (Step 4).
 - **Nobody's**: the lead's. The lead answers, or says it's unowned and offers the user a role for
   it once the same kind of question has come up twice.
 - **No project's, or every session's**: the Air Boss's. A lead sends it there.

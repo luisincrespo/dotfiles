@@ -25,7 +25,10 @@ import time
 from datetime import datetime, timezone
 from itertools import islice
 from pathlib import Path
-from typing import Callable, Optional
+from typing import TYPE_CHECKING, Callable, Optional
+
+if TYPE_CHECKING:
+    from air_boss import Choice
 
 TOOLS = Path(__file__).resolve().parent.parent / "tools"
 if str(TOOLS) not in sys.path:
@@ -56,39 +59,54 @@ GO_ON = ("Say in a line or two what the task is and where it stands, then go on 
 
 
 def pick_up(into: Sessions, others: "list[Sessions]", local: Path, standing: "set[str]",
-            ask: Callable[[str], str] = input) -> bool:
-    """Offer to carry on a session from another harness, and do.
+            ask: Callable[[str], str] = input, boss: "Optional[Choice]" = None,
+            bosses: Callable[[Strip], bool] = lambda strip: False) -> bool:
+    """Offer to carry on a session from another harness, and do. What the user can do with the Air Boss
+    there is on the same list.
 
     @param into: the harness the user picked.
     @param others: the other harnesses installed here.
     @param local: the machine-local folder, `~/.agents/local`.
     @param standing: the names of the standing roles' sessions, which `start` runs where config says.
     @param ask: asks the user a question and returns the line they typed.
+    @param boss: what the user can do with the Air Boss there, an `air_boss.Choice`, if anything.
+    @param bosses: says whether a session is the Air Boss's, now or before: none of those is offered.
     @returns whether that's all: False for the harness's own view to open, the user having picked
         none, or there being none.
     """
-    if into.carry_on_command("", "") is None:
-        return False
     folder = local / "state" / "pick-ups"
     try:
-        found, kept, failed = offered(others, standing, carried_on(folder))
+        found, kept, failed = offered(others, standing, carried_on(folder), bosses) \
+            if into.carry_on_command("", "") is not None else ([], [], [])
         for harness, why in failed:
             print(f"Couldn't read {harness.harness}'s sessions, so none is offered: {why}")
-        if not found:
+        if not found and not boss:
             return False
-        print(f"\nCarry on a session from another harness in {into.harness}?")
-        for number, (harness, strip) in enumerate(found, 1):
-            print(f"  {number}  {row(harness, strip)}")
+        rows = [(row(harness, strip), (harness, strip)) for harness, strip in found]
+        if boss:
+            rows.insert(0 if boss.first else len(rows), (fitted(f"{boss.name:<36}  {boss.does}"), None))
+        print(f"\n{question(into, bool(found), boss)}")
+        for number, (text, _) in enumerate(rows, 1):
+            print(f"  {number}  {text}")
         for harness, strip in kept:
             print(f"     {one_line(strip.name, 36)} stays in {harness.harness}: it's a standing role's")
+        numbers = f"1 to {len(rows)}" if len(rows) > 1 else "1"
+        enter, view = ("Enter for 1, or 0", "0") if boss and boss.first else ("or Enter", "")
         while True:
-            typed = ask(f"1 to {len(found)}, or Enter for {into.harness}'s own sessions: ").strip()
-            if not typed:
+            typed = ask(f"{numbers}, {enter} for {into.harness}'s own sessions: ").strip()
+            if typed == view:
                 return False
-            if not (typed.isascii() and typed.isdigit() and 0 < int(typed) <= len(found)):
-                print(f"Type a number from 1 to {len(found)}, or just Enter.")
+            typed = typed or "1"
+            if not (typed.isascii() and typed.isdigit() and 0 < int(typed) <= len(rows)):
+                print(f"Type a number from 1 to {len(rows)}, or just Enter.")
                 continue
-            source, strip = found[int(typed) - 1]
+            picked = rows[int(typed) - 1][1]
+            if not picked:
+                went = boss.act()
+                if went is None:
+                    continue
+                return went
+            source, strip = picked
             listed = listed_now(source, strip)  # not as it was before the question, which can wait for hours
             if (listed or strip).status == WORKING:
                 print(f"{one_line(strip.name, 60)} is in the middle of a turn: carry it on once that's done.")
@@ -100,7 +118,22 @@ def pick_up(into: Sessions, others: "list[Sessions]", local: Path, standing: "se
         return True
 
 
-def offered(others: "list[Sessions]", standing: "set[str]", taken: "dict[str, float]") -> \
+def question(into: Sessions, found: bool, boss: "Optional[Choice]") -> str:
+    """@returns what the list asks.
+
+    @param found: whether there are sessions to carry on.
+    """
+    carry_on = "arry on a session from another harness" if found else ""
+    if not boss:
+        return f"C{carry_on} in {into.harness}?"
+    if boss.first:
+        return f"Open the Air Boss in {into.harness}" + (f", or c{carry_on} there?" if found else "?")
+    return f"C{carry_on} in {into.harness}, or move the Air Boss there?" if found else \
+        f"Move the Air Boss to {into.harness}?"
+
+
+def offered(others: "list[Sessions]", standing: "set[str]", taken: "dict[str, float]",
+            bosses: Callable[[Strip], bool] = lambda strip: False) -> \
         "tuple[list[tuple[Sessions, Strip]], list[tuple[Sessions, Strip]], list[tuple[Sessions, Exception]]]":
     """@returns the sessions to offer, the last changed first; the standing roles' among them, which
     aren't; and the harnesses whose sessions couldn't be read, each with why."""
@@ -112,7 +145,7 @@ def offered(others: "list[Sessions]", standing: "set[str]", taken: "dict[str, fl
                 if len(mine) == SHOWN:
                     break
                 if (strip.updated or 0) <= taken.get(f"{harness.key}/{strip.session_id}", 0) or not (
-                        strip.workplace and strip.workplace.is_dir()):
+                        strip.workplace and strip.workplace.is_dir()) or bosses(strip):
                     continue
                 (kept if strip.name in standing else mine).append((harness, strip))
         except Exception as error:  # noqa: BLE001: one harness's files don't keep the others' from being offered
@@ -135,7 +168,11 @@ def row(harness: Sessions, strip: Strip) -> str:
     """@returns a session's line in the list: its name, harness, age and folder, in one line of the
     terminal."""
     folder = str(strip.workplace).replace(str(Path.home()), "~", 1)
-    line = f"{one_line(strip.name, 36):<36}  {harness.harness:<12}  {ago(strip.updated):>8}  {folder}"
+    return fitted(f"{one_line(strip.name, 36):<36}  {harness.harness:<12}  {ago(strip.updated):>8}  {folder}")
+
+
+def fitted(line: str) -> str:
+    """@returns a line of the list, cut to the terminal's width."""
     return one_line(line, max(40, shutil.get_terminal_size().columns - 6), squeeze=False)
 
 
@@ -165,7 +202,7 @@ def carry_on(source: Sessions, strip: Strip, listed: Optional[Strip], into: Sess
     @param folder: where the brief is kept.
     """
     name = one_line(strip.name, 60)
-    if listed and not listed.openable:
+    if not (listed or strip).openable:
         print(f"{name} is open in another terminal: close it there, so that only one of them changes the files.")
     elif not stoppable(source, listed) and strip.status != DONE:
         print(f"If {name} is still open in {source.harness}, close it there, so that only one of them changes "
@@ -197,7 +234,7 @@ def carry_on(source: Sessions, strip: Strip, listed: Optional[Strip], into: Sess
 
     began = time.time()
     went = run_in_front(into.carry_on_command(name, prompt), strip.workplace,
-                        up=lambda: has_message(into, began, mark), once_up=took_over)
+                        up=lambda: log_with(into, began, mark) is not None, once_up=took_over)
     if went is None:
         print(f"\nNothing shows that {into.harness} took {name} over, so it's as it was in {source.harness}. If it did, "
               "end one of the two, so that only one changes the files."
@@ -233,17 +270,17 @@ def let_go(source: Sessions, listed: Optional[Strip]) -> Outcome:
     return stop_unless_changed(source, listed, waiting=True)
 
 
-def has_message(into: Sessions, began: float, part: str) -> bool:
-    """@returns whether a log of the harness that changed since `began` has `part` near its start,
-    which says the session it was the first message of is up."""
+def log_with(into: Sessions, began: float, part: str) -> Optional[Path]:
+    """@returns the log of the harness that changed since `began` and has `part` near its start, which
+    says the session it was the first message of is up; None when none does."""
     for path in into.logs(began - 1):
         try:
             with open(path, "rb") as log:
                 if part.encode() in log.read(HEAD):
-                    return True
+                    return path
         except OSError:
             continue
-    return False
+    return None
 
 
 def run_in_front(command: "list[str]", folder: Path, up: Callable[[], bool], once_up: Callable[[], Outcome],
