@@ -6,6 +6,8 @@ of the user is stood in for.
 """
 
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -18,7 +20,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import air_boss  # noqa: E402
-from session_ops import DONE, IDLE, NEEDS_YOU, WORKING, Outcome, Sessions, Strip  # noqa: E402
+from session_ops import DONE, IDLE, NEEDS_YOU, UNKNOWN, WORKING, Outcome, Sessions, Strip  # noqa: E402
 
 
 class Front(Sessions):
@@ -30,7 +32,7 @@ class Front(Sessions):
         self.brief = Outcome(True, "Waiting on the security team.")
 
     def recent(self, since: float, live: bool = True):
-        return iter(self.found)
+        return (strip for strip in self.found if strip.updated >= since)
 
     def write_brief(self, strip: Strip, request: str) -> Outcome:
         self.did.append(f"{self.key} wrote for {strip.id}")
@@ -81,6 +83,11 @@ class Background(Idle):
 
     stops = Outcome(True, "stopped")
     resumes = Outcome(True, "resumed it")
+    paused = False
+
+    def list(self) -> list:
+        note = Path("eod-resume.md") if self.paused else None
+        return [replace(air_boss.as_session(strip), note=note) for strip in self.found]
 
     def stop(self, session, dry: bool = False) -> Outcome:
         self.did.append(f"{self.key} stopped {session.job}")
@@ -126,8 +133,8 @@ class AirBossTest(unittest.TestCase):
     def strip(self, status: str = IDLE, name: str = "air-boss", **extra) -> Strip:
         log = self.root / "old.jsonl"
         log.write_text("{}\n")
-        return Strip("", "1", name, status, **{"cwd": self.work, "updated": time.time(), "session_id": "s1", "log": log,
-                                               **extra})
+        return Strip(**{"harness": "", "id": "1", "name": name, "status": status, "cwd": self.work, "updated": time.time(),
+                        "session_id": "s1", "log": log, **extra})
 
     def boss(self, home: Optional[Sessions], key: str = "") -> air_boss.AirBoss:
         role = SimpleNamespace(name="air-boss", command="/fd-own flight-deck", folder=self.folder, launch_dir=self.work,
@@ -205,6 +212,30 @@ class AirBossTest(unittest.TestCase):
                 self.assertEqual(self.did, ["config says tty", "opened tty /fd-own flight-deck in deck"])
                 self.assertTrue(any("the notes are all there is" in note.read_text() for note in self.notes_left()))
 
+    def test_one_that_waits_for_an_approval_is_stopped_where_it_can_be(self) -> None:
+        # Arrange
+        old = Background("bg", "Back", self.did, self.strip(NEEDS_YOU, mid_turn=True))
+
+        # Act
+        done = self.move(old, Front("tty", "Front", self.did))
+
+        # Assert
+        self.assertTrue(done)
+        self.assertIn("bg stopped 1", self.did)
+
+    def test_an_old_one_that_cant_be_renamed_is_named_for_the_user_to(self) -> None:
+        # Arrange
+        slow = mock.Mock(side_effect=subprocess.TimeoutExpired("bg rename", 60))
+
+        # Act
+        with mock.patch.object(Background, "rename", slow):
+            done = self.move(Background("bg", "Back", self.did, self.strip()), Background("new", "New", self.did))
+
+        # Assert
+        self.assertIs(done, False)
+        self.assertEqual(self.where, "new")
+        self.assertIn("Rename the old air-boss in Back yourself, since it no longer holds the role", self.text())
+
     def test_one_that_ended_isnt_stopped_and_one_with_a_name_of_its_own_keeps_it(self) -> None:
         # Arrange
         old = Background("bg", "Back", self.did, self.strip(DONE, name="a title of its own"))
@@ -264,30 +295,130 @@ class AirBossTest(unittest.TestCase):
         # Assert
         self.assertIn(f"not trusted. To have it go on: `cd {self.work} && bg open 1`", self.text())
 
-    def test_it_stays_while_it_works_or_is_open_in_a_window_and_the_question_is_asked_again(self) -> None:
-        for strip, why in ((self.strip(WORKING), "in the middle of a turn"),
-                           (self.strip(openable=False), "open in Back, in another window: close it there")):
+    def test_it_stays_while_it_cant_be_let_go_and_the_question_is_asked_again(self) -> None:
+        paused = Background("bg", "Back", self.did, self.strip())
+        paused.paused = True
+        for old, why in ((Background("bg", "Back", self.did, self.strip(WORKING)), "in the middle of a turn"),
+                         (Background("bg", "Back", self.did, self.strip(openable=False)),
+                          "open in Back, in another window: close it there"),
+                         (Idle("bg", "Back", self.did, self.strip(NEEDS_YOU, mid_turn=True)), "waits for your answer in Back"),
+                         (paused, "paused for the day")):
             with self.subTest(why=why):
                 # Act
-                went = self.move(Background("bg", "Back", self.did, strip), Front("tty", "Front", self.did))
+                went = self.move(old, Front("tty", "Front", self.did))
 
                 # Assert
                 self.assertIsNone(went)
                 self.assertEqual(self.did, [])
                 self.assertIn(why, self.said[-1])
 
-    def test_it_stays_when_it_began_a_turn_while_its_copy_wrote(self) -> None:
+    def test_it_stays_when_it_did_something_while_its_copy_wrote(self) -> None:
+        for kind, since in ((Background, {"status": WORKING}), (Background, {"updated": time.time() + 9}),
+                            (Front, {"openable": False})):
+            with self.subTest(kind=kind, since=since):
+                # Arrange
+                self.did.clear()
+                old = kind("bg", "Back", self.did, self.strip(NEEDS_YOU))
+                old.meanwhile = lambda: old.found.__setitem__(0, replace(old.found[0], **since))
+
+                # Act
+                went = self.move(old, Front("tty", "Front", self.did))
+
+                # Assert
+                self.assertIsNone(went)
+                self.assertEqual(self.did, ["bg wrote for 1", "config says tty", "config says bg again"])
+                self.assertEqual(self.notes_left(), [])
+
+    def test_it_stays_when_a_session_has_its_name_where_it_would_go(self) -> None:
         # Arrange
-        old = Background("bg", "Back", self.did, self.strip(NEEDS_YOU))
-        old.meanwhile = lambda: old.found.__setitem__(0, replace(old.found[0], status=WORKING))
+        there = Background("new", "New", self.did, self.strip(id="2", session_id="s2"))
 
         # Act
-        went = self.move(old, Front("tty", "Front", self.did))
+        went = self.move(Background("bg", "Back", self.did, self.strip()), there)
 
         # Assert
         self.assertIsNone(went)
-        self.assertEqual(self.did, ["bg wrote for 1", "config says tty", "config says bg again"])
-        self.assertEqual(self.notes_left(), [])
+        self.assertEqual(self.did, [])
+        self.assertIn("a session called air-boss runs in New already", self.said[-1])
+
+    def test_one_that_may_be_open_unseen_is_for_the_user_to_close(self) -> None:
+        # Act
+        went = self.move(Idle("bg", "Back", self.did, self.strip(UNKNOWN)), Front("tty", "Front", self.did))
+
+        # Assert
+        self.assertTrue(went)
+        self.assertEqual(self.said[0], "If air-boss is still open in a Back window, close it: only one may hold the role.")
+
+    def test_one_opened_in_front_is_found_however_long_ago_it_changed(self) -> None:
+        # Arrange
+        long_ago = time.time() - 60 * 24 * 60 * 60
+        old = Front("tty", "Front", self.did, self.strip(DONE, name="a title", updated=long_ago))
+        os.utime(self.root / "old.jsonl", (long_ago + 60, long_ago + 60))
+        boss = self.boss(old)
+        boss.remember(self.root / "old.jsonl")
+
+        # Act
+        boss.choice(Background("bg", "Back", self.did)).act()
+
+        # Assert
+        self.assertEqual(self.did[0], "tty wrote for 1")
+
+    def test_a_stop_that_takes_too_long_goes_by_whether_it_stopped(self) -> None:
+        for after, went, did in ((DONE, True, ["opened tty /fd-own flight-deck in deck", "bg renamed 1 air-boss-retired"]),
+                                 (IDLE, None, ["config says bg again"])):
+            with self.subTest(after=after):
+                # Arrange
+                self.did.clear()
+                self.where = "bg"
+                old = Background("bg", "Back", self.did, self.strip())
+
+                def stop(session):
+                    old.found[0] = replace(old.found[0], status=after)
+                    raise subprocess.TimeoutExpired("bg stop", 120)
+
+                # Act
+                with mock.patch.object(Background, "stop", lambda _, session: stop(session)):
+                    done = self.move(old, Front("tty", "Front", self.did))
+
+                # Assert
+                self.assertEqual((done, self.did[2:]), (went, did))
+
+    def test_a_start_that_takes_too_long_goes_by_whether_it_runs(self) -> None:
+        for runs, went, last in ((True, False, "bg renamed 1 air-boss-retired"), (False, None, "bg resumed s1")):
+            with self.subTest(runs=runs):
+                # Arrange
+                self.did.clear()
+                into = Background("new", "New", self.did)
+
+                def start(*_, dry=False):
+                    if dry:
+                        return Outcome(True, "would")
+                    into.found = [self.strip(id="2", session_id="s2")] if runs else []
+                    raise subprocess.TimeoutExpired("new --bg", 120)
+
+                # Act
+                with mock.patch.object(into, "start", start):
+                    done = self.move(Background("bg", "Back", self.did, self.strip()), into)
+
+                # Assert
+                self.assertEqual(done, went)
+                self.assertTrue(self.did[-1].startswith(last))
+
+    def test_what_fails_on_the_way_back_keeps_nothing_else_from_being_put_back(self) -> None:
+        # Arrange
+        self.comes_up = False
+        slow = mock.Mock(side_effect=subprocess.TimeoutExpired("bg resume", 120))
+
+        # Act
+        with mock.patch.object(Path, "unlink", side_effect=OSError("read-only")), \
+                mock.patch.object(Background, "resume", slow):
+            self.move(Background("bg", "Back", self.did, self.strip()), Front("tty", "Front", self.did))
+
+        # Assert
+        self.assertEqual(self.where, "bg")
+        slow.assert_called_once()
+        self.assertIn("read-only", self.text())
+        self.assertIn(f"To have it go on: `cd {self.work} && bg open 1`", self.text())
 
     def test_what_cant_be_done_leaves_it_where_it_is(self) -> None:
         def untrusted(old, into): into.can = Outcome(False, "the folder isn't trusted")
@@ -358,6 +489,8 @@ class AirBossTest(unittest.TestCase):
 
     def test_where_it_runs_in_the_background_it_starts_when_it_isnt_running(self) -> None:
         for strips, did in (([], ["bg started air-boss in deck: /fd-own flight-deck"]),
+                            ([self.strip(UNKNOWN)], ["bg started air-boss in deck: /fd-own flight-deck",
+                                                     "bg renamed 1 air-boss-retired"]),
                             ([self.strip(DONE)], ["bg started air-boss in deck: /fd-own flight-deck",
                                                   "bg renamed 1 air-boss-retired"]),
                             ([self.strip(DONE), replace(self.strip(IDLE), id="2")], [])):

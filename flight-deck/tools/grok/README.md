@@ -70,8 +70,9 @@ In both, a hook that fails any other way lets the command run, so `fd-pr-merge` 
   shows and answers them on a board of its own, which `flight-deck start` opens. `start` also carries
   a session on from here in another harness, or from another one here, as `sessions.py` does it:
   Grok says which sessions are open in a window (`~/.grok/active_sessions.json`), but not which are at
-  work, and stops none from outside, so closing the old one is yours. Nothing wires them into Flight Control yet, nor the cloud agents, which need an
-  API key (`GET /v0/agents`, `POST /v0/agents/{id}/followup`).
+  work, and stops none from outside, so closing the old one is yours. Nothing wires them into Flight
+  Control yet, nor the cloud agents, which need an API key (`GET /v0/agents`,
+  `POST /v0/agents/{id}/followup`).
 - **What its sessions cost**: `fd-usage-insights` doesn't read them.
 
 ## Cloud agents

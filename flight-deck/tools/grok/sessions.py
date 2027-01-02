@@ -22,7 +22,7 @@ from typing import Iterator, Optional
 _TOOLS = Path(__file__).resolve().parent.parent
 if str(_TOOLS) not in sys.path:
     sys.path.insert(0, str(_TOOLS))
-from session_ops import UNKNOWN, Outcome, Sessions, Strip, changed_since, write_handoff  # noqa: E402
+from session_ops import DONE, UNKNOWN, Outcome, Sessions, Strip, changed_since, write_handoff  # noqa: E402
 
 COMMAND = "grok"
 """The command that says Grok Build is installed."""
@@ -41,7 +41,7 @@ class Harness(Sessions):
         self.home = Path(os.environ.get("GROK_HOME") or (home or Path.home()) / ".grok")
 
     def recent(self, since: float, live: bool = True) -> Iterator[Strip]:
-        opened = self.open_now() if live else set()
+        opened = self.open_now() if live else None
         for at, file in changed_since(self.home / "sessions", "*/*/summary.json", since):
             try:
                 summary = json.loads(file.read_text(encoding="utf-8"))
@@ -52,16 +52,18 @@ class Harness(Sessions):
             name = str(summary.get("generated_title") or summary.get("session_summary") or "")
             if not name or summary.get("hidden") or kind == "headless" or "subagent" in kind:
                 continue
-            yield Strip(self.key, id, name, UNKNOWN, cwd=folder, updated=at, session_id=id,
-                        log=file.with_name("chat_history.jsonl"), openable=id not in opened)
+            closed = opened is not None and id not in opened
+            yield Strip(self.key, id, name, DONE if closed else UNKNOWN, cwd=folder, updated=at, session_id=id,
+                        log=file.with_name("chat_history.jsonl"), openable=id not in (opened or ()))
 
-    def open_now(self) -> set[str]:
-        """@returns the ids of the sessions open in a window."""
+    def open_now(self) -> Optional[set[str]]:
+        """@returns the ids of the sessions open in a window, those its dashboard started among them;
+        None when that can't be told."""
         try:
             found = {str(each["session_id"]): int(each["pid"]) for each in
                      json.loads((self.home / "active_sessions.json").read_text(encoding="utf-8"))}
         except (OSError, ValueError, KeyError, TypeError):
-            return set()
+            return None
         return {id for id, pid in found.items() if runs_grok(pid)}
 
     def logs(self, since: float) -> Iterator[Path]:

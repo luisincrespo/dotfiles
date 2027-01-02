@@ -73,7 +73,8 @@ class HarnessTest(unittest.TestCase):
             self.harness.last_used(100)
 
         # Assert
-        self.assertEqual({strip.id: strip.openable for strip in live}, {"open": False, "closed": True, "killed": True})
+        self.assertEqual({strip.id: (strip.openable, strip.status) for strip in live},
+                         {"open": (False, "unknown"), "closed": (True, "done"), "killed": (True, "done")})
         self.assertEqual((asked, ran.call_count), (2, 2))
 
     def test_what_says_which_are_open_can_be_missing_or_broken(self) -> None:
@@ -86,10 +87,10 @@ class HarnessTest(unittest.TestCase):
                     file.write_text(text)
 
                 # Act
-                found = [strip.openable for strip in self.harness.recent(100)]
+                found = [(strip.openable, strip.status) for strip in self.harness.recent(100)]
 
                 # Assert
-                self.assertEqual(found, [True])
+                self.assertEqual(found, [(True, "unknown")])
 
     def test_a_skill_runs_as_its_command(self) -> None:
         # Act

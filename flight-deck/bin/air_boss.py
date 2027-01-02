@@ -22,14 +22,17 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from pick_up import LATELY, log_with, one_line, run_in_front
-from session_ops import (DONE, ROLES_RUN_IN, WORKING, Outcome, Session, Sessions, Strip,
-                         as_listed_now, runs)
+from session_ops import (DONE, ROLES_RUN_IN, UNKNOWN, WORKING, Outcome, Session, Sessions, Strip,
+                         runs)
 
 ASK = ("The user is moving your role to {harness}, where a new session takes it over from your notes, {notes}, and "
        "your inbox. Reply with what you know that they lack and it needs: what you were in the middle of, what you're "
        "waiting on and from whom, what the user asked for or decided, and any duty that ran since the notes say it "
        "did. Change nothing and run nothing. Reply with that alone, or with \"Nothing.\" when the notes have it all.")
 """What a copy of the old session is asked for."""
+
+DAY = 24 * 60 * 60
+"""In seconds: more than a session's files lie apart, one of them written after the others."""
 
 STAYS = ("The user was moving your role to {harness}, and that session didn't come up, so the role stays yours. You were "
          "stopped for it: arm your duties again from your notes, run what came due, and go on.")
@@ -104,9 +107,10 @@ class AirBoss:
             return True
         if not in_background(into):
             return False
-        if running and running.status != DONE:
+        if is_up(running):
             return True
         print()
+        self.ask_to_close(running, into)
         self.begin(into, self.prompt(into), once_up=lambda: retire(into, running, self.role.name) if running else "")
         return True
 
@@ -120,7 +124,7 @@ class AirBoss:
             named = [strip for strip in harness.strips() or [] if strip.name == self.role.name]
             listed = max(named, key=runs, default=None)
             opened = self.logs()
-            for strip in harness.recent(time.time() - LATELY):
+            for strip in harness.recent(self.lately(opened)):
                 if listed and strip.session_id in (listed.id, listed.session_id):
                     return replace(listed, session_id=strip.session_id, log=strip.log, cwd=strip.cwd,
                                    moved_to=strip.moved_to)
@@ -129,6 +133,16 @@ class AirBoss:
             return listed
         except (RuntimeError, OSError, subprocess.SubprocessError) as error:
             raise CantTell(str(error)) from error
+
+    @staticmethod
+    def lately(opened: "list[str]") -> float:
+        """@returns how far back to look for its session: a while, and to the last one opened for it
+        however long ago that changed, since nothing but its log says which one that is."""
+        since = time.time() - LATELY
+        try:
+            return min(since, Path(opened[-1]).stat().st_mtime - DAY) if opened else since
+        except OSError:
+            return since
 
     def held_by(self, strip: Strip) -> bool:
         """@returns whether a session holds the role, or did."""
@@ -142,11 +156,16 @@ class AirBoss:
             return None
         try:
             old = self.find(home) if home else None
+            if self.busy(old):
+                return None
+            if is_up(self.find(into)):
+                print(f"It stays where it is: a session called {self.name} runs in {into.harness} already. End that one, "
+                      "then pick this again.")
+                return None
         except CantTell as error:
-            print(f"Couldn't tell whether {self.name} is running in {home.harness}, so it stays there: {error}")
+            print(f"Couldn't tell whether {self.name} is running, so it stays in {self.source}: {error}")
             return None
-        if self.busy(old):
-            return None
+        self.ask_to_close(old, home)
         prompt = f"{self.prompt(into)}\n\nYou take the role over from its session in {self.source}."
         if in_background(into):
             can = into.start(self.role.name, folder, prompt, dry=True)
@@ -173,21 +192,50 @@ class AirBoss:
                 return None if in_background(into) else True
         finally:
             for step in [] if up else undo:
-                step()
+                try:
+                    step()
+                except OSError as error:  # the rest is still to be undone
+                    print(error)
         print(f"{self.name} moved to {into.harness}" + (
             ", where `flight-deck start` brings it up from now on." if in_background(into) else
             ". Its duties run while it's open there, and `flight-deck start` opens it."))
         return not in_background(into)
 
     def busy(self, old: Optional[Strip]) -> bool:
-        """@returns whether its session can't be stopped now, having said why."""
-        if old and not old.openable:
+        """@returns whether its session can't be stopped now, having said why.
+
+        @raises CantTell: when its harness doesn't say.
+        """
+        if not old:
+            return False
+        if not old.openable:
             print(f"{self.name} is open in {self.source}, in another window: close it there, then pick this again.")
-        elif old and old.status == WORKING:
+        elif old.status == WORKING:
             print(f"{self.name} is in the middle of a turn: move it once that's done.")
+        elif old.mid_turn and not can_stop(self.home):
+            print(f"{self.name} waits for your answer in {self.source}, in the middle of a turn: answer it there, and "
+                  "move it once that's done.")
+        elif self.paused(old):
+            print(f"{self.name} is paused for the day: tell it you're back, in {self.source}, and move it once it has "
+                  "picked its duties up.")
         else:
             return False
         return True
+
+    def paused(self, old: Strip) -> bool:
+        """@returns whether its session is paused for the day, its duties waiting in a note of its own.
+
+        @raises CantTell: when its harness doesn't say.
+        """
+        try:
+            return any(each.paused for each in self.home.list() or [] if each.job == old.id)
+        except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+            raise CantTell(str(error)) from error
+
+    def ask_to_close(self, old: Optional[Strip], harness: Optional[Sessions]) -> None:
+        """Say that its session may be open in a window, when its harness can't tell."""
+        if old and old.status == UNKNOWN:
+            print(f"If {self.name} is still open in a {harness.harness} window, close it: only one may hold the role.")
 
     def let_go(self, old: Strip, into: Sessions, undo: "list[Callable[[], None]]") -> bool:
         """Stop its session, where the harness can. In one that can't, it's idle, and only the user
@@ -198,23 +246,32 @@ class AirBoss:
         """
         home = self.home
         try:
-            now = as_listed_now(old, home)
-        except (RuntimeError, OSError, subprocess.SubprocessError) as error:
-            print(f"It stays where it is: {error}")
-            return False
-        if self.busy(now):  # it went on while the copy wrote
-            return False
-        if now and now.status != DONE and type(home).stop is not Sessions.stop:
-            stopped = home.stop(as_session(now))
-            if not stopped.done:
-                print(f"It stays where it is: {stopped.says}")
+            now = self.find(home)
+            if self.busy(now):  # it went on while the copy wrote
                 return False
-            undo.append(lambda: self.go_on(now, into))
+            if now and now.updated != old.updated:
+                print(f"It stays where it is: {self.name} did something while its copy wrote, so that lacks it. Pick this "
+                      "again.")
+                return False
+            if not now or now.status == DONE or not can_stop(home):
+                return True
+            try:
+                stopped = home.stop(as_session(now))
+            except (OSError, subprocess.SubprocessError) as error:  # it took too long, and can have stopped
+                after = self.find(home)
+                stopped = Outcome(not after or after.status == DONE, str(error))
+        except CantTell as error:
+            print(f"It stays where it is, and `flight-deck start` brings it up again if it stopped: {error}")
+            return False
+        if not stopped.done:
+            print(f"It stays where it is: {stopped.says}")
+            return False
+        undo.append(lambda: self.go_on(now, into))
         return True
 
     def go_on(self, old: Strip, into: Sessions) -> None:
         """Have the session stopped for a move go on, its conversation as it was."""
-        went = self.home.resume(as_session(old), STAYS.format(harness=into.harness))
+        went = tried(lambda: self.home.resume(as_session(old), STAYS.format(harness=into.harness)))
         again = self.home.reopen_command(old)
         print(went.says if went.done or not again else
               f"{went.says}. To have it go on: `cd {shlex.quote(str(old.cwd or Path.home()))} && {again}`")
@@ -266,7 +323,10 @@ class AirBoss:
         @returns whether it came up.
         """
         if in_background(into):
-            went = into.start(self.role.name, self.role.launch_dir, prompt)
+            try:
+                went = into.start(self.role.name, self.role.launch_dir, prompt)
+            except (OSError, subprocess.SubprocessError, KeyboardInterrupt) as error:  # it can have started
+                went = Outcome(self.came_up(into), str(error) or "interrupted")
             print(went.says)
             self.say(once_up() if went.done else "")
             return went.done
@@ -279,15 +339,22 @@ class AirBoss:
                 found.append(log)
             return bool(log)
 
-        def came_up() -> Outcome:
+        def now_up() -> Outcome:
             self.remember(found[-1])
             return Outcome(True, once_up())
 
         went = run_in_front(into.carry_on_command(self.role.name, f"{prompt}\n\n({mark})"), self.role.launch_dir, up,
-                            came_up)
+                            now_up)
         print()
         self.say(went.says if went else "")
         return went is not None
+
+    def came_up(self, into: Sessions) -> bool:
+        """@returns whether its session runs in a harness, as far as that can be told."""
+        try:
+            return is_up(self.find(into))
+        except CantTell:
+            return False
 
     @staticmethod
     def say(text: str) -> None:
@@ -320,12 +387,32 @@ def in_background(harness: Sessions) -> bool:
     return type(harness).start is not Sessions.start
 
 
+def can_stop(harness: Sessions) -> bool:
+    """@returns whether a harness can stop a session."""
+    return type(harness).stop is not Sessions.stop
+
+
+def is_up(strip: Optional[Strip]) -> bool:
+    """@returns whether a session is known to run. One its harness can't tell about isn't: it runs in
+    the background of none."""
+    return strip is not None and (not strip.openable or strip.status not in (DONE, UNKNOWN))
+
+
+def tried(operation: Callable[[], Outcome]) -> Outcome:
+    """@returns how an operation on a session went; not done, when its harness's command can't run or
+    takes too long."""
+    try:
+        return operation()
+    except (OSError, subprocess.SubprocessError) as error:
+        return Outcome(False, str(error))
+
+
 def retire(harness: Sessions, strip: Strip, name: str) -> str:
     """Take the role's name off a session that no longer holds it, where it has it and the harness can
     rename one. @returns what to say when that failed."""
     if strip.name != name or type(harness).rename is Sessions.rename:
         return ""
-    went = harness.rename(as_session(strip), retired(name))
+    went = tried(lambda: harness.rename(as_session(strip), retired(name)))
     return "" if went.done else \
         f"Rename the old {one_line(name, 36)} in {harness.harness} yourself, since it no longer holds the role: {went.says}"
 

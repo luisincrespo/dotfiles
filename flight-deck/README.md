@@ -73,15 +73,15 @@ others that changed in the last week, closed ones too. Pick one, and it goes on 
 It's a brief, not a copy: the new session knows what the old one wrote down, and can read the files.
 What the old session knew goes to the new harness's model. Standing roles aren't offered, since config
 says where they run, and one in the middle of a turn is refused until that's done. Grok Build doesn't
-say which of its sessions are at work, so look before you carry one on. After Enter, or for an answer
+say whether an open session is at work, so look before you carry one on. After Enter, or for an answer
 `start` remembered, the harness's own view opens as usual.
 
 **Move the Air Boss to another harness.** It's on the same list, last. Only one session holds the role
 at a time:
 
 1. A copy of the old session writes down what its notes lack, into the role's inbox.
-2. The old session stops, where the harness can stop one. One in the middle of a turn, or open in a
-   Grok Build window, has to end that first.
+2. The old session stops, where the harness can stop one. One in the middle of a turn, paused for the
+   day, or open in a Grok Build window has to end that first.
 3. The new one starts, in the background in Claude Code and Codex, in front of you in Grok Build, and
    takes over from the notes and the inbox. Once it's up, the old one is renamed `air-boss-retired`,
    where the harness can rename one. If it doesn't come up, the old one goes on.
