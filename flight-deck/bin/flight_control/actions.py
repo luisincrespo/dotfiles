@@ -157,7 +157,8 @@ def start_owner(owner: Owner, harnesses: list[Sessions], projects: "tuple[Projec
     """
     harness = by_key(harnesses, "local").get(owner.harness)
     if not harness:
-        return Outcome(False, f"{owner.name} runs on {owner.harness}, which isn't installed here")
+        return Outcome(False, f"{owner.name} runs on {owner.harness}, which isn't installed here or can't show on "
+                              "this board")
     if not owner.folder:
         return Outcome(False, f"{owner.name} has no launch_dir in config to start in")
     try:  # listed again: what the board shows can be old, or missing what a failed listing left out

@@ -668,7 +668,7 @@ class ActionsTest(unittest.TestCase):
         self.assertEqual((tracking.done, tracking.says),
                          (False, "web-tracking has no launch_dir in config to start in"))
         self.assertEqual((boss.done, boss.says),
-                         (False, "air-boss runs on claude, which isn't installed here"))
+                         (False, "air-boss runs on claude, which isn't installed here or can't show on this board"))
 
     def test_an_owner_that_has_a_session_isnt_started_twice(self) -> None:
         # Arrange: the board still shows it as not running.

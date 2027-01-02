@@ -19,6 +19,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pick_up  # noqa: E402
+from air_boss import Choice  # noqa: E402
 from session_ops import DONE, IDLE, NEEDS_YOU, UNKNOWN, WORKING, Outcome, Sessions, Strip  # noqa: E402
 
 
@@ -93,10 +94,10 @@ class PickUpTest(unittest.TestCase):
         return Strip("old", f"id-{name}", name, status, **{
             "cwd": self.work, "updated": self.now - ago, "session_id": f"id-{name}", "log": log, **extra})
 
-    def pick(self, *others, typed=("1",), standing=(), into=None) -> bool:
+    def pick(self, *others, typed=("1",), standing=(), into=None, **boss) -> bool:
         answers = iter(typed)
         self.into = into or FakeHarness("new", "New")
-        return pick_up.pick_up(self.into, list(others), self.local, set(standing), ask=lambda _: next(answers))
+        return pick_up.pick_up(self.into, list(others), self.local, set(standing), ask=lambda _: next(answers), **boss)
 
     def text(self) -> str:
         return "\n".join(self.said)
@@ -163,6 +164,70 @@ class PickUpTest(unittest.TestCase):
         # Assert
         self.assertEqual(self.ran[0][0][1], "fix-login")
         self.assertIn("air-boss stays in Old", self.text())
+
+    def boss(self, first: bool, *went) -> "tuple[Choice, mock.Mock]":
+        """@returns what the user can do with the Air Boss, and what does it, which returns each of these."""
+        act = mock.Mock(side_effect=went)
+        return Choice("air-boss", "opens here" if first else "moves here", act, first), act
+
+    def test_the_air_boss_is_last_on_the_list_to_move_and_first_with_enter_where_it_runs(self) -> None:
+        for first, typed, rows in ((False, "2", ["1  fix-login", "2  air-boss"]), (True, "", ["1  air-boss", "2  fix-login"])):
+            with self.subTest(first=first):
+                # Arrange
+                self.said.clear()
+                choice, act = self.boss(first, True)
+                old = FakeHarness("old", "Old", self.strip("fix-login"))
+
+                # Act
+                done = self.pick(old, typed=(typed,), boss=choice)
+
+                # Assert
+                self.assertTrue(done)
+                act.assert_called_once_with()
+                self.assertEqual([" ".join(line.split()[:2]) for line in self.said if line.startswith("  ")],
+                                 [" ".join(row.split()) for row in rows])
+                self.assertEqual(self.ran, [])
+
+    def test_the_question_says_what_can_be_done(self) -> None:
+        sessions = [FakeHarness("old", "Old", self.strip("fix-login"))]
+        for others, first, asks in ((sessions, False, "Carry on a session from another harness in New, or move the Air Boss there?"),
+                                    ([], False, "Move the Air Boss to New?"),
+                                    (sessions, True, "Open the Air Boss in New, or carry on a session from another harness there?"),
+                                    ([], True, "Open the Air Boss in New?")):
+            with self.subTest(asks=asks):
+                # Arrange
+                self.said.clear()
+                choice, act = self.boss(first)
+
+                # Act
+                done = self.pick(*others, typed=("0" if first else "",), boss=choice)
+
+                # Assert
+                self.assertFalse(done)
+                act.assert_not_called()
+                self.assertEqual(self.said[0], f"\n{asks}")
+
+    def test_when_the_air_boss_cant_move_now_its_asked_again_and_the_view_opens_where_it_runs_behind_it(self) -> None:
+        # Arrange
+        choice, act = self.boss(False, None, False)
+
+        # Act
+        done = self.pick(typed=("1", "1"), boss=choice)
+
+        # Assert
+        self.assertIs(done, False)
+        self.assertEqual(act.call_count, 2)
+
+    def test_the_air_bosss_own_sessions_arent_offered(self) -> None:
+        # Arrange
+        old = FakeHarness("old", "Old", self.strip("air-boss"), self.strip("fix-login"))
+
+        # Act
+        self.pick(old, typed=("",), bosses=lambda strip: strip.name == "air-boss")
+
+        # Assert
+        self.assertNotIn("air-boss", self.text())
+        self.assertIn("fix-login", self.text())
 
     def test_one_harness_that_cant_be_read_keeps_no_others_sessions_from_being_offered(self) -> None:
         # Arrange
@@ -521,7 +586,7 @@ class RunInFrontTest(unittest.TestCase):
         # Act
         for text in ("another", "Carry on (pick-up 2027-old-1)"):
             log.write_text(json.dumps({"content": text}), encoding="utf-8")
-            seen.append(pick_up.has_message(new, time.time(), "2027-old-1"))
+            seen.append(bool(pick_up.log_with(new, time.time(), "2027-old-1")))
 
         # Assert
         self.assertEqual(seen, [False, True])

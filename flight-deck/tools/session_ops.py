@@ -249,7 +249,7 @@ class Sessions:
         last = None
         for strip in self.recent(since, live=False):
             # A log can change after its session did, as it's closed: one further down can be the last.
-            if last and strip.log and strip.log.stat().st_mtime <= last:
+            if last and strip.log and strip.log.is_file() and strip.log.stat().st_mtime <= last:
                 break
             last = max(last or 0, strip.updated or 0) or None
         return last

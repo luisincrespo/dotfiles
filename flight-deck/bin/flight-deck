@@ -29,10 +29,11 @@ that needs a decision, listing it under "Needs you" instead. In order, it:
 Then it asks where you want to work: in one of the harnesses installed here, whose own view of its
 sessions it opens (`claude agents`, `codex agents`, `grok dashboard`), on Flight Control's board, or
 nowhere, which opens nothing. The harness your sessions are in comes first, and Enter picks it. Before
-a harness's view, it offers to carry on a session from another
-harness there, from a brief (`bin/pick_up.py`). It stops asking once you have it remember an answer,
-and `--ask` asks again. With no terminal to ask in, it ends before the question. What each harness
-has of this is in its `tools/<harness>/sessions.py`.
+a harness's view, it offers to carry on a session from another harness there, from a brief
+(`bin/pick_up.py`), and to move the Air Boss there, or opens it where it runs already
+(`bin/air_boss.py`). It stops asking once you have it remember an answer, and `--ask` asks again. With
+no terminal to ask in, it ends before the question. What each harness has of this is in its
+`tools/<harness>/sessions.py`.
 
 Usage:
     flight-deck start [--no-pull] [--dry-run] [--ask]
@@ -1841,6 +1842,57 @@ def running_names() -> Optional[set[str]]:
     return None if found is None else {session.name for session in found}
 
 
+def set_air_boss_harness(local: Path, key: str) -> Callable[[], None]:
+    """Write where the Air Boss runs to this machine's config, `flight_deck.air_boss.harness`.
+
+    @param key: the harness, by its folder in `tools/`.
+    @returns what puts the config back as it was, unless it changed since.
+    @raises OSError, ValueError: when it can't be read or written.
+    """
+    file = (local / "config.json").resolve()  # one linked from the companion stays linked
+    before = file.read_text(encoding="utf-8")
+    after = with_air_boss_harness(before, key)
+
+    def write(text: str) -> None:
+        written = file.with_name(f"{file.name}.{os.getpid()}")
+        written.write_text(text, encoding="utf-8")
+        shutil.copymode(file, written)
+        written.replace(file)
+
+    def undo() -> None:
+        try:
+            if file.read_text(encoding="utf-8") == after:
+                write(before)
+                return
+            why = "it changed since"
+        except OSError as error:
+            why = str(error)
+        print(f"Set flight_deck.air_boss.harness back in {file} yourself: {why}")
+
+    write(after)
+    return undo
+
+
+def with_air_boss_harness(text: str, key: str) -> str:
+    """@returns a config's text with the Air Boss's `harness` set, and the rest as the user laid it out
+    where it can be."""
+    wanted = json.loads(text)
+    try:
+        wanted["flight_deck"]["air_boss"]["harness"] = key
+    except (KeyError, TypeError) as error:
+        raise ValueError("it has no flight_deck.air_boss") from error
+    value = json.dumps(key)
+    for there, instead in ((r'("air_boss"\s*:\s*\{[^{}]*?"harness"\s*:\s*)"[^"]*"', rf"\g<1>{value}"),
+                           (r'("air_boss"\s*:\s*\{)(\s*)', rf'\g<1>\g<2>"harness": {value},\g<2>')):
+        changed = re.sub(there, instead, text, count=1)
+        try:
+            if json.loads(changed) == wanted:
+                return changed
+        except ValueError:
+            continue
+    return json.dumps(wanted, indent=2, ensure_ascii=False) + "\n"
+
+
 def resume(dry: bool, report: Report, start: bool) -> None:
     local = local_dir()
     try:
@@ -1854,7 +1906,9 @@ def resume(dry: bool, report: Report, start: bool) -> None:
                                       "`/fd-own flight-deck` in a Claude Code session; `start` resumes it after")
         return
     for role in wanted:
-        if role.harness != "claude" and role.command:
+        if role.harness != "claude" and role.folder == air_boss_folder(local):
+            report.running.append(f"{role.name}: runs on {role.harness}, where `start` brings it up once you pick that")
+        elif role.harness != "claude" and role.command:
             report.running.append(f"{role.name}: runs on {role.harness}, so `flight-deck control` starts "
                                   "it, not `start`")
         elif role.harness != "claude":  # its project isn't on the board either
@@ -2391,19 +2445,32 @@ def on_board() -> str:
 def open_sessions(where: str, offer: bool = False) -> None:
     """Open the board here, or a harness's own view in place of this program.
 
-    @param offer: whether to first offer to carry on a session from another harness in the one picked.
+    @param offer: whether to first offer to carry on a session from another harness in the one picked,
+        and to move the Air Boss there. It comes up where it runs either way.
     """
     if where == BOARD:
         control()
         return
-    harnesses = {harness.key: harness for harness in known_harnesses()}
-    into = harnesses.pop(where)
+    installed = {harness.key: harness for harness in known_harnesses()
+                 if harness.key == where or shutil.which(harness.command)}
+    into, local = installed[where], local_dir()
+    config = machine_config(local)
+    standing = {role.name for role in configured_roles(config, local)}
+    boss = next((role for role in roles(config, local) if role.folder == air_boss_folder(local)), None)
+    if boss:
+        standing.discard(boss.name)
+        boss = load_beside("air_boss").AirBoss(boss, installed.get(boss.harness), local,
+                                               lambda key: set_air_boss_harness(local, key))
+    choice = boss.choice(into) if boss else None
     if offer:
-        others = [harness for harness in harnesses.values() if shutil.which(harness.command)]
-        local = local_dir()
-        standing = {role.name for role in configured_roles(machine_config(local), local)}
-        if load_beside("pick_up").pick_up(into, others, local, standing, ask=typed_at):
+        others = [harness for harness in installed.values() if harness is not into]
+        retired = {f"{name}-retired" for name in standing}
+        if load_beside("pick_up").pick_up(
+                into, others, local, standing, ask=typed_at, boss=choice,
+                bosses=lambda strip: strip.name in retired or bool(boss) and boss.held_by(strip)):
             return
+    elif choice and choice.first and choice.act():
+        return
     sys.stdout.flush()
     os.execvp(into.view_command[0], list(into.view_command))
 

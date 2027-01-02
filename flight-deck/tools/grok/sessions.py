@@ -4,7 +4,8 @@ on into it or out of it.
 A session is a folder, `$GROK_HOME/sessions/<folder it started in>/<id>/` (`GROK_HOME` is `~/.grok`
 unless set): `summary.json` has its folder, its titles and its `session_kind`, which one the user
 opened lacks and one `grok -p` ran has as "headless"; `chat_history.jsonl` has the conversation as
-the model last got it. Nothing says which sessions are open in a window. Seen on 1.0.122.
+the model last got it. `$GROK_HOME/active_sessions.json` has the sessions open in a window, each with
+the process that runs it, and keeps those of a window that was killed. Seen on 1.0.122.
 
 It implements no `strips`, so Flight Control's board doesn't show its sessions, and nothing that
 stops one.
@@ -40,6 +41,7 @@ class Harness(Sessions):
         self.home = Path(os.environ.get("GROK_HOME") or (home or Path.home()) / ".grok")
 
     def recent(self, since: float, live: bool = True) -> Iterator[Strip]:
+        opened = self.open_now() if live else set()
         for at, file in changed_since(self.home / "sessions", "*/*/summary.json", since):
             try:
                 summary = json.loads(file.read_text(encoding="utf-8"))
@@ -51,7 +53,16 @@ class Harness(Sessions):
             if not name or summary.get("hidden") or kind == "headless" or "subagent" in kind:
                 continue
             yield Strip(self.key, id, name, UNKNOWN, cwd=folder, updated=at, session_id=id,
-                        log=file.with_name("chat_history.jsonl"))
+                        log=file.with_name("chat_history.jsonl"), openable=id not in opened)
+
+    def open_now(self) -> set[str]:
+        """@returns the ids of the sessions open in a window."""
+        try:
+            found = {str(each["session_id"]): int(each["pid"]) for each in
+                     json.loads((self.home / "active_sessions.json").read_text(encoding="utf-8"))}
+        except (OSError, ValueError, KeyError, TypeError):
+            return set()
+        return {id for id, pid in found.items() if runs_grok(pid)}
 
     def logs(self, since: float) -> Iterator[Path]:
         return (log for _, log in changed_since(self.home / "sessions", "*/*/chat_history.jsonl", since))
@@ -74,3 +85,15 @@ class Harness(Sessions):
 
     def reopen_command(self, strip: Strip) -> str:
         return f"grok --resume {strip.id}"
+
+    def skill_prompt(self, skill: str, request: str) -> str:
+        return f"/{skill} {request}".strip()
+
+
+def runs_grok(pid: int) -> bool:
+    """@returns whether a process is still Grok's: its id can have gone to another since."""
+    try:
+        run = subprocess.run(["ps", "-o", "comm=", "-p", str(pid)], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "grok" in run.stdout.lower()

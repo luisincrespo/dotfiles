@@ -70,7 +70,8 @@ without an account.
 - **Starting a session**: `codex exec "<prompt>"` runs one headless; `codex exec resume` continues.
   Use it where a skill says `claude --bg`.
 - **Wakeups and monitors**: none in the CLI. The Codex app's automations run a prompt on a
-  schedule; otherwise each watch runs one cycle per turn.
+  schedule; otherwise each watch runs one cycle per turn. An Air Boss moved here runs what's due when
+  `flight-deck start` starts it and when you ask it something.
 - **Listing and messaging sessions** from inside a session: no tool for it. Roles' inboxes and the
   user carry messages.
 

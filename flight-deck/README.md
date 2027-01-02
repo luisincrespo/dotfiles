@@ -73,8 +73,30 @@ others that changed in the last week, closed ones too. Pick one, and it goes on 
 It's a brief, not a copy: the new session knows what the old one wrote down, and can read the files.
 What the old session knew goes to the new harness's model. Standing roles aren't offered, since config
 says where they run, and one in the middle of a turn is refused until that's done. Grok Build doesn't
-say which of its sessions are open or at work, so look before you carry one on. After Enter, or for an
-answer `start` remembered, the harness's own view opens as usual.
+say which of its sessions are at work, so look before you carry one on. After Enter, or for an answer
+`start` remembered, the harness's own view opens as usual.
+
+**Move the Air Boss to another harness.** It's on the same list, last. Only one session holds the role
+at a time:
+
+1. A copy of the old session writes down what its notes lack, into the role's inbox.
+2. The old session stops, where the harness can stop one. One in the middle of a turn, or open in a
+   Grok Build window, has to end that first.
+3. The new one starts, in the background in Claude Code and Codex, in front of you in Grok Build, and
+   takes over from the notes and the inbox. Once it's up, the old one is renamed `air-boss-retired`,
+   where the harness can rename one. If it doesn't come up, the old one goes on.
+
+From then on `start` lists that harness first and brings the Air Boss up there
+(`flight_deck.air_boss.harness` in config), and you move it back the same way. What it can do depends
+on the harness:
+
+| | Claude Code | Grok Build | Codex |
+|---|---|---|---|
+| Runs its duties on time | yes | while its window is open | no: when it starts, and when you ask it something |
+| Messages your other sessions | yes | no: through their inboxes, or you | no: the same |
+| Stays up with no window | yes | no | yes, idle |
+
+In Grok Build, `←` at an empty prompt shows your other sessions without closing it.
 
 `flight-deck sync` goes the other way: after you push or pull a change, it re-runs the installers
 and refreshes Devin's copy, then names what can't catch up on its own: running sessions on an old
@@ -168,6 +190,7 @@ one: the installers put it beside the skills, so each reads it from there as it 
 | `bin/flight-deck` | the command | set up, update and resume the deck, on any harness; catches up with breaking changes; reports drift |
 | `bin/flight_control/` | Flight Control | `flight-deck control`, experimental: every session on every harness on one board (*Usage*) |
 | `bin/pick_up.py` | the command | carries a session on in another harness, from a brief, as `start` offers (*Coming back*) |
+| `bin/air_boss.py` | the command | moves the Air Boss to another harness, or brings it up in the one it's in, as `start` offers (*Coming back*) |
 | `bin/check` | the checks | every test, the structure skills rely on (names, references, the scripts they run), and that nothing here points outside this folder; run before each push and by CI |
 | `migrations/` | catch-up | one per breaking change: what it does to each machine's own files, once |
 | `changes/` | the changelog | one entry per set of changes: what changes for whoever runs the deck, and what to do after pulling |
@@ -205,11 +228,13 @@ class, a `Sessions` from `tools/session_ops.py`, with whatever it has of these:
 | `recent`, with `handoff_command` or `write_brief` | its sessions can be carried on in another harness. Add `log_format` if its logs aren't a JSON record on each line, and `reopen_command` for `start` to say how to open the old one again |
 | `strips` and `stop` | the old session stops once it's carried on; without them, `start` asks the user to close it |
 | `view_command`, `carry_on_command`, and `recent` or `logs` | another harness's sessions can be carried on in it. The last is how `start` sees that the new one is up |
+| `carry_on_command`, or `start` for one in the background | the Air Boss can move there. `rename` takes the role's name off the old session, and `resume` has it go on when a move fails |
 | `strips`, `open_command`, `start` | its sessions on Flight Control's board |
 
 `tools/gemini/sessions.py` is the least there can be, and `tools/grok/sessions.py` a short one. A
 merge-freeze hook is set up by hand, as the harness's README says. What stays Claude Code's alone is
-what runs in its background sessions: the standing roles `start` resumes, and `flight-deck catch-up`.
+what runs in its background sessions: the projects' standing roles, which `start` resumes, and
+`flight-deck catch-up`.
 
 Three of those placements aren't preferences. A Devin plugin's always-on rule must be an
 `AGENTS.md` at the plugin root, its manifest must be at `.devin-plugin/plugin.json`, and its skills
@@ -335,8 +360,9 @@ its project or role says otherwise (`claude` if unset); `flight_control.projects
 `project_roles`, gives a project its own `harness` and the `folder` its sessions start in; a role
 takes a `harness` and a `launch_dir` of its own. The board writes only its own files, in
 `~/.agents/local/state/flight-control/`: its pins, the tab last shown and the clouds you set up, in
-`board.json`, and the cloud sessions it knows, in `claude-cloud.json`. A role your config puts on
-another harness than Claude Code is the board's to start: `flight-deck start` leaves it alone.
+`board.json`, and the cloud sessions it knows, in `claude-cloud.json`. A project's role your config
+puts on another harness than Claude Code is the board's to start: `flight-deck start` leaves it alone,
+and brings only the Air Boss up there.
 
 ## Leak guard
 

@@ -16,6 +16,7 @@ from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Optional
 from unittest import mock
 
@@ -805,6 +806,22 @@ class ResumeTest(unittest.TestCase):
                          [["claude", "--bg", "-n", "air-boss", "/fd-own flight-deck"]])
         self.assertEqual(report.running, ["billing-lead: runs on codex, so `flight-deck control` "
                                           "starts it, not `start`", "air-boss: resumed"])
+
+    def test_an_air_boss_moved_to_another_harness_is_brought_up_once_thats_picked(self) -> None:
+        # Arrange
+        self.notes("flight-deck", "air-boss")
+        self.config["flight_deck"]["air_boss"]["harness"] = "grok"
+        (self.local / "config.json").write_text(json.dumps(self.config))
+        report = fd.Report()
+
+        # Act
+        with mock.patch.object(fd, "local_dir", return_value=self.local), \
+                mock.patch.object(fd.subprocess, "run") as run:
+            fd.resume(False, report, start=True)
+
+        # Assert
+        run.assert_not_called()
+        self.assertEqual(report.running, ["air-boss: runs on grok, where `start` brings it up once you pick that"])
 
     def test_a_role_the_board_doesnt_show_isnt_left_to_it(self) -> None:
         # Arrange: its project has no short name, so it has no tab there.
@@ -3500,6 +3517,76 @@ class WhereNextTest(unittest.TestCase):
                 self.installed["grok"] = self.HELP["grok"]
 
 
+class AirBossHarnessTest(unittest.TestCase):
+    """Where the Air Boss runs, as a move writes it to local config."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.local = Path(tmp.name)
+        self.file = self.local / "config.json"
+
+    def test_the_rest_of_the_config_stays_as_the_user_laid_it_out(self) -> None:
+        for before, after in (
+                ('{"flight_deck": {\n  "air_boss": {\n      "name": "b",  "owns": ["a", "é"]}}}\n',
+                 '{"flight_deck": {\n  "air_boss": {\n      "harness": "grok",\n      "name": "b",  "owns": ["a", "é"]}}}\n'),
+                ('{"flight_deck": {"air_boss": {"name": "b", "harness": "codex"}}, "x": {"harness": "codex"}}',
+                 '{"flight_deck": {"air_boss": {"name": "b", "harness": "grok"}}, "x": {"harness": "codex"}}')):
+            with self.subTest(before=before):
+                # Act
+                changed = fd.with_air_boss_harness(before, "grok")
+
+                # Assert
+                self.assertEqual(changed, after)
+
+    def test_a_layout_it_cant_follow_still_gets_it_and_nothing_else_changes(self) -> None:
+        # Arrange: another "air_boss" first, and an empty one
+        for deck in ({"air_boss": {"name": "{b}", "harness": "codex"}}, {"air_boss": {}}):
+            config = {"notes": {"air_boss": {"harness": "x"}}, "flight_deck": deck}
+
+            # Act
+            changed = json.loads(fd.with_air_boss_harness(json.dumps(config), "grok"))
+
+            # Assert
+            self.assertEqual(changed, {**config, "flight_deck": {"air_boss": {**deck["air_boss"], "harness": "grok"}}})
+
+    def test_its_undone_unless_the_config_changed_since_and_a_linked_one_stays_linked(self) -> None:
+        # Arrange
+        real = self.local / "companion.json"
+        real.write_text('{"flight_deck": {"air_boss": {"name": "b"}}}')
+        real.chmod(0o600)
+        self.file.symlink_to(real)
+        before = real.read_text()
+
+        # Act
+        undo = fd.set_air_boss_harness(self.local, "grok")
+        moved = real.read_text()
+        undo()
+        undone = real.read_text()
+        undo = fd.set_air_boss_harness(self.local, "grok")
+        real.write_text("{}")
+        with mock.patch("builtins.print") as printed:
+            undo()
+
+        # Assert
+        self.assertIn('"harness": "grok"', moved)
+        self.assertEqual((undone, real.read_text()), (before, "{}"))
+        self.assertIn("yourself: it changed since", printed.call_args.args[0])
+        self.assertTrue(self.file.is_symlink())
+        self.assertEqual(real.stat().st_mode & 0o777, 0o600)
+
+    def test_a_config_that_cant_be_read_or_has_no_air_boss_is_an_error(self) -> None:
+        for text, error in ((None, OSError), ("{", ValueError), ("{}", ValueError), ('{"flight_deck": []}', ValueError)):
+            with self.subTest(text=text):
+                # Arrange
+                if text is not None:
+                    self.file.write_text(text)
+
+                # Act, assert
+                with self.assertRaises(error):
+                    fd.set_air_boss_harness(self.local, "grok")
+
+
 class AnotherHarnessTest(unittest.TestCase):
     """A harness nothing here names, added as a folder in `tools/`, and what `start` does with it. It
     comes before every other one by name."""
@@ -3569,6 +3656,69 @@ class Harness(Sessions):
         # Assert
         self.assertEqual(became.call_args_list[0], mock.call("ace", ["ace", "sessions"]))
         self.assertEqual([harness.harness for harness in offered.call_args.args[1]], ["Ace Code"])
+
+    def air_boss(self, harness: str) -> Path:
+        """Have an Air Boss that ran in a harness, and a project's lead. @returns the config file."""
+        notes = self.tools.parent / "state" / "roles" / "flight-deck" / "air-boss" / "notes.md"
+        notes.parent.mkdir(parents=True)
+        notes.write_text("")
+        file = self.tools.parent / "config.json"
+        file.write_text(json.dumps({"flight_deck": {"air_boss": {"name": "boss", "harness": harness, "launch_dir":
+                                                                 str(self.tools)}},
+                                    "project_roles": {"linear:p1": {"lead": {"name": "lead"}}}}))
+        return file
+
+    def test_the_air_boss_can_move_to_it_and_its_sessions_are_told_from_the_rest(self) -> None:
+        # Arrange
+        finding("ace", "codex").start()
+        config = self.air_boss("codex")
+        offered = mock.patch.object(fd.load_beside("pick_up"), "pick_up", return_value=True).start()
+
+        # Act
+        fd.open_sessions("ace", offer=True)
+        choice, bosses = offered.call_args.kwargs["boss"], offered.call_args.kwargs["bosses"]
+        with mock.patch.object(fd.load_beside("air_boss"), "run_in_front", side_effect=lambda *_: None) as ran:
+            choice.act()
+
+        # Assert
+        self.assertEqual(offered.call_args.args[3], {"lead"})
+        self.assertEqual((choice.name, choice.does, choice.first), ("boss", "Codex         moves here for good", False))
+        self.assertEqual([bosses(SimpleNamespace(name=name, log=None)) for name in
+                          ("boss", "boss-retired", "lead-retired", "lead", "fix-login")], [True, True, True, False, False])
+        self.assertEqual(ran.call_args.args[0][0], "ace")
+        self.assertEqual(json.loads(config.read_text())["flight_deck"]["air_boss"]["harness"], "codex")
+
+    def test_one_that_runs_there_opens_for_a_remembered_answer_too_and_the_view_when_it_cant(self) -> None:
+        for went, views in ((True, 0), (False, 1)):
+            with self.subTest(went=went):
+                # Arrange
+                finding("ace").start()
+                shutil.rmtree(self.tools.parent / "state", ignore_errors=True)
+                self.air_boss("ace")
+                module = fd.load_beside("air_boss")
+
+                # Act
+                with mock.patch.object(module.AirBoss, "open", return_value=went) as opened, \
+                        mock.patch.object(fd.os, "execvp") as became:
+                    fd.open_sessions("ace")
+
+                # Assert
+                opened.assert_called_once()
+                self.assertEqual(became.call_count, views)
+
+    def test_a_remembered_answer_moves_it_nowhere(self) -> None:
+        # Arrange
+        finding("ace", "codex").start()
+        self.air_boss("codex")
+        module = fd.load_beside("air_boss")
+
+        # Act
+        with mock.patch.object(module.AirBoss, "move") as moved, mock.patch.object(fd.os, "execvp") as became:
+            fd.open_sessions("ace")
+
+        # Assert
+        moved.assert_not_called()
+        became.assert_called_once()
 
     def test_the_standing_roles_stay_in_claude_code(self) -> None:
         # Arrange

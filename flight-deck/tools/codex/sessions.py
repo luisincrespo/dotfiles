@@ -34,8 +34,8 @@ from typing import Callable, Iterator, Optional
 _TOOLS = Path(__file__).resolve().parent.parent
 if str(_TOOLS) not in sys.path:
     sys.path.insert(0, str(_TOOLS))
-from session_ops import (DONE, IDLE, NEEDS_YOU, UNKNOWN, WORKING, Outcome, Sessions, Strip,  # noqa: E402
-                         changed_since, log_ends, moved_to)
+from session_ops import (DONE, IDLE, NEEDS_YOU, UNKNOWN, WORKING, Outcome, Session, Sessions,  # noqa: E402
+                         Strip, changed_since, log_ends, moved_to)
 
 COMMAND = "codex"
 """The command that says Codex is installed."""
@@ -323,6 +323,16 @@ class Harness(Sessions):
                 why = error
                 break
         return Outcome(False, f"couldn't start {name} in {folder}: {why}")
+
+    def rename(self, session: Session, name: str, dry: bool = False) -> Outcome:
+        if dry:
+            return Outcome(True, f"would rename {session.name} ({session.job}) to {name}")
+        try:
+            with self.connect(self.socket) as daemon:
+                daemon.call("thread/name/set", {"threadId": session.job, "name": name})
+        except DaemonError as error:
+            return Outcome(False, f"couldn't rename {session.name} ({session.job}): {error}")
+        return Outcome(True, f"renamed {session.name} ({session.job}) to {name}")
 
     def start_thread(self, name: str, folder: Path, prompt: str) -> Outcome:
         """Start a thread, and leave none behind that never got its first message.
